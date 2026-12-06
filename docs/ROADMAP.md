@@ -1,0 +1,712 @@
+# Roadmap M&G Studio
+
+## 1. Назначение
+
+Roadmap разделяет подтверждённую архитектуру, ближайшую реализацию и отложенные производственные модули. Документ не считает функциональность реализованной до появления кода и passing tests.
+
+Текущее состояние:
+
+- предварительный аудит окружения — завершён;
+- архитектура и схема данных — спроектированы;
+- версии и лицензии ключевых компонентов — проверены по первичным источникам;
+- согласование архитектуры от 05.12.2026 — завершено, решения ADR-001…ADR-028 приняты;
+- приложение, база, миграции и тесты — ещё не созданы.
+
+## 2. Принципы этапности
+
+1. Foundation должен запускаться на чистой машине без необязательных внешних программ.
+2. Сначала создаются инварианты и тесты, затем UI; визуальная полировка не должна маскировать неполный workflow.
+3. Тяжёлые процессы запускаются только по явной команде.
+4. Canonical workflow реализуется до подключения генераторов изображений.
+5. Remotion остаётся отдельным React-модулем и никогда не попадает в Vue bundle; до подтверждения лицензии он не является обязательной зависимостью.
+6. Каждый этап заканчивается работающим build, миграциями, тестами и актуальной документацией.
+7. Новый внешний инструмент подключается адаптером и не блокирует запуск студии.
+8. Творческие данные Project Bible и технические Production Settings хранятся раздельно.
+9. Крупные файлы импортируются потоково: в память файл целиком не загружается.
+10. Физическое удаление проекта не реализуется: доступен только archive-only сценарий.
+
+## 3. Версионный baseline
+
+Проверено 2026-12-05. Значения служат baseline для следующего этапа, а не уже установленными зависимостями.
+
+| Компонент | Baseline | Решение |
+|---|---:|---|
+| Node.js | `24.23.0` | последний подтверждённый patch ветки 24 LTS на дату проверки; обновление одобрено |
+| npm | bundled with Node 24.23 | фактическая версия проверяется перед установкой зависимостей |
+| Vue | `3.5.47` | exact pin в lockfile |
+| Vite | `8.4.1` | exact pin в lockfile |
+| TypeScript | `6.0.3` | последняя стабильная 6.x; TypeScript 7.x не используется до отдельного ADR |
+| vue-tsc | `3.4.0` | peer `typescript >=5.0.0`, совместим с baseline 6.0.3 |
+| React / React DOM | `19.3.1` | только в Remotion workspace |
+| Remotion packages | `4.0.548` | optional: не обязательная зависимость до подтверждения лицензии |
+| Drizzle ORM | `0.45.4` | exact pin |
+| better-sqlite3 | версия фиксируется после проверки | отдельная проверка установки и запуска под Node.js `24.23.0` на Windows (ADR-023) |
+| Fastify | `5.12.8` | выбран REST framework |
+| SQLite | `3.54.x` | embedded в better-sqlite3; отдельно в Windows не устанавливается |
+
+### 3.1. Блокирующее замечание к текущему Node.js
+
+Установленный Node.js `24.11.0` не удовлетворяет текущему требованию Vue `^22.18.0 || >=24.12.0`. Обновление до `24.23.0` одобрено и выполняется пользователем вне автоматического setup-скрипта. Перед установкой зависимостей фактические версии `node --version` и `npm --version` проверяются и фиксируются в setup-отчёте; расхождение с baseline останавливает установку.
+
+## 4. Этап 0: аудит и проектирование
+
+### Статус: завершён
+
+### Результаты
+
+- проверены Node.js, npm, Python, FFmpeg, Git, RAM и свободное место;
+- проверена доступность npm registry;
+- выбрана архитектура модульного монолита;
+- зафиксированы границы Vue frontend, Node backend и React renderer;
+- спроектирована SQLite schema;
+- определены canonical workflow, Asset Manager, Job Manager и integration seams;
+- проверены версии и лицензии Node, Vue, Vite, TypeScript, React, Remotion, Drizzle, better-sqlite3, Fastify, SQLite, FFmpeg, OpenToonz, ComfyUI и Piper;
+- созданы документы архитектуры, схемы БД, решений и рисков.
+
+### Критерии завершения
+
+- аудит воспроизводим и содержит фактические значения;
+- риски не скрывают обязательные или необязательные компоненты;
+- документы не описывают planned functionality как готовую;
+- ни одна зависимость не установлена без необходимости.
+
+## 5. Этап 1: Foundation
+
+### Цель
+
+Рабочая локальная студия с REST backend, Vue UI, SQLite, управлением проектами/эпизодами/ассетами, защищёнными canonical materials, базовой очередью задач и диагностикой инструментов.
+
+### 5.1. Подэтапы и порядок
+
+| Порядок | Результат | Зависимости | Критерий |
+|---:|---|---|---|
+| 1.1 | Toolchain gate | обновлённый Node.js | `node --version` и `npm --version` соответствуют baseline, package manager работает, setup-отчёт создан |
+| 1.2 | npm workspaces и TypeScript base | 1.1 | revalidate exact versions в registry (TypeScript `6.0.3`, `vue-tsc 3.4.0`), затем `npm ci`, typecheck и пустой build проходят |
+| 1.3 | `shared`, `contracts`, `database` + проверка better-sqlite3 | 1.2 | отдельная проверка установки и запуска better-sqlite3 под Node.js 24.23.0 на Windows пройдена, Zod contracts собираются, migration test проходит |
+| 1.4 | Backend composition root и health | 1.3 | backend поднимается на `127.0.0.1` |
+| 1.5 | Project, Bible, Production Settings, Output Profiles, Character modules | 1.4 | CRUD проходит API test; production settings отделены от Bible; output profiles отделены от production settings |
+| 1.6 | Episode и Scene modules | 1.5 | episode number unique, scene связи нормализованы; удаление сцены проверяет зависимые jobs |
+| 1.7 | Asset Manager | 1.4 | потоковый import, search, filter, duplicate, archive, delete работают; лимиты 1 GB / 5 GB настраиваемы; удаление файла идёт через quarantine |
+| 1.8 | Canonical workflow | 1.5, 1.7 | обычная операция не может изменить approved файл; approval атомарен и идёт в порядке archive-old → approve-new |
+| 1.9 | Job Manager | 1.4 | demo task проходит, restart recovery определён; Worker Protocol формализован |
+| 1.10 | Integration registry | 1.4 | отсутствующие или ненастроенные tools дают status, не ломают startup; путь к executable настраивается |
+| 1.11 | Vue shell и dashboard | 1.4 | все маршруты открываются на desktop viewport |
+| 1.12 | Feature UI: projects, bible, characters, production settings, output profiles | 1.5, 1.11 | формы сохраняют данные без hardcoded content |
+| 1.13 | Feature UI: episodes, assets, jobs, settings | 1.6–1.10, 1.11 | пользователь проходит основные workflows |
+| 1.14 | Граница установки Remotion (opt-in, вне root workspaces) | 1.2 | root `npm ci` не устанавливает React/Remotion; renderer отсутствует в root lockfile и не мешает запуску студии |
+| 1.15 | Tests, docs, offline и restart checks | все | acceptance matrix полностью passing |
+| 1.16 | Archive-only project lifecycle | 1.5 | delete endpoint отсутствует, archive сохраняет данные, сцены и ассеты; политика при активных jobs соблюдается |
+| 1.17 | Import limits и tool diagnostics | 1.7, 1.10 | превышение лимитов даёт понятную ошибку; проверки места, MIME, размера и SHA-256 работают; FFmpeg/Piper статус и версия видны в Settings |
+| 1.18 | Browser HTTP perimeter | 1.4 | bind только `127.0.0.1`; Host, Origin, `X-Mig-Request` и `Sec-Fetch-Site` проверяются; отказы дают зафиксированные коды |
+| 1.19 | Межпроектная ссылочная целостность | 1.13, 1.15 | composite foreign keys отклоняют связи между проектами на уровне БД; `foreign_key_check` пуст |
+| 1.20 | Реестр voice-моделей | 1.13 | глобальный и проектный scope разделены partial unique index; дубликаты отклоняются |
+| 1.21 | Безопасное удаление и recovery | 1.7, 1.16 | удаление файла идёт через quarantine и журнал операций; startup recovery идемпотентен |
+| 1.22 | Документированные test cases по ревью | 1.15 | для каждого из 11 замечаний ревью есть test case в `docs/TEST_SPECIFICATION.md`; negative-сценарии и rollback покрыты |
+| 1.23 | Каноническая nullability-схема | 1.3 | каждая колонка имеет одно значение nullability; реестр nullable-полей в `docs/DATABASE_SCHEMA.md` 2.5.1 совпадает с фактической схемой; миграционный тест сверяет автоматически |
+| 1.24 | Manifest-модель удаляемого содержимого | 1.21 | удаление одного файла и каталога идёт через `deletion_operations` + `deletion_manifest_entries`; посторонние и используемые другими сущностями файлы не удаляются |
+| 1.25 | Fencing Worker и публикация результата | 1.9 | попытка хранится в `job_attempts` с монотонным `seq`; worker пишет только в temp-каталог своей попытки; публикует backend |
+| 1.26 | Master 16:9 и адаптация кадра | 1.5 | master-холст закреплён `1920×1080`/`16:9` и не настраивается; `9:16` существует только как `adapted`-профиль с проверкой композиции |
+| 1.27 | Уточнение browser perimeter и browser-level тесты | 1.18 | таблица решений Host/Origin/Fetch Metadata/`X-Mig-Request` реализована полностью; `Origin: null` отклоняется; unit/integration и browser-level тесты разделены |
+| 1.28 | Lifecycle карантина | 1.24 | восстановление возможно до физического удаления; очистку запускает backend; гонка restore/cleanup разрешается условным `UPDATE`; числовое значение срока хранения не назначено |
+
+Порядок 1.14 может выполняться параллельно UI после 1.2, но renderer не запускается в общем процессе backend. Подэтапы 1.16 и 1.17 реализуются после соответствующих backend-модулей, но до закрытия этапа. Подэтапы 1.18–1.22 реализуются после соответствующих модулей; 1.18 обязателен до любого browser E2E, 1.22 — до закрытия этапа. Подэтапы 1.23–1.28 реализуются вторым корректирующим проходом: 1.23 — до первой миграции, 1.24 и 1.28 — после 1.21, 1.25 — после 1.9, 1.26 — вместе с 1.5, 1.27 — после 1.18 и до browser E2E.
+
+### 5.2. Foundation deliverables
+
+#### Workspace
+
+- `apps/frontend`;
+- `apps/backend`;
+- `packages/shared`, `contracts`, `database`, `media-core`, `integrations`;
+- `optional/remotion-renderer` — отдельный opt-in каталог **вне** root npm workspaces, со своим `package.json` и lockfile; в Foundation не устанавливается;
+- `workers/media-worker`, `workers/python-worker` как заготовки с проверяемыми контрактами, без обязательного запуска;
+- `storage/` с `.gitkeep` и README, без пользовательских файлов в Git;
+- root scripts для setup, dev, build, test, migrations, diagnostics и backup.
+
+#### Backend
+
+- Fastify REST API под `/api/v1`;
+- Drizzle repositories и migrations;
+- Project Bible CRUD с границей домена (правила, а не структурированные данные персонажей);
+- Production Settings CRUD с отдельным audit trail;
+- Output Profiles CRUD с ролями `master`/`adapted` и snapshot'ом в render job; роль жёстко связана с соотношением сторон (`master` — только 16:9, `adapted` — только 9:16);
+- Character CRUD;
+- Episode CRUD и draft-delete policy;
+- Scene CRUD, нормализованные связи и delete policy с проверкой активных jobs;
+- Asset import/list/search/filter/metadata/archive/delete; удаление содержимого — через quarantine, журнал `deletion_operations` и построчный манифест `deletion_manifest_entries`;
+- потоковый import с настраиваемыми лимитами 1 GB на файл и 5 GB на пакет;
+- Canonical import/version/submit/approve/archive workflow с атомарным approval;
+- Job enqueue/list/get/cancel/attempts, demo handler и формальный Worker Protocol с attempt id и fencing token; публикация результата выполняется только backend'ом;
+- Integration status с lazy probing;
+- browser HTTP perimeter: проверки Host, Origin, `X-Mig-Request`, `Sec-Fetch-Site`, `Sec-Fetch-Mode` и loopback-адреса удалённого сокета;
+- archive/unarchive проекта с политикой при активных jobs;
+- structured logging, audit log, version/health endpoints;
+- раздел карантина в UI: список операций, размер, возраст, действия «восстановить» и «очистить»;
+- диагностика размера карантина и действующей политики хранения.
+
+#### Frontend
+
+- Тёмный адаптивный интерфейс на русском;
+- маршруты: главная, проекты, Bible, production settings, output profiles, персонажи, ассеты, эпизоды, задачи, настройки;
+- dashboard с текущим проектом, episode count, последними изменениями, jobs и tool status;
+- подтверждение канонической замены, удаления draft episode и удаления сцены;
+- понятные loading, empty, error и disabled states.
+
+#### Remotion (не входит в Foundation acceptance)
+
+- отдельный React-пакет в `optional/remotion-renderer`, вне root npm workspaces, со своим lockfile;
+- versioned JSON input schema;
+- demo composition без персонажей;
+- width/height/fps/duration параметры;
+- renderer CLI, запускаемый отдельным Node process;
+- output в `storage/renders/<job-id>`;
+- устанавливается отдельно и только после письменного подтверждения применимости Free License.
+
+Render Adapter остаётся обязательным интерфейсом и тестируется fake-реализацией, поэтому отсутствие renderer не ломает Foundation. Настоящий Remotion render **не входит** в acceptance criteria Foundation: это отдельный opt-in smoke test.
+
+### 5.3. Foundation acceptance criteria
+
+1. `npm ci` воспроизводит установку по lockfile.
+2. `npm run migrate` создаёт чистую SQLite schema.
+3. `npm run db:seed` создаёт только проект «Мирон и Гера», defaults Bible и defaults Production Settings.
+4. Backend и frontend запускаются одной документированной командой в development и одним production server в build.
+5. Проект и эпизод создаются и переживают restart.
+6. Обычный ассет импортируется, находится поиском и виден в metadata.
+7. Дубликат SHA-256 обнаруживается без второго физического файла.
+8. Удаление обычного ассета переносит файл в quarantine, удаляет metadata и фиксирует операцию в `deletion_operations` с одной записью манифеста; физическое удаление файла выполняется только по истечении срока хранения карантина (REQ-39).
+9. Canonical approved file нельзя перезаписать обычным asset endpoint.
+10. Новая canonical version не изменяет предыдущий файл.
+11. Approval повторно проверяет checksum.
+12. Job отображается в UI и имеет logs.
+13. Отсутствие FFmpeg, ComfyUI, OpenToonz и Piper не ломает startup.
+14. Принудительно отключённая сеть не мешает CRUD, поиску и demo job.
+15. Root `npm ci` не устанавливает `remotion`, `@remotion/*`, `react` и `react-dom`: они отсутствуют в root lockfile и в `node_modules`; renderer находится в `optional/remotion-renderer` со своим lockfile. Настоящий Remotion render **не входит** в acceptance criteria Foundation — проверяется контракт `RenderAdapter` через `FakeRenderAdapter`.
+16. Unit, API, migration, asset, canonical, project, episode и job tests passing.
+17. UI соответствует desktop baseline и имеет keyboard focus states.
+18. Пользовательский интерфейс не показывает stack trace и абсолютные path.
+19. Offline source install воспроизводится через перенесённый npm `_cacache` и `npm ci --offline`; portable single-file поставка не реализуется.
+20. Heavy concurrency ограничен единицей, resource check блокирует запуск при недостатке RAM/disk.
+21. Фактические версии Node.js и npm проверены и зафиксированы в setup-отчёте до установки зависимостей.
+22. `better-sqlite3` прошёл отдельную проверку установки и запуска под Node.js `24.23.0` на Windows; отчёт сохранён.
+23. Typecheck проходит на TypeScript `6.0.3` с `vue-tsc 3.4.0`.
+24. Import потоковый: файл 1 GB не загружается в память целиком, лимиты 1 GB на файл и 5 GB на пакет применяются и настраиваются.
+25. Импорт отклоняет файл при нехватке места, неверном MIME или расширении и превышении размера; SHA-256 считается по потоку.
+26. Production Settings хранятся отдельно от Project Bible и редактируются через собственный API resource.
+27. Физическое удаление проекта недоступно; archive сохраняет данные, сцены и ассеты.
+28. Для FFmpeg и Piper доступны проверка доступности, версии и понятное сообщение об отсутствии; путь к executable настраивается пользователем.
+29. Remotion не входит в обязательный dependency set; Render Adapter работает с fake-реализацией.
+30. Пользовательские данные хранятся вне каталога установки приложения.
+31. Approval canonical version атомарен и выполняется в порядке archive-old → approve-new; partial unique index сохранён; при ошибке состояние не меняется (REQ-27).
+32. Backend слушает только `127.0.0.1`; запрос с чужим `Host` отклоняется с `403 HOST_NOT_ALLOWED`, с чужим `Origin` или `Origin: null` — с `403 ORIGIN_NOT_ALLOWED`, без `X-Mig-Request` на изменяющем методе — с `403 CSRF_HEADER_MISSING`, с неверным значением заголовка — с `403 CSRF_HEADER_INVALID`, с `Sec-Fetch-Site: cross-site` — с `403 CROSS_SITE_REQUEST_BLOCKED`, с `Sec-Fetch-Mode: navigate` на изменяющем методе — с `403 CROSS_SITE_REQUEST_BLOCKED`, с не-loopback адресом удалённого сокета — с `403 REMOTE_ADDRESS_NOT_ALLOWED` (REQ-28, REQ-42).
+33. CLI-запрос без `Origin` и без Fetch Metadata проходит, поэтому тестовый harness и локальные инструменты работают; отсутствие `Origin` само по себе не считается ни доказательством безопасности, ни признаком атаки (REQ-28, REQ-42).
+34. API не принимает абсолютный путь, `..` или имя файла для чтения; нарушение — `400 PATH_OUTSIDE_STORAGE_ROOT` (REQ-28).
+35. Связи между сущностями разных проектов отклоняются SQLite с `FOREIGN KEY constraint failed`; `PRAGMA foreign_key_check` пуст (REQ-31).
+36. Worker Protocol формализован: handshake с версией протокола, типизированные сообщения, heartbeat timeout, graceful cancellation, retry policy и идемпотентность повторных попыток; worker не пишет в SQLite (REQ-32).
+37. Project Bible хранит только правила и художественные договорённости; структурированные данные персонажей отсутствуют и отклоняются Zod-схемой (REQ-33).
+38. Повторная регистрация той же voice-модели в том же scope отклоняется; одна модель в двух проектах допускается; глобальная и проектная записи с одинаковым именем сосуществуют (REQ-34).
+39. Удаление содержимого проходит через quarantine, журнал `deletion_operations` и построчный манифест `deletion_manifest_entries`; авария на любой фазе не теряет файл и не оставляет невидимый orphan; startup recovery идемпотентен; файл, не перечисленный в манифесте, не удаляется никогда (REQ-35, REQ-39).
+40. Архивирование проекта при `running` job отклоняется с `409 PROJECT_ARCHIVE_BLOCKED`, queued jobs отменяются в той же транзакции, после архивирования новые jobs и изменяющие операции запрещены (REQ-36).
+41. Удаление сцены при `queued`/`running` job отклоняется с `409 SCENE_DELETE_BLOCKED`; завершённые jobs, их результаты и audit logs сохраняются; canonical materials не затрагиваются (REQ-37).
+42. Output Profiles хранятся отдельно от Production Settings; при постановке render job в `jobs.input_json` фиксируется snapshot профиля; изменение профиля не влияет на существующие jobs (REQ-30).
+43. Для каждого из 11 замечаний технического ревью существует документированный test case в `docs/TEST_SPECIFICATION.md`, включая negative-сценарии, rollback и восстановление после аварий (REQ-18).
+44. Каждая колонка всех 22 таблиц имеет ровно одно каноническое значение nullability; `Null = no` означает SQL `NOT NULL`; 37 nullable-полей перечислены в реестре `docs/DATABASE_SCHEMA.md` 2.5.1 с объяснением смысла `NULL`; каждый пункт реестра выражает ровно один смысл `NULL`; миграционный тест сверяет реестр с фактической схемой (REQ-38).
+45. Удаление одного файла и удаление каталога используют одну manifest-модель: `scope = 'file'` — ровно одна запись, `scope = 'tree'` — запись на каждый файл; для каждого файла зафиксированы индивидуальный SHA-256, размер и статус перемещения; файл, используемый другой живой сущностью, приводит к `409 DELETE_TARGET_IN_USE` (REQ-39).
+46. Каждая попытка job'а хранится в `job_attempts` с глобально монотонным `seq`; worker пишет только в изолированный temp-каталог своей попытки; backend проверяет attempt id, fencing token, отмену, путь результата, checksum и предметные проверки, после чего публикует результат; позднее сообщение от старого worker'а отклоняется с `STALE_ATTEMPT_REJECTED` (REQ-40).
+47. Master-холст закреплён на `1920×1080`/`16:9` и не настраивается: изменение — `409 MASTER_FORMAT_IMMUTABLE`, иное соотношение сторон — `409 MASTER_ASPECT_RATIO_NOT_ALLOWED`; `9:16` назначается только роли `adapted`, нарушение связи роли и соотношения — `409 OUTPUT_PROFILE_ASPECT_MISMATCH`; адаптация проверяется на safe area, читаемость и заполнение кадра (REQ-41).
+48. Таблица решений browser perimeter реализована полностью и покрыта unit/integration тестами через `inject`; browser-level тесты (Playwright) подтверждают, что cross-site страница и sandboxed iframe не могут изменить состояние, а DNS rebinding подменой `Host` даёт `403 HOST_NOT_ALLOWED` (REQ-42).
+49. Карантин поддерживает восстановление до физического удаления; очистку запускает backend при старте и по расписанию; гонка restore/cleanup разрешается ровно одним победителем, проигравший получает `409 QUARANTINE_STATE_CHANGED`; нехватка места даёт `409 INSUFFICIENT_SPACE_FOR_QUARANTINE`; частично удалённый payload не восстанавливается (`409 QUARANTINE_RESTORE_IMPOSSIBLE`); после удаления строки операции в `audit_logs` остаётся запись с digest'ом манифеста; числовое значение срока хранения не назначено и автоочистка выключена до подтверждения владельца (REQ-43).
+50. Публикация результата захватывается атомарно: переход попытки в `publishing` даёт ровно одного победителя, пока попытка в `publishing`, новые попытки для job'а не выделяются и job не переочередивается; durable-манифест публикации сохраняется в `job_attempts.result_manifest_json` до любого `rename`, и reconciliation после рестарта опирается на него; финальный путь результата вычисляет backend из `job_id`; повторная доставка `completed` отклоняется с `ATTEMPT_NOT_PUBLISHABLE` (REQ-44).
+51. Пути манифеста канонизированы: разделитель только `/`, запрещены `..`, `.`, абсолютные пути, drive letter, UNC-префикс и NUL; эквивалентные формы не создают двух записей; symlink/reparse point не попадают в манифест и не следуются, перед каждой файловой операцией выполняется no-follow; `original_path`/`quarantine_path` — производные значения; корень удаления проверяется по закрытому списку deletable roots (`DELETE_ROOT_NOT_ALLOWED`, `CANONICAL_DELETE_FORBIDDEN`) (REQ-45).
+52. Каждое состояние операции удаления имеет владельца: несовпадение checksum и другие неповторяемые ошибки переводят операцию в `aborted` с откатом перемещённых файлов и следом в `audit_logs`; повторяемая ошибка перемещения повторяется ограниченное число раз; `FILE_IN_USE` оставляет файл в карантине и помечает операцию невосстановимой; восстановление не перезаписывает существующий файл (`QUARANTINE_RESTORE_TARGET_EXISTS`) и проверяет checksum до возврата (`QUARANTINE_CHECKSUM_MISMATCH`) (REQ-45).
+53. Удаление проекта при живых jobs отклоняется ограничением внешнего ключа, а не падает с `CHECK constraint failed`: `jobs.project_id` использует `ON DELETE NO ACTION`, а порядок «открепить jobs (`project_id`, `episode_id`, `scene_id` → `NULL`) → удалить проект» в одной транзакции обязателен (REQ-46).
+
+## 6. Стратегия тестирования
+
+### 6.1. Уровни
+
+| Уровень | Инструмент | Область |
+|---|---|---|
+| Unit | Vitest | value objects, path validation, state transitions, checksum, serializers |
+| Repository | Vitest + temp SQLite | queries, constraints, migrations, cascades |
+| API | Fastify `inject` + Vitest | validation, status codes, error format, permissions/policies |
+| Module | Vitest | project, episode, asset, canonical, job workflows |
+| Frontend unit/component | Vitest + Vue Test Utils | composables, forms, states, route rendering |
+| Contract | TypeScript + Zod | frontend/backend DTO compatibility |
+| Integration | Node test runner/Vitest | real temp filesystem + SQLite + renderer process |
+| Browser E2E | Playwright | critical user journeys в Chromium |
+| Offline smoke | скрипт test harness | блокировка внешней сети и проверка основных операций |
+| Performance | custom benchmark | SQLite query, asset search, startup memory |
+
+E2E не является единственным источником проверки business rules: критические canonical и filesystem инварианты тестируются быстрыми unit/module tests.
+
+### 6.2. Обязательные test cases
+
+Документированные test cases по замечаниям технического и независимого аудита вынесены в отдельный документ `docs/TEST_SPECIFICATION.md`: для каждого из 17 ISSUE указаны ID, исходное состояние, действие, ожидаемый результат, ожидаемое состояние БД и проверяемый инвариант, включая negative-сценарии, rollback и восстановление после аварий.
+
+Всего задокументировано 186 test cases. Группы по замечаниям:
+
+| ISSUE | Test cases | Ключевые группы |
+|---|---|---|
+| ISSUE-01 | TC-01-01…TC-01-08 | порядок archive-old → approve-new, отказ прежнего порядка, rollback, checksum mismatch, restore superseded |
+| ISSUE-02 | TC-02-01…TC-02-11 | Host/Origin/`X-Mig-Request`/`Sec-Fetch-Site`, CORS, path traversal, откат отклонённого запроса |
+| ISSUE-03 | TC-03-01…TC-03-06 | root lockfile без Remotion, отдельный lockfile renderer'а, работа без renderer'а, `RENDER_ADAPTER_UNAVAILABLE` |
+| ISSUE-04 | TC-04-01…TC-04-10 | дефолтные профили, одна активная роль, сверка с Production Settings, snapshot, откат записи, recovery |
+| ISSUE-05 | TC-05-01…TC-05-11 | запрет межпроектных ссылок, `foreign_key_check`, легитимные связи, откат транзакции |
+| ISSUE-06 | TC-06-01…TC-06-12 | handshake, несовместимая версия, heartbeat timeout, retry, cancel, идемпотентность, рестарт backend, запрет записи в SQLite |
+| ISSUE-07 | TC-07-01…TC-07-07 | запрет структурированных персонажей и технических параметров в Bible, разрешённые правила, откат невалидной правки |
+| ISSUE-08 | TC-08-01…TC-08-10 | дубликаты в global/project scope, сосуществование scope, регистронезависимость, откат регистрации, recovery |
+| ISSUE-09 | TC-09-01…TC-09-10 | quarantine, запрет удаления canonical, авария на каждой фазе, идемпотентный recovery, orphan-диагностика |
+| ISSUE-10 | TC-10-01…TC-10-09 | blocking running job, отмена queued в транзакции, идемпотентность, запрет изменений после archive, unarchive |
+| ISSUE-11 | TC-11-01…TC-11-11 | blocking jobs, сохранение jobs/audit/canonical, перенос файлов в quarantine, откат и recovery |
+| ISSUE-12 | TC-12-01…TC-12-11 | каноническое значение nullability каждого поля, реестр nullable-полей, смысл `NULL`, сверка реестра с фактической схемой, согласованность `jobs.project_id` с CHECK |
+| ISSUE-13 | TC-13-01…TC-13-19 | manifest для файла и дерева, пофайловые checksum, частичный сбой перемещения, посторонние файлы, `DELETE_TARGET_IN_USE`, recovery, канонизация путей, symlink, терминальные состояния |
+| ISSUE-14 | TC-14-01…TC-14-18 | attempt id и fencing token, изоляция temp-каталогов, отклонение позднего сообщения, отмена, повторный запуск, падение backend, атомарный захват публикации, durable-манифест |
+| ISSUE-15 | TC-15-01…TC-15-07 | неизменяемый master 16:9, запрет 9:16 в роли master, привязка роли к соотношению, safe area, читаемость, заполнение кадра |
+| ISSUE-16 | TC-16-01…TC-16-14 | Host, Origin, `Origin: null`, Fetch Metadata, `X-Mig-Request`, non-browser клиент, DNS rebinding, cross-site, sandboxed iframe, границы гарантий |
+| ISSUE-17 | TC-17-01…TC-17-12 | срок хранения, восстановление, очистка, гонка restore/cleanup, нехватка диска, сбой удаления, состав `audit_logs`, политика восстановления |
+
+Ниже — перечень обязательных групп test cases. Он не заменяет `docs/TEST_SPECIFICATION.md`, а задаёт минимальный охват.
+
+#### Projects и episodes
+
+- project create/read/update;
+- unique episode number внутри project;
+- episode number может повторяться в другом project;
+- draft episode удаляется с cascade scenes;
+- non-draft episode не удаляется обычным delete endpoint;
+- archive сохраняет данные;
+- restart сохраняет project, episode и scene;
+- archive при `running` job отклоняется с `PROJECT_ARCHIVE_BLOCKED`;
+- archive отменяет `queued` job в той же транзакции и пишет audit;
+- повторный archive идемпотентен;
+- после archive новый job и изменяющие операции отклоняются;
+- unarchive возвращает проект в `active` без потери данных;
+- удаление сцены при `queued`/`running` job отклоняется с `SCENE_DELETE_BLOCKED`;
+- удаление сцены сохраняет завершённые jobs, результаты и audit logs.
+
+#### Asset Manager
+
+- импорт одного и нескольких файлов;
+- потоковый импорт: файл не загружается в память целиком;
+- лимит файла 1 GB и лимит пакета 5 GB применяются; оба значения настраиваются;
+- превышение лимита прерывает импорт, удаляет temp-файл и возвращает понятную ошибку с фактическим значением;
+- нехватка свободного места, неверный MIME или расширение останавливают импорт до записи metadata;
+- поиск по имени и description;
+- фильтр по category, status, episode;
+- metadata возвращается без абсолютного path;
+- файл отсутствует на диске — metadata показывается как missing;
+- повторный SHA-256 не создаёт второй file row;
+- архивирование не удаляет bytes;
+- delete ordinary asset переносит файл в quarantine и удаляет row; операция фиксируется в `deletion_operations` с одной записью манифеста; физическое удаление файла — после истечения срока хранения;
+- удаление каталога создаёт манифест с записью на каждый файл, индивидуальным SHA-256 и размером;
+- файл, не перечисленный в манифесте, не перемещается и не удаляется;
+- файл, используемый другой живой сущностью, приводит к `DELETE_TARGET_IN_USE`;
+- частичный сбой перемещения оставляет операцию в `moving` и пишет `QUARANTINE_MOVE_FAILED`;
+- авария между перемещением файла и коммитом metadata оставляет операцию в `prepared`, startup recovery её завершает;
+- startup recovery идемпотентен: повторный запуск не меняет уже обработанную операцию;
+- path traversal, absolute path, UNC path и double extension отклоняются;
+- executable MIME/extension отклоняются;
+- atomic import оставляет temp cleanup при ошибке.
+
+#### Production Settings
+
+- production settings создаются вместе с проектом и имеют значения по умолчанию;
+- project bible не содержит технических полей FPS, разрешения и экспорта;
+- обновление settings проходит отдельный validation и пишет отдельный audit action;
+- неверный FPS, неподдерживаемое соотношение сторон или недопустимое разрешение отклоняются;
+- master-холст закреплён на `1920×1080`/`16:9`: изменение отклоняется с `MASTER_FORMAT_IMMUTABLE`, иное соотношение — с `MASTER_ASPECT_RATIO_NOT_ALLOWED`;
+- профиль с ролью `master` обязан иметь `16:9` и растр master'а, профиль с ролью `adapted` — `9:16`; нарушение — `OUTPUT_PROFILE_ASPECT_MISMATCH`;
+- изменение settings не меняет творческие разделы Bible и наоборот.
+
+#### External tools
+
+- отсутствующий FFmpeg даёт статус `unavailable` и понятное сообщение без stack trace;
+- версия и build configuration FFmpeg читаются и показываются в Settings;
+- путь к executable настраивается пользователем и проверяется на существование;
+- Piper определяется как отдельный локальный инструмент; код движка не импортируется в приложение;
+- voice-модель без MODEL_CARD или без подтверждённой цепочки не может быть выбрана для production job;
+- `ru_RU-denis-medium` проходит проверку только при подтверждённой цепочке CC0 → `nl_BE-rdh-medium` (CC0, trained from scratch).
+
+#### Canonical protection
+
+- обычный asset endpoint не может создать canonical row;
+- ordinary import не может выбрать canonical path;
+- approved version получает content-immutable trigger;
+- checksum mismatch блокирует approval;
+- новая version не изменяет bytes предыдущей;
+- canonical projection нельзя удалить прямым SQL или обычным API;
+- archive сохраняет старую version;
+- сцена фиксирует exact approved canonical version;
+- canonical reference нельзя создать без соответствующего `scene_characters` link;
+- approval новой version не переключает сцену неявно;
+- archived canonical version требует явного rebind перед новым production render;
+- удаление canonical version блокируется;
+- обычный delete canonical projection блокируется;
+- audit log содержит actor, action, entity, reason и checksums;
+- generator adapter не имеет write target в canonical storage;
+- approval выполняется в порядке archive-old → approve-new; прежний порядок отклоняется unique index;
+- rollback approval возвращает прежнюю approved version;
+- повторный approval уже утверждённой версии отклоняется;
+- restore архивированной версии при наличии другой approved version отклоняется с `CANONICAL_VERSION_SUPERSEDED`.
+
+#### Job Manager
+
+- queued → running → completed;
+- handler error → failed с safe error code/message;
+- cancel queued и running job;
+- restart не создаёт duplicate execution;
+- orphaned running job получает timeout policy;
+- progress ограничен `0..100`;
+- job log сохраняет ordered entries;
+- heavy job type не исполняется в-process demo executor;
+- worker handshake с несовпадающей версией протокола отклоняется;
+- heartbeat timeout переводит job в `failed` или возвращает в `queued` согласно retry policy;
+- graceful cancellation подтверждается worker'ом, force termination переводит job в `cancelled`;
+- повторная попытка не создаёт дублирующий файл и не перезаписывает готовый результат;
+- worker не может записать в SQLite;
+- каждая попытка хранится в `job_attempts` с монотонным `seq`, который не переиспользуется после удаления строки;
+- worker пишет только в temp-каталог своей попытки; финальный путь результата worker'у неизвестен;
+- backend отклоняет сообщение с несовпадающим `attemptId` или `fencingToken`; позднее сообщение от старой попытки даёт `STALE_ATTEMPT_REJECTED` и не меняет состояние job'а;
+- результат вне temp-каталога попытки или с несовпадающим checksum не публикуется;
+- отмена запрошена — результат не публикуется, job переводится в `cancelled`;
+- падение backend между проверкой и публикацией приводит к новой попытке с большим токеном, а не к двойной публикации;
+- падение backend после rename, но до commit, восстанавливается сверкой checksum;
+- право на публикацию захватывается атомарно: переход в `publishing` даёт ровно одного победителя, пока попытка в `publishing`, новые попытки для job'а не выделяются;
+- durable-манифест публикации сохраняется в `job_attempts.result_manifest_json` до любого `rename`, и reconciliation после рестарта опирается именно на него;
+- финальный путь результата вычисляет backend из `job_id`; worker не может его задать;
+- повторная доставка того же `completed` отклоняется с `ATTEMPT_NOT_PUBLISHABLE` и не публикует результат повторно;
+- попытка без выделенного temp-каталога не публикует результат (`ATTEMPT_NOT_STARTED`).
+
+#### Integrations
+
+- отсутствующий executable даёт `unavailable`;
+- неверный configured path даёт `misconfigured`;
+- startup не запускает probe commands;
+- status cache имеет TTL;
+- network adapter не вызывается без явного configured endpoint;
+- details не содержат secrets или абсолютных path.
+
+#### Browser perimeter
+
+- чужим `Host` на любом методе — `HOST_NOT_ALLOWED`; `Host` с неверным портом — `HOST_NOT_ALLOWED`;
+- `Origin: null` — `ORIGIN_NOT_ALLOWED`; `Origin` вне allowlist — `ORIGIN_NOT_ALLOWED`;
+- `Sec-Fetch-Site: cross-site` без разрешённого `Origin` — `CROSS_SITE_REQUEST_BLOCKED`; с разрешённым dev-origin — допускается;
+- `Sec-Fetch-Mode: navigate` на изменяющем методе — `CROSS_SITE_REQUEST_BLOCKED`;
+- изменяющий метод без `X-Mig-Request` — `CSRF_HEADER_MISSING`; с неверным значением — `CSRF_HEADER_INVALID`;
+- запрос без `Origin` и без Fetch Metadata допускается: CLI и тестовый harness работают;
+- preflight от недоверенного origin не подтверждается: `Access-Control-Allow-Origin` отсутствует;
+- отклонённый запрос не меняет состояние БД и не пишет `audit_logs`;
+- browser-level: cross-site страница и sandboxed iframe не могут изменить состояние; DNS rebinding подменой `Host` даёт 403;
+- same-origin form POST, отправленный навигацией, отклоняется с `CROSS_SITE_REQUEST_BLOCKED` (сознательный размен, UI навигационные form POST не использует);
+- границы гарантий зафиксированы: `X-Mig-Request` не является самостоятельной защитой, посторонний локальный процесс perimeter'ом не блокируется.
+
+#### Quarantine
+
+- удалённая сущность восстанавливается до физического удаления: файлы возвращаются на исходные места, metadata восстанавливается;
+- очистка запускается backend при старте и по расписанию; незавершённые операции очисткой не затрагиваются;
+- гонка restore/cleanup: ровно один победитель, проигравший получает `QUARANTINE_STATE_CHANGED` и файлы не трогает;
+- нехватка места при удалении даёт `INSUFFICIENT_SPACE_FOR_QUARANTINE`, операция не создаётся;
+- сбой во время физического удаления оставляет операцию в `deleting` с `error_code`, recovery повторяет удаление;
+- частично удалённый payload не восстанавливается — `QUARANTINE_RESTORE_IMPOSSIBLE`;
+- после удаления строки `deletion_operations` в `audit_logs` остаётся запись с `manifestDigest`, `entryCount`, `totalBytes` и `outcome`;
+- пока срок хранения не подтверждён, автоочистка не выполняется;
+- пути манифеста канонизированы: эквивалентные формы не создают двух записей, symlink не попадает в манифест и не следует;
+- корень удаления проверяется по закрытому списку deletable roots: посторонний корень — `DELETE_ROOT_NOT_ALLOWED`, canonical — `CANONICAL_DELETE_FORBIDDEN`;
+- несовпадение checksum приводит к откату перемещения и состоянию `aborted`, а не к бесконечному retry;
+- состояние `aborted` возвращает перемещённые файлы на исходные места, удаляет строку операции и оставляет след в `audit_logs`;
+- восстановление не перезаписывает существующий файл (`QUARANTINE_RESTORE_TARGET_EXISTS`) и проверяет checksum до возврата (`QUARANTINE_CHECKSUM_MISMATCH`);
+- посторонний файл, появившийся в исходном каталоге после манифеста, не удаляется и не мешает завершению операции.
+
+#### Migrations
+
+- clean install;
+- all migrations applied;
+- `foreign_key_check` пуст;
+- `integrity_check` = `ok`;
+- seed idempotent;
+- fixture upgrade сохраняет данные;
+- rollback на test fixture работает;
+- nullability фактической схемы совпадает с реестром 2.5.1;
+- `job_attempts.seq` монотонно возрастает и не переиспользуется после удаления строки;
+- манифест операции удаления содержит ровно одну запись при `scope = 'file'` и непустой набор при `scope = 'tree'`;
+- удаление проекта при живых jobs отклоняется ограничением внешнего ключа, а не падает с `CHECK constraint failed`; порядок «открепить jobs → удалить проект» соблюдён.
+
+### 6.3. Browser E2E journeys
+
+1. Запустить студию, создать project, создать episode.
+2. Импортировать обычный asset, найти его поиском, открыть metadata.
+3. Создать canonical draft, отправить на approval, подтвердить.
+4. Попытаться заменить approved canonical file через обычный UI и убедиться, что доступен только явный replacement workflow.
+5. Запустить demo job и увидеть итоговый status/log.
+6. Перезапустить backend и проверить сохранность данных.
+7. Удалить ассет, открыть раздел карантина и восстановить его до истечения срока хранения.
+8. Проверить, что страница с чужого origin не может изменить состояние через UI-эндпоинт.
+9. Проверить, что запрос с подменённым `Host` отклоняется с `HOST_NOT_ALLOWED`.
+10. Проверить, что sandboxed iframe не может выполнить изменяющий запрос.
+
+### 6.4. Security release gate
+
+Перед release выполняются обязательные negative tests:
+
+- traversal через `..`, absolute path, UNC path, NTFS ADS, symlink/reparse point и double extension;
+- shell injection в name, path, job input и tool arguments;
+- oversized multipart body и file count;
+- превышение лимита файла и лимита пакетного импорта;
+- запись production settings с невалидным FPS, разрешением или соотношением сторон;
+- executable MIME и запрещённые расширения;
+- попытка выбрать canonical storage path из обычного API;
+- прямой SQL delete canonical projection/version;
+- попытка изменить checksum/path утверждённой version;
+- unscoped project ID в URL и query;
+- error response не содержит stack trace, absolute path, SQL и credentials;
+- user-provided value не попадает в shell command;
+- foreign key check и integrity check после destructive fixture;
+- запрос с подменённым `Host` отклоняется с `HOST_NOT_ALLOWED`;
+- запрос с чужим `Origin` на изменяющем методе отклоняется с `ORIGIN_NOT_ALLOWED`;
+- запрос с `Origin: null` отклоняется с `ORIGIN_NOT_ALLOWED`;
+- запрос с неверным значением `X-Mig-Request` отклоняется с `CSRF_HEADER_INVALID`;
+- запрос с `Sec-Fetch-Mode: navigate` на изменяющем методе отклоняется с `CROSS_SITE_REQUEST_BLOCKED`;
+- запрос с не-loopback адресом удалённого сокета отклоняется с `REMOTE_ADDRESS_NOT_ALLOWED`;
+- preflight от недоверенного origin не подтверждается: `Access-Control-Allow-Origin` отсутствует;
+- browser-level: cross-site страница и sandboxed iframe (`Origin: null`) не могут изменить состояние;
+- browser-level: DNS rebinding подменой `Host` даёт `403 HOST_NOT_ALLOWED`;
+- изменяющий запрос без `X-Mig-Request` отклоняется с `CSRF_HEADER_MISSING`;
+- запрос с `Sec-Fetch-Site: cross-site` отклоняется с `CROSS_SITE_REQUEST_BLOCKED`;
+- безопасный GET без `Origin` и `Sec-Fetch-Site` проходит (CLI и тесты работают);
+- изменяющий запрос без `Origin` и `Sec-Fetch-Site` проходит (CLI работает);
+- попытка указать абсолютный путь или `..` в API отклоняется с `PATH_OUTSIDE_STORAGE_ROOT`;
+- worker-процесс, обращающийся к HTTP API, получает 403 и не обходит проверку внутренним маршрутом.
+
+Ни один security gate не откладывается до интеграционных этапов.
+
+### 6.5. Test data
+
+- UUID генерируется детерминированно в unit tests.
+- Integration tests используют отдельный temp directory на test.
+- Пользовательские бинарные fixtures создаются в test и малы по размеру.
+- Seed не используется как источник fake character data.
+- Тесты не пишут в реальный `storage/`.
+
+## 7. Этап 2: Production Content
+
+### Цель
+
+Превратить foundation в рабочий инструмент подготовки содержания.
+
+### Deliverables
+
+- полноценный редактируемый Project Bible;
+- character sheet manager с workflow approval;
+- сценарный редактор и импорт сценария;
+- scene/shot structure и подготовка раскадровки;
+- asset tagging, collections и usage graph;
+- episode production checklist;
+- versioned export/import project package;
+- backup/restore UI;
+- расширенные audit history и search.
+
+### Критерии выхода
+
+- пользователь может пройти путь от Bible до утверждённой сцены без ручного редактирования JSON;
+- каждый использованный asset виден в сцене;
+- backup восстанавливается в отдельный каталог и проходит checksum verification;
+- versioned project package содержит manifest и понятную схему.
+
+## 8. Этап 3: Automation Adapters
+
+### Цель
+
+Подключить реальные локальные инструменты без нарушения автономности основного приложения.
+
+### Deliverables
+
+- `FfmpegMediaProcessingAdapter` с проверкой доступности, версии, capabilities и operation manifest; используется отдельно установленная сборка, состав и лицензия которой документированы;
+- `ComfyUiProviderAdapter` для локального endpoint;
+- `PiperTtsProviderAdapter` с реестром voice-моделей и явной проверкой MODEL_CARD chain;
+- `OpenToonzAnimationAdapter` после прототипа headless workflow;
+- Python worker с versioned JSON protocol;
+- retry, timeout и cancellation policy;
+- resource limits для GPU/CPU/disk;
+- установка и проверка лицензий голосовых моделей.
+
+### Критерии выхода
+
+- каждый adapter имеет отдельные unit/contract tests;
+- отсутствие tool не ломает studio startup;
+- generated output сохраняется как обычный asset с provenance;
+- generator никогда не пишет в canonical storage;
+- тяжёлые операции запускаются только вручную;
+- для каждой подключённой voice-модели зафиксированы MODEL_CARD, лицензия датасета, базовая модель и цепочка обучения;
+- FFmpeg поставляется пользователем: приложение не встраивает и не распространяет binary.
+
+## 9. Этап 4: Animation and Render
+
+### Цель
+
+Собрать независимую сцену и эпизод в видео.
+
+### Deliverables
+
+- production-ready Remotion scene composition — подключается только после письменного подтверждения применимости Free License;
+- episode assembly composition;
+- 16:9 production и 9:16 secondary output;
+- scene cache и dependency manifest;
+- preview render на 1280×720;
+- OpenToonz round-trip для animation assets;
+- FFmpeg post-processing и audio mix;
+- render provenance с input checksums.
+
+### Критерии выхода
+
+- сцена рендерится повторно без ручного копирования файлов;
+- изменение одной сцены не требует повторного render остальных;
+- interrupted render можно безопасно повторить;
+- output manifest воспроизводим.
+
+## 10. Этап 5: Quality, Archive and Scale
+
+### Цель
+
+Подготовить студию к регулярной коммерческой производственной работе.
+
+### Deliverables
+
+- QC checklist: image, audio, timing, captions, formats;
+- автоматические технические probes;
+- human approval checkpoints;
+- archive/export presets;
+- multi-project switcher;
+- storage usage dashboard;
+- performance profiling на реальной библиотеке;
+- backup retention и disaster recovery drill;
+- письменное подтверждение применимости Remotion Free License для сценария студии и решение по codec patents;
+- решение по формату поставки студии и проекта.
+
+### Критерии выхода
+
+- episode можно передать из production в archive без потери provenance;
+- restore проверен на отдельной машине;
+- startup, import и render укладываются в согласованные performance budgets;
+- юридически значимые optional tools имеют зафиксированную лицензию и model card.
+
+## 11. Отложенные решения
+
+| Решение | Когда принимается | Почему не сейчас |
+|---|---|---|
+| FTS5 для глобального asset search | после измерения размера библиотеки | обычный индекс достаточен для foundation |
+| Desktop wrapper/Electron | после подтверждения desktop use case | browser-first проще и легче переносится |
+| отдельный daemon queue | при нескольких concurrent workers | SQLite queue достаточна для одного backend |
+| distributed object storage | не планируется для local edition | противоречит локальной модели |
+| online collaboration | не планируется для первого этапа | отсутствует потребность и усложняет security |
+| multi-version Bible snapshots | вместе с audit timeline | JSON-секции не заменяют полноценную историю |
+| GPU scheduling | в этапе automation | требует реального ComfyUI профиля |
+| автоматическое распознавание duplicate | после hash + perceptual hash prototype | perceptual hash может давать ложные совпадения |
+| переход на TypeScript 7.x | после стабильной поддержки в Vue/Volar | отдельный ADR-040; baseline 6.0.3 покрывает текущий toolchain |
+| полное удаление проекта | после export/backup policy | archive-only достаточно для Foundation; canonical history не должна теряться |
+| portable single-file поставка | не планируется | решение 05.12.2026: обычная структура установки |
+| история Production Settings snapshots | вместе с audit timeline | section-level audit не заменяет полноценную историю |
+
+## 12. Гейты перед следующим этапом
+
+Этап не закрывается, если:
+
+- есть критический failing test;
+- build/typecheck не проходит;
+- startup требует сети или optional tool;
+- изменение canonical file возможно через обычный API;
+- абсолютный path или stack trace попадает в UI;
+- тяжёлый процесс стартует вместе с backend;
+- документация заявляет функциональность, которой нет;
+- lockfile не воспроизводит установку;
+- backup не проходит проверку checksum;
+- решение требует платной лицензии и не отмечено как явное продуктовое ограничение;
+- Remotion стал обязательной зависимостью без подтверждения применимости Free License;
+- технические параметры производства вернулись в Project Bible или дублируются в двух местах;
+- импорт перестал быть потоковым или перестал применять настраиваемые лимиты;
+- root `npm ci` начал устанавливать Remotion/React-зависимости;
+- backend перестал проверять `Host`/`Origin`/custom header или начал слушать не только `127.0.0.1`;
+- в БД появилась связь между сущностями разных проектов;
+- approval canonical version перестал быть атомарным или порядок archive/approve изменён;
+- удаление содержимого перестало проходить через quarantine, журнал операций и манифест;
+- файл, не перечисленный в манифесте удаления, удаляется;
+- worker публикует результат сам или сообщение устаревшей попытки меняет состояние job'а;
+- master-холст стал настраиваемым или профилю с ролью `master` назначено `9:16`;
+- browser perimeter перестал проверять `Origin: null`, `Sec-Fetch-Mode` или адрес удалённого сокета;
+- карантин стал безвозвратной корзиной: восстановление до физического удаления недоступно;
+- архивирование проекта начало отменять `running` job или пропускать отмену `queued` job;
+- удаление сцены начало терять результаты завершённых render job или audit logs;
+- устаревшая попытка получила возможность опубликовать результат в файловую систему: право на публикацию перестало захватываться атомарно, либо durable-манифест публикации не сохраняется до `rename`;
+- пути манифеста перестали канонизироваться, symlink начали попадать в манифест или корень удаления перестал проверяться по allowlist;
+- операция удаления перестала иметь терминальное состояние: несовпадение checksum больше не приводит к `aborted`, а строка операции застревает в `moving`;
+- восстановление начало перезаписывать существующий файл или возвращать файл без сверки checksum;
+- удаление проекта начало падать с `CHECK constraint failed` вместо отказа по внешнему ключу;
+- для нового замечания ревью нет test case в `docs/TEST_SPECIFICATION.md`.
+
+## 13. Ближайшие решения для согласования
+
+Решения, закрытые согласованием 05.12.2026, вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 53.2; решения корректирующего прохода ревью — в разделе 53.1; решения второго корректирующего прохода аудита — в разделе 53.3; решения третьего корректирующего прохода аудита — в разделе 53.4. Открыты следующие вопросы:
+
+1. Выбрать конкретную сборку FFmpeg (LGPL-compatible вариант) и принять решение по codec patents и форматам H.264/HEVC/AAC.
+2. Направить письменный запрос в Remotion и дождаться подтверждения применимости Free License к сценарию локального single-user automation tool.
+3. Определить fallback persistence-драйвера на случай, если нативная установка `better-sqlite3` под Node.js `24.23.0` не пройдёт проверку; решение принимается по отчёту о неуспехе.
+4. Утвердить перечень Piper voice-моделей кроме `ru_RU-denis-medium` и проверить их MODEL_CARD chain.
+5. Зафиксировать значения по умолчанию для пользовательского хранилища и направление backup вне рабочего диска.
+6. Определить формат истории Production Settings (snapshot или section-level audit) на этапе Production Content.
+7. Определить момент и условия перехода на TypeScript 7.x (отдельный ADR-040).
+8. Определить формат распространения студии и проекта (installer, export-архив) на этапе Quality and Scale.
+9. **Подтвердить срок хранения и квоту карантина.** Механизм зафиксирован в ADR-046: `app_settings.quarantine_policy` (`retention_days`, `quota_bytes`, `cleanup_interval_minutes`), очистку запускает backend, восстановление возможно до физического удаления. Числовое значение не назначается произвольно, ни один вариант не выбран документацией. Варианты: A — 7 дней и 10 GB; B — 30 дней и 25 GB; C — автоматический TTL выключен, только ручная очистка. До выбора варианта автоочистка не выполняется, UI предупреждает о неограниченном росте карантина.
+10. Определить allowlist ролей Output Profile за пределами `master` и `adapted` (ADR-044).
+11. Определить, нужен ли `Sec-Fetch-Dest` как сигнал допуска; сейчас он не используется (ADR-045).
+12. Определить поведение восстановления при конфликте по исходному пути: сейчас перезапись запрещена и операция отклоняется с `409 QUARANTINE_RESTORE_TARGET_EXISTS`. Альтернатива — «восстановить под другим именем» с уведомлением пользователя — требует продуктового решения (ADR-048).
+13. Определить, должен ли непустой исходный каталог после удаления быть удалён принудительно или оставаться с диагностикой; сейчас он остаётся, а факт фиксируется как `DELETE_SOURCE_NOT_EMPTY` (ADR-048).
+
+## 14. Матрица трассировки требований
+
+| ID | Требование | Основной документ | Проверка в Foundation |
+|---|---|---|---|
+| REQ-01 | Локальный запуск без auth/облака | ARCHITECTURE 3, 13–16 | health/startup/offline smoke |
+| REQ-02 | Projects и Project Bible | ARCHITECTURE 7.1–7.2; DATABASE_SCHEMA 4.1–4.2 | project/Bible API и UI tests |
+| REQ-03 | Characters без выдуманных данных | DATABASE_SCHEMA 4.3; ROADMAP 6.5 | seed fixture и character CRUD |
+| REQ-04 | Episode lifecycle и отдельная структура | ARCHITECTURE 7.4–7.5; DATABASE_SCHEMA 4.7 | episode/scene API и restart test |
+| REQ-05 | Asset import/search/filter/duplicate/delete | ARCHITECTURE 8; DATABASE_SCHEMA 4.6 | Asset Manager suite |
+| REQ-06 | Canonical immutability и history | ARCHITECTURE 9; DATABASE_SCHEMA 4.4–4.5 | canonical protection suite |
+| REQ-07 | Scene как независимая единица | ARCHITECTURE 7.5; DATABASE_SCHEMA 4.8–4.11 | scene link/rebind tests |
+| REQ-08 | Persistent Job Manager | ARCHITECTURE 10; DATABASE_SCHEMA 4.12–4.13 | job lifecycle/restart suite |
+| REQ-09 | Заменяемые адаптеры | ARCHITECTURE 11; packages/integrations plan | adapter contract/status tests |
+| REQ-10 | Отдельный Remotion renderer (optional) | ARCHITECTURE 12; package plan | isolated demo render test |
+| REQ-11 | SQLite/Drizzle/migrations | DATABASE_SCHEMA целиком | migration/integrity suite |
+| REQ-12 | Logging/audit/version | ARCHITECTURE 14–15 | safe error и audit tests |
+| REQ-13 | Filesystem security | ARCHITECTURE 8.3, 14 | security release gate |
+| REQ-14 | Offline-first/optional tools | ARCHITECTURE 12.3–12.4, 16.1–16.2; RISKS 5.6 | offline CRUD/install smoke |
+| REQ-15 | 16 GB resource budget | ARCHITECTURE 10.4; RISKS 5.4 | resource guard test |
+| REQ-16 | Актуальные версии и лицензии | RISKS 3–5; research report | revalidation/license gate |
+| REQ-17 | Полный русский desktop-first UI | ARCHITECTURE 5; ROADMAP 5.1 (1.11–1.13), 5.2 | component/browser tests |
+| REQ-18 | Документация соответствует реализации | ROADMAP gates | docs review на каждом этапе |
+| REQ-19 | Production Settings как отдельная сущность проекта | ARCHITECTURE 7.3; DATABASE_SCHEMA 4.17 | settings API/UI tests |
+| REQ-20 | TypeScript 6.x baseline, TypeScript 7.x отдельным ADR | TECHNICAL_DECISIONS ADR-021; ROADMAP 3 | typecheck/build smoke |
+| REQ-21 | Remotion не обязателен до подтверждения лицензии | TECHNICAL_DECISIONS ADR-024; research REMOTION_LICENSE_ANALYSIS | Render Adapter contract test и license gate |
+| REQ-22 | FFmpeg как внешний инструмент с detection | ARCHITECTURE 11.3; TECHNICAL_DECISIONS ADR-025 | status/version/capability tests |
+| REQ-23 | Piper TTS adapter и реестр voice-моделей | ARCHITECTURE 11.3; DATABASE_SCHEMA 4.18; ADR-026 | voice eligibility tests |
+| REQ-24 | Потоковый импорт с настраиваемыми лимитами | ARCHITECTURE 8.2; DATABASE_SCHEMA 4.16; ADR-027 | import limit и streaming tests |
+| REQ-25 | Archive-only project lifecycle | ARCHITECTURE 6.2, 7.1; DATABASE_SCHEMA 4.1; ADR-020 | archive сохраняет данные test |
+| REQ-26 | Обычная структура установки, user data отдельно | ARCHITECTURE 16.2; TECHNICAL_DECISIONS ADR-028 | install layout и storage root checks |
+| REQ-27 | Атомарный approval canonical version: archive-old → approve-new | ARCHITECTURE 9.2; DATABASE_SCHEMA 4.5.1, 6.4; ADR-029 | canonical approval order и rollback tests |
+| REQ-28 | Browser HTTP perimeter: Host, Origin, CSRF, DNS rebinding | ARCHITECTURE 14; ADR-030 | security release gate, TC-02-01…TC-02-11 |
+| REQ-29 | Remotion как opt-in install вне root npm workspaces | ARCHITECTURE 12.5; ADR-031 | root lockfile и `npm ls` check, TC-03-01…TC-03-06 |
+| REQ-30 | Output Profiles как отдельная проектная сущность | ARCHITECTURE 7.6; DATABASE_SCHEMA 4.19, 6.8; ADR-032 | profile CRUD и snapshot tests, TC-04-01…TC-04-10 |
+| REQ-31 | Межпроектная ссылочная целостность через composite foreign keys | ARCHITECTURE 7.5; DATABASE_SCHEMA 2.4; ADR-033 | cross-project negative matrix, TC-05-01…TC-05-11 |
+| REQ-32 | Формальный Worker Protocol с идемпотентностью | ARCHITECTURE 10.5; ADR-034 | worker contract и retry tests, TC-06-01…TC-06-12 |
+| REQ-33 | Граница домена Project Bible | ARCHITECTURE 7.2; DATABASE_SCHEMA 4.2; ADR-035 | Bible Zod schema tests, TC-07-01…TC-07-07 |
+| REQ-34 | Уникальность `voice_models` в глобальном и проектном scope | ARCHITECTURE 11.3; DATABASE_SCHEMA 4.18; ADR-036 | voice scope tests, TC-08-01…TC-08-10 |
+| REQ-35 | Безопасное удаление файла: quarantine, журнал, recovery | ARCHITECTURE 8.4; DATABASE_SCHEMA 4.20, 6.5; ADR-037 | deletion phase и recovery tests, TC-09-01…TC-09-10 |
+| REQ-36 | Политика архивирования проекта при активных jobs | ARCHITECTURE 7.1; DATABASE_SCHEMA 4.1, 6.6; ADR-038 | archive policy tests, TC-10-01…TC-10-09 |
+| REQ-37 | Политика удаления сцены при зависимых jobs | ARCHITECTURE 7.5; DATABASE_SCHEMA 5.1, 6.7; ADR-039 | scene delete tests, TC-11-01…TC-11-11 |
+| REQ-38 | Каноническая nullability-схема: одно значение на поле, смысл `NULL` объяснён | DATABASE_SCHEMA 2.5, 2.5.1; ADR-041 | nullability reconciliation test, TC-12-01…TC-12-08 |
+| REQ-39 | Manifest-модель удаляемого содержимого для файла и дерева | ARCHITECTURE 8.4; DATABASE_SCHEMA 4.20, 4.22, 6.5; ADR-042 | manifest и recovery tests, TC-13-01…TC-13-09 |
+| REQ-40 | Fencing-модель Worker: attempt id, fencing token, публикация только backend'ом | ARCHITECTURE 10.5.8; DATABASE_SCHEMA 4.21, 6.9; ADR-043 | fencing и publication tests, TC-14-01…TC-14-09 |
+| REQ-41 | Единственный master-формат 16:9; 9:16 — адаптированный профиль | ARCHITECTURE 7.3, 7.6.1; DATABASE_SCHEMA 4.17, 4.19, 6.10; ADR-044 | master и adaptation tests, TC-15-01…TC-15-07 |
+| REQ-42 | Границы browser security perimeter и два уровня тестов | ARCHITECTURE 14.1–14.3; ADR-045 | perimeter matrix и browser E2E, TC-16-01…TC-16-14 |
+| REQ-43 | Lifecycle карантина: хранение, восстановление, очистка | ARCHITECTURE 8.4.4; DATABASE_SCHEMA 4.20, 6.11; ADR-046 | quarantine lifecycle tests, TC-17-01…TC-17-10 |
+| REQ-44 | Атомарная публикация результата: захват права в БД, durable-манифест, финальный путь вычисляет backend | ARCHITECTURE 10.5.8; DATABASE_SCHEMA 4.21, 4.21.1, 6.9; ADR-047 | publication capture и reconciliation tests, TC-14-10…TC-14-18 |
+| REQ-45 | Безопасность путей манифеста, терминальные состояния операции удаления и политика восстановления | ARCHITECTURE 8.3, 8.4.2–8.4.4; DATABASE_SCHEMA 4.20.2, 4.22.1, 4.22.2, 6.11; ADR-048 | path canonicalization, terminal state и restore policy tests, TC-13-10…TC-13-19, TC-17-11, TC-17-12 |
+| REQ-46 | Согласованность `jobs.project_id` с составными scope-FK | DATABASE_SCHEMA 4.12, 7.2; ARCHITECTURE 7.5; ADR-049 | project detach/delete order test, TC-12-09…TC-12-11 |

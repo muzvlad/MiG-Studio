@@ -1,0 +1,447 @@
+# Риски M&G Studio
+
+## 1. Контекст
+
+Документ объединяет результаты аудита окружения, технические риски и условия их контроля. Лицензионные разделы не являются юридической консультацией: при коммерческом распространении продукта нужен отдельный review профильным специалистом.
+
+Дата аудита и проверки источников: **2026-12-05**.
+
+## 2. Аудит окружения
+
+### 2.1. Инструменты
+
+| Инструмент | Результат | Фактическое значение | Вывод |
+|---|---|---|---|
+| Node.js | доступен | `v24.11.0`, `C:\Program Files\nodejs\node.exe` | установлен, но ниже текущего требования Vue `>=24.12.0`; обновление до `24.23.0` одобрено |
+| npm | доступен | `11.6.1` | текущая версия работает с имеющимся Node; latest npm требует более нового Node, отдельно не обновлять; фактическая версия проверяется перед установкой |
+| Python | доступен | `3.11.9` | подходит для будущего Python worker и ComfyUI/Piper, если совместимость checked per package |
+| pip | доступен | `pip 24.0` | можно создать отдельный project venv; глобальная установка не рекомендуется |
+| FFmpeg | отсутствует | `ffmpeg` и `ffprobe` не найдены | media adapter и Remotion render сейчас не готовы; основное приложение должно стартовать без него |
+| Git | доступен | `2.55.0.windows.4` | текущая директория не является Git repository |
+| ripgrep | доступен | `16.0.0` | пригоден для code search, не является runtime dependency |
+
+### 2.2. Ресурсы
+
+| Ресурс | Результат | Влияние |
+|---|---:|---|
+| RAM | `15.29 GB` | близко к заявленному лимиту 16 GB; нужен concurrency/resource budget |
+| Диск C | `14.47 GB` free | риск для npm cache, browser binaries и временных файлов |
+| Диск D | `78.89 GB` free | основной project/storage/model root должен оставаться на D |
+| GPU | заявлен RTX 4060 Laptop | 8 GB VRAM у типичной Laptop 4060; требует подтверждения exact VRAM и нагрузки ComfyUI |
+
+Проверенная physical RAM в Windows составляет 15.29 GB, а не ровно 16 GB. Для 16 GB class machine это нормально, но OS и browser уже используют часть памяти.
+
+### 2.3. Сеть и установка
+
+- `npm ping https://registry.npmjs.org/` завершился успешно: registry доступен, latency около 262 ms на момент проверки;
+- Node.js, npm и Python уже установлены;
+- FFmpeg отсутствует;
+- optional tools отсутствуют: ComfyUI, OpenToonz, Piper;
+- зависимости не устанавливались;
+- текущая рабочая директория была пустой на момент аудита и не являлась Git repository.
+
+### 2.4. Возможность установки зависимостей
+
+| Категория | Оценка | Условие |
+|---|---|---|
+| npm packages | возможна | сначала обновить Node.js; проверить фактические `node --version` и `npm --version`; использовать `npm ci` по lockfile |
+| `better-sqlite3` | требует отдельной проверки | до фиксации версии выполнить проверку установки и запуска под Node.js `24.23.0` на Windows (ADR-023); иначе — отчёт и альтернатива, а не патчи |
+| Vue/Vite/TypeScript | возможна | pure JavaScript packages, platform binary не требуется; baseline TypeScript `6.0.3` |
+| Remotion | возможна с дополнительным шагом | optional package вне root npm workspaces (ADR-031): устанавливается отдельно, только после подтверждения лицензии; требуются локально доступные browser/FFmpeg binaries для render |
+| Python packages | возможна | отдельный `.venv`, pinned requirements; models скачиваются отдельно |
+| FFmpeg | отдельная программа пользователя | приложение не встраивает binary; пользователь устанавливает доверенную LGPL-compatible сборку и задаёт путь |
+| ComfyUI/OpenToonz/Piper | не включены в обязательную установку | только optional setup с проверкой license/version |
+
+Проверка npm registry подтверждает возможность первоначальной загрузки, но не гарантирует, что все будущие dependencies имеют compatible Windows binaries.
+
+## 3. Совместимость версий
+
+### 3.1. Подтверждённый baseline
+
+| Компонент | Baseline | Engine requirement | Совместимость с Node 24 |
+|---|---:|---|---|
+| Node.js | `24.23.0` LTS | — | target |
+| Vue | `3.5.47` | `^22.18.0 \|\| >=24.12.0` | совместим с `24.23.0` |
+| Vite | `8.4.1` | `^20.19.0 \|\| >=22.12.0` | совместим |
+| TypeScript | `6.0.3` | Node `>=14.17` | совместим; последняя стабильная 6.x на дату проверки |
+| vue-tsc | `3.4.0` | peer `typescript >=5.0.0` | совместим с baseline `6.0.3` |
+| React | `19.3.1` | формальный `>=0.10.0` | совместим |
+| Remotion | `4.0.548` (optional) | Node `>=16`; React `>=16.8` | совместим, но не обязательная зависимость |
+| Drizzle ORM | `0.45.4` | жёсткого engine limit нет | совместим |
+| better-sqlite3 | версия фиксируется после проверки | Node `>=22`; N-API/prebuilds | требуется отдельная проверка под Node `24.23.0` на Windows |
+| Fastify | `5.12.8` | Node `20+` | совместим |
+| SQLite | `3.54.x` | embedded | совместим |
+
+### 3.2. Критический вывод по текущему Node.js
+
+Node.js `24.11.0` совместим с Vite, better-sqlite3 и Remotion, но **не соответствует актуальному prerequisite Vue 3.5.47** (`>=24.12.0`). Это технический blocker перед установкой workspace dependencies. Обновление до `24.23.0`, последнего подтверждённого patch ветки 24 LTS на дату проверки, одобрено. Перед установкой зависимостей фактические версии `node --version` и `npm --version` проверяются и фиксируются в setup-отчёте: расхождение с baseline останавливает установку.
+
+## 4. Risk register
+
+Шкала:
+
+- вероятность: Low / Medium / High;
+- влияние: Low / Medium / High;
+- итоговый уровень: Low / Medium / High / Critical.
+
+| ID | Риск | Вероятность | Влияние | Уровень | Митигирование | Gate |
+|---|---|---|---|---|---|---|
+| R-01 | Установленный Node 24.11 ниже Vue prerequisite | High | High | Critical | обновить до 24.23.0, зафиксировать `.nvmrc` и `engines`, проверить фактические node/npm версии перед установкой | до `npm install` |
+| R-02 | Remotion license не подходит будущему team/distribution model | Medium | High | High | анализ применимости Free License выполнен; до письменного подтверждения Remotion остаётся optional (ADR-024); письменно зафиксировать legal entity/headcount/use case; перепроверять при росте команды | до production render/release |
+| R-03 | FFmpeg binary имеет GPL/non-free/patent-sensitive composition | Medium | High | High | приложение не встраивает binary; пользователь выбирает LGPL-compatible сборку; сохранять build configuration и notices; не использовать `--enable-nonfree` | до добавления binary |
+| R-04 | FFmpeg отсутствует, render и media jobs невозможны | High | Medium | High | lazy availability; core startup без FFmpeg; отдельный setup optional tools | Foundation не блокируется |
+| R-05 | ComfyUI GPL-3.0 и custom nodes имеют отдельные лицензии | Medium | High | High | запускать отдельным tool; inventory лицензий core/custom nodes/models; legal review before redistribution | до ComfyUI adapter |
+| R-06 | Piper maintained engine GPL-3.0-or-later, voice models имеют отдельные права | High | High | High | engine остаётся отдельным локальным инструментом; не распространять голос без MODEL_CARD; проверять цепочку до commercial use; для `ru_RU-denis-medium` подтверждена цепочка CC0 → rdh (CC0) | до TTS adapter |
+| R-07 | ComfyUI/model workflow исчерпывает 8 GB VRAM и 16 GB RAM | High | High | High | concurrency 1; CPU offload/quantization options после профиля; не запускать при startup; render queue | automation stage |
+| R-08 | Одновременные Remotion/ComfyUI/browser процессы вызывают swap/OOM | Medium | High | High | heavy concurrency 1; resource budget; heartbeat; disk preflight; explicit process priority | Foundation + render stage |
+| R-09 | Canonical approved file перезаписывается обычной операцией | Low | Critical | High | immutable version rows, DB triggers, separate storage root, audit, SHA recheck, destructive tests | release blocker |
+| R-10 | Потеря связи между DB metadata и filesystem file | Medium | High | High | temp+rename, transactional metadata, checksum manifest, missing-file state, backup/restore | release blocker |
+| R-11 | Path traversal, Windows drive/UNC/ADS или symlink escape | Medium | Critical | High | canonical path containment, UUID directories, allowlist, realpath checks, adversarial tests | release blocker |
+| R-12 | React попадает в Vue bundle или renderer связан с UI | Low | Medium | Medium | отдельный workspace/package, dependency-boundary lint, separate build/test | release blocker |
+| R-13 | Remotion client-side telemetry нарушает offline/privacy expectations | Low | Medium | Medium | использовать server-side renderer; не включать Player до license/privacy review; проверить network logs | render stage |
+| R-14 | Remotion browser/FFmpeg скачиваются при первом offline render | Medium | Medium | Medium | заранее подготовить browser bundle, pin versions, preflight local binaries | offline acceptance |
+| R-15 | `better-sqlite3` не имеет compatible Windows prebuild | Low | Medium | Medium | отдельная проверка установки и запуска под Node.js `24.23.0` до фиксации версий (ADR-023); documented Build Tools fallback; не менять Node без re-test | setup gate |
+| R-16 | SQLite write contention при нескольких process writers | Medium | Medium | Medium | один DB writer, WAL, busy timeout, sequential queue, short transactions | Foundation |
+| R-17 | Restart приводит к duplicate job execution | Medium | Medium | Medium | atomic claim, worker id, heartbeat, idempotency key, deterministic demo handler | Foundation |
+| R-18 | C: заполняется npm cache, Chromium и temp renders | High | Medium | High | перенести npm cache/project temp на D через config; disk preflight; cache cleanup | before install |
+| R-19 | Низкое место на D блокирует models/renders | Low | High | Medium | storage dashboard, quotas, render retention policy, backup to external disk | production stage |
+| R-20 | Seed или demo data воспринимается как утверждённые character facts | Low | High | Medium | seed создаёт только project/Bible defaults; никаких characters/images/episodes; tests отделяют fixtures | release blocker |
+| R-21 | OpenToonz не имеет стабильного поддерживаемого headless CLI | Medium | Medium | Medium | сначала feasibility spike; иначе file-exchange workflow; не обещать CLI automation | animation stage |
+| R-22 | JSON в Project Bible усложняет granular history | Medium | Low | Medium | section-level audit; schemaVersion; snapshot history отдельным решением | production content stage |
+| R-23 | Asset search через `LIKE %query%` деградирует на большой библиотеке | Medium | Low | Medium | pagination, indexes, complexity limits; FTS5 после benchmark | production content stage |
+| R-24 | Дубликаты по SHA-256 пропускают визуально похожие разные файлы | Low | Low | Low | SHA для exact duplicate; perceptual hash — отдельный optional index после false-positive tests | future enhancement |
+| R-25 | Backup SQLite копированием активного WAL-файла даёт неконсистентный snapshot | Low | High | Medium | использовать SQLite backup API; проверочное открытие; manifest checksums | backup feature |
+| R-26 | Портируемость нарушается absolute path в config/log/cache | Medium | Medium | Medium | relative paths, configurable root, startup path validation, diagnostics без absolute path | release blocker |
+| R-27 | Lockfile включает package с несовместимой или нежелательной лицензией | Low | High | Medium | license audit direct + transitive production dependencies; lockfile diff review | release gate |
+| R-28 | Версии latest коммитятся неожиданно и ломают build | Low | Medium | Low | exact pins, lockfile, CI `npm ci`, отдельные dependency update commits | continuous |
+| R-29 | User input попадает в shell command | Low | Critical | High | executable allowlist, `spawn` argument array, `shell:false`, security tests | release blocker |
+| R-30 | Error handler показывает stack trace/absolute path/secret | Medium | Medium | Medium | safe error mapper; redaction tests; requestId correlation | release blocker |
+| R-31 | Многослойная структура packages создаёт циклические зависимости | Medium | Medium | Medium | dependency direction rules, workspace lint, composition root | Foundation |
+| R-32 | Production database и seed migration смешиваются | Medium | Medium | Medium | migrations только schema; idempotent seed отдельной командой | Foundation |
+| R-33 | Codec patents H.264/HEVC/AAC не покрываются free tools | Medium | High | High | юридический review для territory/distribution; не обещать patent-free export | release/distribution |
+| R-34 | UI automation может скрыть отсутствие canonical field на backend | Low | Critical | High | API/module tests являются source of truth; E2E — дополнительный слой | release blocker |
+| R-35 | TypeScript 7.x несовместим с текущими `vue-tsc`/Volar или plugin tooling | Medium | Medium | Medium | baseline — стабильная `6.0.3` (`vue-tsc 3.4.0`, peer `typescript >=5.0.0`); TypeScript 7.x не используется до отдельного ADR-040 | setup gate |
+| R-36 | Supporting packages не проверены с Node 24.23 и друг с другом | Medium | Medium | Medium | зафиксировать exact versions, выполнить clean `npm ci` + typecheck/build/test matrix, проверить direct/transitive licenses | setup gate |
+| R-37 | Удаление сцены или проекта каскадно удаляет canonical reference раньше, чем audit/manifest фиксирует использование | Low | High | Medium | archive-first для production; dependency graph в delete preflight; immutable historical render manifest хранит version IDs и checksums независимо от текущей scene row | release blocker |
+| R-38 | Scene canonical reference может быть создана для character, отсутствующего в `scene_characters` | Low | High | Medium | composite FK `(scene_id, character_id)` плюс transaction invariant; DB/API test на согласованность обеих связей | Foundation |
+| R-39 | Нативная установка `better-sqlite3` под Node.js 24.23.0 на Windows не проходит | Medium | High | High | обязательная проверка до фиксации версий; при неуспехе — отчёт и отдельный ADR по fallback (ADR-023), без патчей на месте | setup gate |
+| R-40 | Трактовка применимости Remotion Free License отличается от нашего технического анализа | Medium | High | High | Remotion не обязательная зависимость (ADR-024); письменный запрос в Remotion до перевода renderer в production | до production render |
+| R-41 | FFmpeg не найден, путь устарел или сборка не поддерживает нужные capabilities | High | Medium | High | lazy availability; проверка доступности, версии и capabilities; настраиваемый путь; понятное сообщение без stack trace | Foundation + automation |
+| R-42 | Используется voice-модель с неподтверждённой или ограничивающей лицензией | Medium | High | High | реестр voice-моделей; MODEL_CARD обязателен; цепочка обучения проверяется до корня; lessac-derived голоса исключены | до TTS adapter |
+| R-43 | Импорт прерывается на середине из-за заполнения диска | Medium | Medium | Medium | free-space preflight; потоковая запись; temp cleanup; лимиты 1 GB / 5 ГБ; transactional metadata | Foundation |
+| R-44 | Лимиты импорта не подходят реальным рабочим сценариям | Medium | Low | Medium | лимиты настраиваемы в `app_settings`; значения видны в Settings и diagnostics; изменение фиксируется в audit | Foundation |
+| R-45 | Production settings дублируются в Project Bible и в `production_settings` | Medium | High | High | один authoritative source; миграция без двойных данных; DB-тест на отсутствие технических полей в Bible | Foundation |
+| R-46 | Пользовательские данные размещаются внутри каталога установки и теряются при переустановке | Low | High | Medium | storage root по умолчанию вне install dir; проверка на старте; backup manifest | release blocker |
+| R-47 | Baseline TypeScript 6.0.3 конфликтует с отдельным supporting package | Low | Medium | Medium | revalidate exact versions перед lockfile; минимальный typecheck/build smoke test до основной разработки | setup gate |
+| R-48 | Approval canonical version выполняется в неверном порядке (approve до archive) и отклоняется unique index | Medium | High | High | порядок archive-old → approve-new зафиксирован в ADR-029 и в `DATABASE_SCHEMA.md` 6.4; логика подтверждена исполняемой проверкой в in-memory SQLite; обязательный regression test TC-01-01, TC-01-02 | release blocker |
+| R-49 | Частичный approval оставляет canonical entity без approved version после аварии | Low | Critical | High | единственная транзакция; ROLLBACK на любом шаге; audit trail approval/archive; проверка rollback в TC-01-03 | release blocker |
+| R-50 | Cross-site POST к localhost API изменяет состояние проекта | Medium | Critical | High | проверки Host, Origin, `X-Mig-Request`, `Sec-Fetch-Site` (ADR-030); CORS не считается CSRF-защитой; negative security tests TC-02-01…TC-02-11 | release blocker |
+| R-51 | DNS rebinding: вредоносная страница обращается к `127.0.0.1` с чужим `Host` | Medium | Critical | High | Host allowlist с проверкой порта — основная защита; bind только loopback; negative test с подменённым Host | release blocker |
+| R-52 | Ужесточение perimeter ломает CLI, тестовый harness и локальные инструменты | Medium | Medium | Medium | правило «запрос без Origin и без Sec-Fetch-Site — не-браузерный клиент»; изменяющий метод без Origin разрешён для не-браузерного клиента; test TC-02-01…TC-02-11 на CLI-совместимость | Foundation |
+| R-53 | Root `npm ci` снова тянет React/Remotion-зависимости | Medium | Medium | Medium | renderer вне root npm workspaces, собственный lockfile (ADR-031); CI-проверка состава root lockfile и `npm ls`; TC-03-01…TC-03-06 | setup gate |
+| R-54 | Output Profiles дублируют Production Settings и создают два источника истины | Medium | Medium | Medium | граница доменов зафиксирована в ADR-032; master-растр сверяется с `production_settings.master_*`; snapshot профиля пишется в job | Foundation |
+| R-55 | Связь между сущностями разных проектов проходит, потому что проверка только в service layer | Low | Critical | High | composite foreign keys по `(project_id, id)` (ADR-033); `PRAGMA foreign_key_check` в миграционном наборе; negative matrix TC-05-01…TC-05-11 | release blocker |
+| R-56 | Worker падает или зависает, job остаётся `running` навсегда | Medium | Medium | Medium | heartbeat timeout 60 s, retry policy, `max_attempts`, force termination при отмене, обработка падения при рестарте backend (ADR-034) | Foundation |
+| R-57 | Повторная попытка worker'а создаёт дублирующий файл или перезаписывает готовый результат | Medium | High | High | `idempotency_key` с unique index; temp + atomic rename; проверка checksum перед reuse; backend сверяет checksum результата перед фиксацией в БД; TC-06-01…TC-06-12 | release blocker |
+| R-58 | Project Bible снова трактуется как источник структурированных данных персонажей | Medium | Medium | Medium | граница домена зафиксирована в ADR-035; Zod-схема запрещает структурированные списки персонажей; DB-тест на отсутствие технических и персональных структур | Foundation |
+| R-59 | `voice_models` допускает дубликаты глобальных моделей из-за NULL в unique index | Medium | Medium | Medium | два partial unique index для глобального и проектного scope (ADR-036); TC-08-01…TC-08-10 на повтор, разные версии, два проекта, глобальная + проектная | Foundation |
+| R-60 | Авария при удалении файла теряет файл или оставляет невидимый orphan | Medium | High | High | quarantine + журнал `deletion_operations` + startup recovery (ADR-037); TC-09-01…TC-09-10 на аварию на каждой фазе | release blocker |
+| R-61 | Архивирование проекта отменяет выполняющийся render или пропускает отмену queued job | Medium | Medium | Medium | `running` блокирует архивирование, `queued` отменяется в той же транзакции, audit `job.cancelled` (ADR-038); TC-10-01…TC-10-09 | Foundation |
+| R-62 | Фоновый worker изменяет данные архивированного проекта | Medium | Medium | Medium | изменяющие операции запрещены в архивном проекте; worker дописывает только технические поля job (ADR-038); TC-10-01…TC-10-09 | Foundation |
+| R-63 | Удаление сцены уничтожает результаты завершённых render job или audit logs | Medium | High | High | `queued`/`running` блокируют удаление; `scene_id` обнуляется, jobs и audit сохраняются; файлы переносятся в quarantine (ADR-039); TC-11-01…TC-11-11 | release blocker |
+| R-64 | Canonical materials удаляются каскадно вместе со сценой | Low | Critical | High | удаляются только reference-row; canonical version, файл и entity сохраняются; `RESTRICT` на FK; TC-11-01…TC-11-11 | release blocker |
+| R-65 | Замечание ревью считается закрытым без проверяемого test case | Medium | Medium | Medium | для каждого из 17 ISSUE есть документированный test case в `docs/TEST_SPECIFICATION.md`; gate «нет test case — этап не закрыт» | Foundation |
+| R-66 | Nullability поля схемы трактуется по-разному: DDL получает `NOT NULL` вместо `NULL` или наоборот | Medium | High | High | каноническое значение `Null` зафиксировано в ADR-041 (`no` = SQL `NOT NULL`, `yes` = `NULL` допустим); доменная необязательность выражается пустым значением, а не `NULL`; каждый пункт реестра 2.5.1 выражает ровно один смысл `NULL`; 37 nullable-полей объяснены в реестре `DATABASE_SCHEMA.md` 2.5.1; миграционный тест сверяет реестр с фактической схемой; `MATCH SIMPLE` для составных FK зафиксирован явно; TC-12-01…TC-12-08 (REQ-38) | Foundation |
+| R-67 | Удаление каталога удаляет посторонние файлы или файлы, используемые другой сущностью | Medium | Critical | High | manifest-модель: физическое удаление только для строк `deletion_manifest_entries` и только по quarantine-пути с повторной сверкой SHA-256; индивидуальный checksum каждого файла; `409 DELETE_TARGET_IN_USE` на preflight и `FILE_IN_USE` перед каждым удалением; пофайловые статусы перемещения; посторонние файлы остаются на месте (ADR-042); TC-13-01…TC-13-09 (REQ-39) | release blocker |
+| R-68 | Устаревший worker публикует результат или перезаписывает результат актуальной попытки | Medium | Critical | High | таблица `job_attempts` с глобально монотонным `seq` (AUTOINCREMENT, никогда не переиспользуется); все сообщения несут `attemptId` и `fencingToken`; единственный write target worker'а — изолированный temp-каталог попытки; публикует только backend после семи проверок; позднее сообщение отклоняется с `STALE_ATTEMPT_REJECTED`; устаревшая попытка не принимает новых сообщений (ADR-043); TC-14-01…TC-14-09 (REQ-40) | release blocker |
+| R-69 | Master-формат назначается произвольно или `9:16` попадает в роль `master`, ломая правила композиции | Medium | High | High | единственный master `1920×1080`/`16:9` закреплён в `production_settings.master_*` и не настраивается (`MASTER_FORMAT_IMMUTABLE`, `MASTER_ASPECT_RATIO_NOT_ALLOWED`); роль жёстко связана с соотношением (`OUTPUT_PROFILE_ASPECT_MISMATCH`); `9:16` — только `adapted`-профиль с проверкой safe area, читаемости и заполнения кадра (ADR-044); TC-15-01…TC-15-07 (REQ-41) | Foundation |
+| R-70 | Browser perimeter не покрывает реальные браузерные сценарии: `Origin: null`, cross-site с навигацией, DNS rebinding | Medium | Critical | High | таблица решений Host/Origin/Fetch Metadata/`X-Mig-Request` с фиксированным порядком проверок; `Origin: null` не допускается никогда; `Sec-Fetch-Mode: navigate` на изменяющем методе блокируется; адрес удалённого сокета обязан быть loopback; уровень 1 — `inject`-тесты, покрывающие таблицу целиком; уровень 2 — browser-level тесты (cross-site, sandboxed iframe, DNS rebinding) (ADR-045); TC-16-01…TC-16-14 (REQ-42) | release blocker |
+| R-71 | Карантин без срока хранения переполняет диск; гонка очистки и восстановления приводит к потере данных | Medium | High | High | механизм срока и квоты в `app_settings.quarantine_policy` без зашитого числа; до подтверждения владельца автоочистка выключена, UI предупреждает; очистку запускает backend; гонка restore/cleanup разрешается условным `UPDATE` под единственным writer'ом (ровно один победитель, проигравший — `QUARANTINE_STATE_CHANGED`); нехватка места отклоняет удаление (`INSUFFICIENT_SPACE_FOR_QUARANTINE`); частично удалённый payload невосстановим (`QUARANTINE_RESTORE_IMPOSSIBLE`); после удаления строки операции остаётся audit с digest'ом манифеста (ADR-046); TC-17-01…TC-17-10 (REQ-43) | Foundation |
+| R-72 | Устаревшая попытка публикует результат в файловую систему: fencing защищает только запись в БД | Medium | Critical | High | право на публикацию захватывается атомарно в БД условным `UPDATE` в состояние `publishing`; пока попытка в `publishing`, новые попытки для job'а не выделяются и job не переочередивается; durable-манифест публикации `job_attempts.result_manifest_json` сохраняется до любого `rename`; финальный путь вычисляет backend и не задаётся worker'ом; reconciliation после рестарта опирается на сохранённый манифест (ADR-047); TC-14-10…TC-14-18 (REQ-44) | release blocker |
+| R-73 | Манифест удаления принимает неканонические пути или следует symlink: операция выходит за пределы удаляемого корня | Medium | Critical | High | `relative_path` канонизируется (разделитель `/`, запрет `..`/`.`/абсолютных путей/drive letter/UNC/NUL, нормализация и проверка принадлежности корню); `original_path`/`quarantine_path` — производные значения, а не источник истины; обход по `lstat`, symlink не попадает в манифест и не следует, no-follow перед каждой файловой операцией; корень удаления проверяется по закрытому списку deletable roots (`DELETE_ROOT_NOT_ALLOWED`, `CANONICAL_DELETE_FORBIDDEN`) (ADR-048); TC-13-10…TC-13-19 (REQ-45) | release blocker |
+| R-74 | Операция удаления застревает без терминального состояния: metadata сущности ссылается на несуществующий файл, payload и строка операции утекают | Medium | High | High | таблица терминальных состояний: неповторяемые ошибки (`DESTINATION_CHECKSUM_MISMATCH`, `FILE_ALREADY_MISSING`, `QUARANTINE_WRITE_FAILED`) ведут в `aborted`; `aborted` имеет владельца — откат перемещённых файлов, удаление каталога карантина и строки операции, след в `audit_logs`; повторяемая ошибка перемещения повторяется ограниченное число раз; исключение `FILE_IN_USE` оставляет файл в карантине и помечает операцию невосстановимой (ADR-048); TC-13-13…TC-13-19 (REQ-45) | release blocker |
+| R-75 | Восстановление перезаписывает существующий файл или возвращает повреждённый payload | Medium | High | High | восстановление не перезаписывает существующий файл (`QUARANTINE_RESTORE_TARGET_EXISTS`), конфликтующий файл не трогается; перед возвратом каждого файла пересчитывается SHA-256 и сверяется с манифестом (`QUARANTINE_CHECKSUM_MISMATCH`); предикат «payload частично удалён» определён формально — хотя бы одна запись в `move_state = 'deleted'` (`QUARANTINE_RESTORE_IMPOSSIBLE`); вариант «восстановить под другим именем» оставлен открытым решением владельца (ADR-048); TC-17-11, TC-17-12 (REQ-45) | release blocker |
+
+## 5. Детальный анализ критических областей
+
+### 5.1. Remotion и Node.js
+
+Совместимость технически подтверждена:
+
+- Remotion 4.0.548 требует Node.js `>=16`;
+- Node.js 24.23.0 удовлетворяет этому требованию;
+- peer dependency `react >=16.8.0` удовлетворяется React 19.3.1;
+- renderer выполняется отдельным process, поэтому его memory pressure не смешивается с Vue runtime.
+
+Остаются эксплуатационные риски:
+
+- Remotion требует browser/headless Chromium и FFmpeg/ffprobe для render;
+- client-side render имеет telemetry по умолчанию;
+- server-side render для Free License не имеет automatic telemetry, но условия актуальной лицензии нужно перепроверять перед обновлением;
+- применимость Free License к сценарию локального single-user automation tool разобрана в `docs/research/REMOTION_LICENSE_ANALYSIS.md` и выглядит применимой, но письменного подтверждения нет;
+- все `@remotion/*` packages должны иметь одну exact version;
+- renderer не должен импортироваться в Vue frontend;
+- renderer не должен попадать в root dependency graph: каталог вне root workspaces, отдельный lockfile, CI-проверка состава root lockfile.
+
+Решение: использовать server-side renderer, отдельно проверять network logs и подготовить binaries до offline acceptance. До письменного подтверждения применимости лицензии renderer остаётся optional-компонентом, а `RenderAdapter` тестируется fake-реализацией. Настоящий Remotion render не входит в acceptance criteria Foundation.
+
+### 5.2. Vue и отдельный React-модуль
+
+Vue и React технически совместимы как соседние npm packages, но смешивать их в одном browser bundle нельзя:
+
+- это увеличивает размер и complexity;
+- ownership двух UI trees в одной composition неясен;
+- Remotion renderer требует Node/browser runtime, отличный от Vue application runtime.
+
+Решение: `apps/frontend` зависит только от Vue. `optional/remotion-renderer` имеет собственную React dependency graph и запускается отдельным Node process; каталог не входит в root npm workspaces, поэтому root `npm ci` не устанавливает React/Remotion (ADR-031). Обмен — versioned JSON file/stdin, а не shared component tree.
+
+### 5.3. Лицензии бесплатных инструментов
+
+| Инструмент | Что бесплатно | Что нельзя считать автоматически разрешённым |
+|---|---|---|
+| Remotion | source access и Free License для подходящих entities | OSI open source не является; размер команды, automation/service distribution и codec patents имеют отдельные условия; применимость к нашему сценарию разобрана, но письменного подтверждения нет |
+| FFmpeg | исходный код LGPL-2.1+ | конкретная binary build может содержать GPL/non-free components; patents не решаются лицензией FFmpeg; сборка не встраивается в приложение |
+| OpenToonz | BSD 3-Clause source и binary use | third-party directories имеют отдельные notices; `thirdparty` нельзя считать одним BSD |
+| ComfyUI | GPL-3.0 source | custom nodes/models имеют отдельные лицензии; output rights не гарантированы автоматически; redistribution требует review |
+| Piper engine | maintained fork GPL-3.0-or-later (`OHF-Voice/piper1-gpl`); archived fork MIT | voice не наследует автоматически права engine; MODEL_CARD описывает лицензию только собственного датасета голоса; цепочку дообучения нужно проверять отдельно |
+| SQLite | public domain | embedded third-party build всё равно проверяется на package provenance |
+| Vue/Vite/React/Drizzle/Fastify/better-sqlite3 | permissive MIT/Apache-2.0 | сохраняются notice obligations при redistribution |
+
+Практическое правило: «open source» и «бесплатно» не равны «без условий для коммерческого распространения».
+
+### 5.4. Ограничения 16 GB RAM
+
+Точные значения зависят от модели, browser, frames и настроек, поэтому фиксируются design budgets, а не несуществующие measurements.
+
+| Процесс | Ожидаемая нагрузка | Политика |
+|---|---|---|
+| Backend + SQLite | десятки MB | один процесс |
+| Vue browser | сотни MB, зависит от asset previews | thumbnails/lazy loading, без тяжёлых canvases на dashboard |
+| Remotion + Chromium | от сотен MB до нескольких GB | concurrency 1, отдельный process, preview resolution limit |
+| FFmpeg encode | зависит от codec/resolution | один encode, progress/cancel, disk preflight |
+| ComfyUI | VRAM и RAM сильно зависят от model/workflow | не запускать автоматически, offload/quantization после профиля |
+| Python/Piper | обычно ниже GPU workload | CPU job, один concurrent TTS по умолчанию |
+
+Системные правила:
+
+- heavy workers не стартуют вместе с backend;
+- browser tab и ComfyUI не должны одновременно выполнять production render без resource check;
+- job имеет timeout, heartbeat и cancellation;
+- failed process удаляется, temporary output очищается;
+- concurrent render count по умолчанию `1`.
+
+### 5.5. Сохранность канонических материалов
+
+Защита строится на нескольких независимых уровнях:
+
+1. **Физический:** отдельный canonical root, UUID directories, read-only workflow.
+2. **Database:** immutable content fields, delete trigger, `RESTRICT` references, one approved version index.
+3. **Application:** отдельный module interface, explicit confirmation, SHA recheck, no generic path input.
+4. **Audit:** actor, action, entity, reason, old/new checksums.
+5. **Operations:** atomic import, backup manifest, restore verification, missing/corrupt state.
+
+Одного filesystem read-only attribute недостаточно, поэтому оно не является основным механизмом.
+
+### 5.6. Работа без интернета
+
+Core acceptance требует, чтобы при недоступной сети продолжали работать:
+
+- startup backend и migrations;
+- project/episode/character CRUD;
+- Bible editing и редактирование Production Settings и Output Profiles;
+- asset import/search/metadata;
+- canonical import/approval;
+- demo job;
+- logs и audit.
+
+Не должны блокировать core:
+
+- проверка ComfyUI/Piper/OpenToonz;
+- проверка registry online;
+- Remotion automatic binary download;
+- telemetry;
+- обновление dependency metadata.
+
+Перед offline test должны быть заранее установлены npm packages. Если тест выполняется на clean machine без cache, отсутствие сети делает невозможной именно чистую установку, но не использование уже установленной студии. Поддерживаемый offline-install путь — перенос npm `_cacache` и `npm ci --offline`; portable single-file поставка и prepared portable bundle не реализуются.
+
+### 5.7. Переносимость на другой компьютер
+
+Минимальный перенос:
+
+```text
+source tree + package-lock.json
+storage/database/
+storage/projects/
+storage/assets/
+storage/renders/
+configuration manifests
+```
+
+Не переносится по умолчанию:
+
+```text
+node_modules/
+storage/cache/
+storage/temp/
+storage/quarantine/
+npm cache
+```
+
+Опционально переносятся отдельно:
+
+```text
+FFmpeg binaries
+Remotion browser bundle
+ComfyUI models/custom nodes
+Piper voices
+OpenToonz installation
+```
+
+При переносе выполняется:
+
+1. `npm ci`;
+2. migrations;
+3. path validation;
+4. database integrity check;
+5. canonical checksum verification;
+6. optional tool availability report.
+
+Пользовательские данные (database, projects, assets, renders) переносятся отдельно от каталога установки приложения: storage root задаётся конфигурацией и по умолчанию располагается вне install directory. Обновление или переустановка приложения не должна затрагивать storage root.
+
+## 6. Контроль ресурсов и диска
+
+### 6.1. Рекомендуемые directories
+
+| Data | Рекомендуемый root | Причина |
+|---|---|---|
+| Project storage | `D:\Projects\MiG-Studio\storage` | 78.89 GB free |
+| npm cache | пользовательский cache на D | на C только 14.47 GB free |
+| ComfyUI models | отдельный D path | multi-GB weights |
+| Piper voices | отдельный D path | model files + MODEL_CARD + локальная копия MODEL_CARD в проекте |
+| import staging | `storage/temp` с quota | потоковая запись и лимиты 1 GB / 5 ГБ ограничивают расход |
+| temp renders | `storage/temp` с quota | избегает случайного заполнения C |
+| удаляемые файлы | `storage/quarantine/<operation-id>` с quota | изолирует файлы до физического удаления; срок хранения и квота задаются в `app_settings.quarantine_policy`, числовое значение не назначено (ADR-046) |
+
+### 6.2. Предварительные budgets
+
+| Категория | Стартовый budget | Действие при превышении |
+|---|---:|---|
+| npm cache | 2 GB | cleanup/cache relocation |
+| Remotion previews | 10 GB | удалить старые preview |
+| production renders | 30–50 GB | retention prompt/archive |
+| ComfyUI models | не фиксирован до выбора model | manifest и quota |
+| backups | отдельный external disk рекомендуется | не хранить несколько backup только на D |
+| quarantine | не назначен (ожидает подтверждения владельца) | автоочистка выключена до выбора срока; рост карантина виден в diagnostics |
+
+Budgets являются planning values и пересматриваются после первых реальных renders.
+
+## 7. Стратегия реагирования
+
+| Уровень | Правило |
+|---|---|
+| Critical | блокирует release/merge; требуется explicit owner и исправление |
+| High | требует mitigations и gate до соответствующего этапа |
+| Medium | принимается с monitoring/test plan; пересматривается каждый этап |
+| Low | фиксируется в backlog или design notes |
+
+Ни один риск R-09, R-11, R-20, R-29, R-30 или R-34 не может быть принят как «известный и позже исправим» перед выпуском рабочей версии. Риски корректирующего прохода ревью R-48, R-49, R-50, R-51, R-55, R-57, R-60, R-63 и R-64 имеют тот же статус: они не принимаются как «известные и позже исправленные». Риски второго корректирующего прохода R-67, R-68 и R-70 — того же класса Critical-impact: потеря пользовательских данных, публикация устаревшего результата и обход browser perimeter не принимаются как «известные и позже исправленные». R-66, R-69 и R-71 требуют mitigations и соответствующих gates до закрытия Foundation.
+
+## 8. Release gates по рискам
+
+### Foundation
+
+- Node version обновлён, фактические node/npm версии зафиксированы в setup-отчёте;
+- отдельная проверка установки и запуска Windows `better-sqlite3` под Node.js `24.23.0` passing, отчёт сохранён;
+- typecheck проходит на TypeScript `6.0.3` с `vue-tsc 3.4.0`;
+- canonical tests passing;
+- path traversal tests passing;
+- safe error tests passing;
+- startup без optional tools passing;
+- offline CRUD smoke passing;
+- restart persistence passing;
+- migration integrity passing;
+- seed не создаёт fake characters/images/episodes;
+- import потоковый, лимиты 1 GB / 5 ГБ применяются и настраиваются;
+- Production Settings отделены от Project Bible;
+- archive-only project lifecycle проверен: delete endpoint отсутствует, archive сохраняет данные, сцены и ассеты;
+- Remotion не является обязательной зависимостью, Render Adapter работает с fake-реализацией;
+- root `npm ci` не устанавливает Remotion/React-зависимости: renderer вне root workspaces, проверка по root lockfile и `npm ls` (R-53);
+- browser HTTP perimeter проверен: Host, Origin, `X-Mig-Request`, `Sec-Fetch-Site` дают зафиксированные коды отказа; CLI-запросы без Origin проходят (R-50, R-51, R-52);
+- approval canonical version атомарен и идёт в порядке archive-old → approve-new; rollback восстанавливает прежнюю approved version (R-48, R-49);
+- межпроектные связи отклоняются SQLite; `PRAGMA foreign_key_check` пуст (R-55);
+- Worker Protocol формализован: handshake, heartbeat timeout, cancellation, retry, идемпотентность повторных попыток (R-56, R-57);
+- Project Bible содержит только правила; структурированные данные персонажей отсутствуют (R-58);
+- `voice_models` не допускает дубликатов в пределах scope (R-59);
+- удаление файла проходит через quarantine и журнал операций; recovery идемпотентен (R-60);
+- политика архивирования при активных jobs соблюдается; фоновые операции не меняют архивный проект (R-61, R-62);
+- удаление сцены не теряет результаты завершённых jobs, audit logs и canonical materials (R-63, R-64);
+- для каждого замечания ревью существует документированный test case (R-65);
+- nullability каждой колонки совпадает с реестром 2.5.1; доменная необязательность выражена пустым значением, а не `NULL` (R-66);
+- удаление файла и дерева идёт через manifest; посторонние и используемые файлы не удаляются (R-67);
+- worker не публикует результат; `job_attempts.seq` монотонен; позднее сообщение отклоняется с `STALE_ATTEMPT_REJECTED` (R-68);
+- master-холст закреплён `16:9`; `9:16` существует только как `adapted`-профиль; проверка композиции адаптации выполняется backend'ом (R-69);
+- browser perimeter проверен на уровне `inject`-тестов (таблица решений целиком) и на browser-level (cross-site, sandboxed iframe, DNS rebinding) (R-70);
+- карантин восстанавливаем до физического удаления; гонка restore/cleanup имеет ровно одного победителя; срок хранения не назначен и автоочистка выключена (R-71);
+- публикация результата захватывается атомарно в состояние `publishing`; durable-манифест публикации сохранён до `rename`; финальный путь вычисляет backend (R-72);
+- пути манифеста канонизированы, symlink не следует и не попадает в манифест, корень удаления проверяется по allowlist (R-73);
+- каждое состояние операции удаления имеет владельца: `aborted` откатывает перемещённые файлы и не оставляет строку операции (R-74);
+- восстановление не перезаписывает существующий файл и проверяет checksum до возврата (R-75);
+- удаление проекта при живых jobs отклоняется ограничениями БД, а не падает с `CHECK constraint failed`; порядок «открепить jobs → удалить проект» зафиксирован (R-74).
+
+### Automation
+
+- ComfyUI/Piper license inventory завершён;
+- реестр voice-моделей заполнен, для каждой voice проверены MODEL_CARD, лицензия датасета, базовая модель и цепочка обучения;
+- FFmpeg поставляется пользователем: версия, build configuration и состав capabilities проверены и задокументированы;
+- ComfyUI запускается только вручную;
+- memory/disk budget измерен на целевой модели;
+- generated output сохраняется с provenance.
+
+### Render и distribution
+
+- Remotion license mode подтверждён письменно, renderer переведён в обязательную зависимость отдельным ADR;
+- FFmpeg build provenance и notices проверены;
+- browser/FFmpeg binaries доступны offline;
+- codec/patent distribution strategy утверждена;
+- render concurrency и memory limits измерены;
+- backup restore на другой машине проверен.
+
+## 9. Текущие ограничения аудита
+
+1. Проверена availability команд, но не установлены и не запущены FFmpeg, ComfyUI, OpenToonz и Piper.
+2. Не выполнена обязательная проверка установки и запуска `better-sqlite3` под Node.js `24.23.0` на Windows: установка зависимостей ещё не выполнялась. Эта проверка — setup gate следующего этапа, а не текущая задача документации.
+3. Не выполнен реальный render и не измерен peak memory.
+4. Не установлен Git repository в текущей директории.
+5. Точная VRAM целевой RTX 4060 Laptop не прочитана через системный query; для ComfyUI нужен отдельный device profile.
+6. Лицензионная таблица основана на официальных источниках, но не заменяет legal opinion для конкретной юрисдикции и distribution model.
+7. Node 24.11 нельзя считать финальным toolchain, потому что он ниже Vue prerequisite.
+8. Применимость Remotion Free License разобрана по опубликованным условиям, но письменного подтверждения от Remotion нет.
+9. MODEL_CARD и цепочка `ru_RU-denis-medium` проверены по репозиторию voices; локальная копия голоса не скачивалась и не проверялась на соответствие rdh-версии.
+10. Совместимость TypeScript `6.0.3` с каждым supporting package подтверждается только по peer dependencies и заявленным диапазонам: фактический typecheck/build выполняется после установки.
+11. Реализация второго и третьего корректирующих проходов не выполнялась: проверки nullability, manifest-инвариантов, монотонности fencing token, атомарности захвата публикации и правил perimeter — документальные и изолированные SQL-проверки, а не работающее приложение.
+12. Browser-level сценарии (cross-site, sandboxed iframe, DNS rebinding) зафиксированы как обязательные тесты, но ещё не исполнены: браузерный harness в проекте отсутствует.
+13. Третий корректирующий проход проверял модель документации, а не поведение системы: симуляции fencing и карантина исполнялись как отдельные сценарии по шагам, описанным в документах. Утверждение «протокол корректен» означает «протокол описан непротиворечиво и исполняем по описанным шагам», а не «код это реализует» — кода ещё нет.
+14. Проверка удаления проекта при живых jobs выполнена на схеме, сгенерированной из документа; поведение реального persistence-драйвера (better-sqlite3) не проверялось, так как зависимости не устанавливались.
+
+## 10. Решения, требующие приоритетного согласования
+
+Закрытые согласованием 05.12.2026 решения вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 53.2; решения корректирующего прохода ревью — в разделе 53.1; решения второго корректирующего прохода аудита — в разделе 53.3; решения третьего корректирующего прохода аудита — в разделе 53.4. Приоритетные открытые вопросы:
+
+1. Выбрать конкретную LGPL-compatible сборку FFmpeg и допустимую binary provenance; отдельно принять решение по codec patents.
+2. Направить письменный запрос в Remotion и получить подтверждение применимости Free License к локальному single-user automation tool.
+3. Определить fallback persistence-драйвера на случай неуспешной проверки `better-sqlite3` под Node.js `24.23.0`.
+4. Утвердить первую партию commercial-safe voice-моделей Piper кроме `ru_RU-denis-medium` с MODEL_CARD review.
+5. Определить значения по умолчанию для пользовательского хранилища и external backup target для canonical history и renders.
+6. Подтвердить resource limits: heavy concurrency 1, preview 720p/30fps, лимиты импорта 1 GB / 5 ГБ как стартовые значения.
+7. **Определить срок хранения и квоту для `storage/quarantine`.** Механизм зафиксирован в ADR-046: `app_settings.quarantine_policy` (`retention_days`, `quota_bytes`, `cleanup_interval_minutes`), очистку запускает backend при старте и по расписанию, восстановление возможно до физического удаления, гонка restore/cleanup разрешается условным `UPDATE`. Числовое значение не назначается произвольно. Варианты:
+
+| Вариант | Значение | Обоснование | Последствие |
+|---|---|---|---|
+| A | `retention_days = 7`, `quota_bytes = 10 GB` | неделя достаточна, чтобы заметить ошибочное удаление; квота ограничивает риск переполнения диска | при массовом удалении возможен ранний purge только по явной команде |
+| B | `retention_days = 30`, `quota_bytes = 25 GB` | максимальное окно восстановления | заметно выше расход диска |
+| C | автоматический TTL выключен, только ручная очистка | нулевой риск непреднамеренной потери | карантин растёт бесконечно без квоты |
+
+Ни один вариант не выбирается документацией: выбор принадлежит владельцу. До выбора варианта автоочистка не выполняется, UI предупреждает о неограниченном росте карантина. Осознанный размен: отсутствие непреднамеренной потери данных важнее экономии дискового пространства.
+8. Утвердить allowlist кодеков по умолчанию для `output_profiles.codec` с учётом решения по codec patents (ADR-019, ADR-025, ADR-032).
+9. Определить allowlist ролей Output Profile за пределами `master` и `adapted`; добавление иной роли — отдельный ADR (ADR-044).
+10. Определить, нужен ли `Sec-Fetch-Dest` как сигнал допуска; сейчас он не используется и не входит в решение perimeter (ADR-045).

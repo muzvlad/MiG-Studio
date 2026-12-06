@@ -1,0 +1,75 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+.yarn/cache/
+
+# Build output
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Test, coverage and browser-automation artifacts
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
+# Local databases and runtime state
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+storage/*
+!storage/.gitkeep
+!storage/README.md
+
+# Temporary files and local caches
+*.tmp
+*.temp
+tmp/
+temp/
+.cache/
+.cache-loader/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Local configuration, user settings and secrets
+.env
+.env.*
+!.env.example
+*.local
+*.secret
+secrets/
+credentials.json
+.npmrc
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# Local media cache and generated media
+media-cache/
+*.mp4
+*.mov
+*.webm
+*.mkv
+
+# Internal working notes (not part of the published documentation)
+memory.md
+memory/
+
+# OS and editor artifacts
+Thumbs.db
+Desktop.ini
+.DS_Store
+.idea/
+.vscode/
+*.swp
