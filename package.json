@@ -1,0 +1,34 @@
+{
+  "name": "mig-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "M&G Studio — локальная студия производства детского мультсериала «Мирон и Гера»",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "npm@11.21.3",
+  "engines": {
+    "node": ">=24.23.0 <25"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "workers/*"
+  ],
+  "scripts": {
+    "typecheck": "node scripts/workspace-tasks.mjs typecheck",
+    "build": "node scripts/workspace-tasks.mjs build",
+    "clean": "node scripts/clean.mjs",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "check:deps": "node scripts/check-dependency-boundaries.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:backend": "npm run dev --workspace @mig-studio/backend",
+    "dev:frontend": "npm run dev --workspace @mig-studio/frontend",
+    "start:backend": "npm run start --workspace @mig-studio/backend",
+    "build:frontend": "npm run build --workspace @mig-studio/frontend",
+    "preview:frontend": "npm run preview --workspace @mig-studio/frontend"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  }
+}

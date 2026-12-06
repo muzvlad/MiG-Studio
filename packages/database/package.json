@@ -1,0 +1,26 @@
+{
+  "name": "@mig-studio/database",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Слой доступа к данным на Drizzle ORM: схема, миграции, DB client, transaction helpers",
+  "type": "module",
+  "license": "Apache-2.0",
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0"
+  }
+}

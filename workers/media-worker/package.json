@@ -1,0 +1,14 @@
+{
+  "name": "@mig-studio/media-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Node.js worker для тяжёлых медиаопераций",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "start": "node dist/index.js"
+  }
+}

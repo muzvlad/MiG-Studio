@@ -1,0 +1,19 @@
+{
+  "name": "@mig-studio/backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fastify backend M&G Studio: модульный монолит поверх SQLite и filesystem",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "start": "node dist/index.js",
+    "dev": "npm run build && node --watch dist/index.js"
+  },
+  "dependencies": {
+    "@mig-studio/contracts": "0.1.0",
+    "fastify": "5.12.8"
+  }
+}

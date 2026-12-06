@@ -1,0 +1,20 @@
+{
+  "name": "@mig-studio/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runtime-независимые типы и value types, общие для frontend, backend и worker-процессов",
+  "type": "module",
+  "license": "Apache-2.0",
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b"
+  }
+}

@@ -1,0 +1,76 @@
+/* Базовые токены оформления M&G Studio.
+   Тёмная «монтажная» палитра: инструмент должен читаться на проекторе и в
+   монтажке, а не выглядеть как визитка. Акцент один — цвет маркера на
+   монтажном листе, статусные цвета отдельны и не подменяют его. */
+
+:root {
+  color-scheme: dark;
+
+  --color-ink: #10131a;
+  --color-panel: #171c25;
+  --color-panel-raised: #1e2431;
+  --color-line: #2b3342;
+  --color-text: #e9ebef;
+  --color-text-muted: #98a2b3;
+
+  --color-accent: #e8b04b;
+  --color-ok: #79cf9a;
+  --color-fail: #e58a72;
+
+  --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+
+  --radius-sm: 3px;
+  --radius-md: 6px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
