@@ -45,7 +45,7 @@
 | Категория | Оценка | Условие |
 |---|---|---|
 | npm packages | возможна | сначала обновить Node.js; проверить фактические `node --version` и `npm --version`; использовать `npm ci` по lockfile |
-| `better-sqlite3` | требует отдельной проверки | до фиксации версии выполнить проверку установки и запуска под Node.js `24.23.0` на Windows (ADR-023); иначе — отчёт и альтернатива, а не патчи |
+| `better-sqlite3` | проверено 06.12.2026 | версия `13.2.0` зафиксирована: изолированная установка и полный root `npm ci --strict-allow-scripts` проходят под Node.js `24.23.0` / npm `11.21.3`; требуется MSVC Build Tools 2026 + Windows SDK `10.0.26100.0`; install-скрипт одобрен точечно через `allowScripts` в root `package.json`, глобальный `--ignore-scripts` не используется (ADR-023) |
 | Vue/Vite/TypeScript | возможна | pure JavaScript packages, platform binary не требуется; baseline TypeScript `6.0.3` |
 | Remotion | возможна с дополнительным шагом | optional package вне root npm workspaces (ADR-031): устанавливается отдельно, только после подтверждения лицензии; требуются локально доступные browser/FFmpeg binaries для render |
 | Python packages | возможна | отдельный `.venv`, pinned requirements; models скачиваются отдельно |
@@ -68,7 +68,7 @@
 | React | `19.3.1` | формальный `>=0.10.0` | совместим |
 | Remotion | `4.0.548` (optional) | Node `>=16`; React `>=16.8` | совместим, но не обязательная зависимость |
 | Drizzle ORM | `0.45.4` | жёсткого engine limit нет | совместим |
-| better-sqlite3 | версия фиксируется после проверки | Node `>=22`; N-API/prebuilds | требуется отдельная проверка под Node `24.23.0` на Windows |
+| better-sqlite3 | `13.2.0` | Node `>=22`; N-API/prebuilds | совместим с `24.23.0`, проверен 06.12.2026 (ADR-023) |
 | Fastify | `5.12.8` | Node `20+` | совместим |
 | SQLite | `3.54.x` | embedded | совместим |
 
@@ -100,7 +100,7 @@ Node.js `24.11.0` совместим с Vite, better-sqlite3 и Remotion, но *
 | R-12 | React попадает в Vue bundle или renderer связан с UI | Low | Medium | Medium | отдельный workspace/package, dependency-boundary lint, separate build/test | release blocker |
 | R-13 | Remotion client-side telemetry нарушает offline/privacy expectations | Low | Medium | Medium | использовать server-side renderer; не включать Player до license/privacy review; проверить network logs | render stage |
 | R-14 | Remotion browser/FFmpeg скачиваются при первом offline render | Medium | Medium | Medium | заранее подготовить browser bundle, pin versions, preflight local binaries | offline acceptance |
-| R-15 | `better-sqlite3` не имеет compatible Windows prebuild | Low | Medium | Medium | отдельная проверка установки и запуска под Node.js `24.23.0` до фиксации версий (ADR-023); documented Build Tools fallback; не менять Node без re-test | setup gate |
+| R-15 | `better-sqlite3` не имеет compatible Windows prebuild | Low | Medium | Medium | проверка 06.12.2026: пакет содержит `prebuilds/win32-x64.node` (NAPI 10) и совместим с Node `24.23.0`; node-gyp всё равно требует MSVC Build Tools 2026 + Windows SDK `10.0.26100.0`; при смене Node — повторный re-test через `npm run check:sqlite` (ADR-023) | закрыт 06.12.2026 |
 | R-16 | SQLite write contention при нескольких process writers | Medium | Medium | Medium | один DB writer, WAL, busy timeout, sequential queue, short transactions | Foundation |
 | R-17 | Restart приводит к duplicate job execution | Medium | Medium | Medium | atomic claim, worker id, heartbeat, idempotency key, deterministic demo handler | Foundation |
 | R-18 | C: заполняется npm cache, Chromium и temp renders | High | Medium | High | перенести npm cache/project temp на D через config; disk preflight; cache cleanup | before install |
@@ -124,7 +124,7 @@ Node.js `24.11.0` совместим с Vite, better-sqlite3 и Remotion, но *
 | R-36 | Supporting packages не проверены с Node 24.23 и друг с другом | Medium | Medium | Medium | зафиксировать exact versions, выполнить clean `npm ci` + typecheck/build/test matrix, проверить direct/transitive licenses | setup gate |
 | R-37 | Удаление сцены или проекта каскадно удаляет canonical reference раньше, чем audit/manifest фиксирует использование | Low | High | Medium | archive-first для production; dependency graph в delete preflight; immutable historical render manifest хранит version IDs и checksums независимо от текущей scene row | release blocker |
 | R-38 | Scene canonical reference может быть создана для character, отсутствующего в `scene_characters` | Low | High | Medium | composite FK `(scene_id, character_id)` плюс transaction invariant; DB/API test на согласованность обеих связей | Foundation |
-| R-39 | Нативная установка `better-sqlite3` под Node.js 24.23.0 на Windows не проходит | Medium | High | High | обязательная проверка до фиксации версий; при неуспехе — отчёт и отдельный ADR по fallback (ADR-023), без патчей на месте | setup gate |
+| R-39 | Нативная установка `better-sqlite3` под Node.js 24.23.0 на Windows не проходит | Medium | High | High | проверка 06.12.2026 пройдена: причина падения — отсутствие MSVC-тулсетина, а не несовместимость пакета; после установки VS Build Tools 2026 root `npm ci --strict-allow-scripts` проходит; fallback-драйвер не потребовался, exact pin `13.2.0` (ADR-023) | закрыт 06.12.2026 |
 | R-40 | Трактовка применимости Remotion Free License отличается от нашего технического анализа | Medium | High | High | Remotion не обязательная зависимость (ADR-024); письменный запрос в Remotion до перевода renderer в production | до production render |
 | R-41 | FFmpeg не найден, путь устарел или сборка не поддерживает нужные capabilities | High | Medium | High | lazy availability; проверка доступности, версии и capabilities; настраиваемый путь; понятное сообщение без stack trace | Foundation + automation |
 | R-42 | Используется voice-модель с неподтверждённой или ограничивающей лицензией | Medium | High | High | реестр voice-моделей; MODEL_CARD обязателен; цепочка обучения проверяется до корня; lessac-derived голоса исключены | до TTS adapter |
@@ -161,6 +161,7 @@ Node.js `24.11.0` совместим с Vite, better-sqlite3 и Remotion, но *
 | R-73 | Манифест удаления принимает неканонические пути или следует symlink: операция выходит за пределы удаляемого корня | Medium | Critical | High | `relative_path` канонизируется (разделитель `/`, запрет `..`/`.`/абсолютных путей/drive letter/UNC/NUL, нормализация и проверка принадлежности корню); `original_path`/`quarantine_path` — производные значения, а не источник истины; обход по `lstat`, symlink не попадает в манифест и не следует, no-follow перед каждой файловой операцией; корень удаления проверяется по закрытому списку deletable roots (`DELETE_ROOT_NOT_ALLOWED`, `CANONICAL_DELETE_FORBIDDEN`) (ADR-048); TC-13-10…TC-13-19 (REQ-45) | release blocker |
 | R-74 | Операция удаления застревает без терминального состояния: metadata сущности ссылается на несуществующий файл, payload и строка операции утекают | Medium | High | High | таблица терминальных состояний: неповторяемые ошибки (`DESTINATION_CHECKSUM_MISMATCH`, `FILE_ALREADY_MISSING`, `QUARANTINE_WRITE_FAILED`) ведут в `aborted`; `aborted` имеет владельца — откат перемещённых файлов, удаление каталога карантина и строки операции, след в `audit_logs`; повторяемая ошибка перемещения повторяется ограниченное число раз; исключение `FILE_IN_USE` оставляет файл в карантине и помечает операцию невосстановимой (ADR-048); TC-13-13…TC-13-19 (REQ-45) | release blocker |
 | R-75 | Восстановление перезаписывает существующий файл или возвращает повреждённый payload | Medium | High | High | восстановление не перезаписывает существующий файл (`QUARANTINE_RESTORE_TARGET_EXISTS`), конфликтующий файл не трогается; перед возвратом каждого файла пересчитывается SHA-256 и сверяется с манифестом (`QUARANTINE_CHECKSUM_MISMATCH`); предикат «payload частично удалён» определён формально — хотя бы одна запись в `move_state = 'deleted'` (`QUARANTINE_RESTORE_IMPOSSIBLE`); вариант «восстановить под другим именем» оставлен открытым решением владельца (ADR-048); TC-17-11, TC-17-12 (REQ-45) | release blocker |
+| R-76 | Дерево `@remotion/renderer@4.0.548` содержит 6 High advisory (`ws 8.0.0–8.22.2`) | Medium | Medium | Medium | renderer изолирован от основного workspace: отдельный каталог `optional/remotion-renderer`, собственный lockfile, root `npm ci` его не устанавливает (ADR-031); установка отложена до этапа 9; перед установкой обязательны отдельный аудит advisory и проверка совместимости; автоматическое обновление с breaking changes (`npm audit fix`, смена мажорной версии Remotion) запрещено без анализа; advisory сейчас не исправляются | до установки renderer (этап 9) |
 
 ## 5. Детальный анализ критических областей
 
@@ -181,7 +182,8 @@ Node.js `24.11.0` совместим с Vite, better-sqlite3 и Remotion, но *
 - применимость Free License к сценарию локального single-user automation tool разобрана в `docs/research/REMOTION_LICENSE_ANALYSIS.md` и выглядит применимой, но письменного подтверждения нет;
 - все `@remotion/*` packages должны иметь одну exact version;
 - renderer не должен импортироваться в Vue frontend;
-- renderer не должен попадать в root dependency graph: каталог вне root workspaces, отдельный lockfile, CI-проверка состава root lockfile.
+- renderer не должен попадать в root dependency graph: каталог вне root workspaces, отдельный lockfile, CI-проверка состава root lockfile;
+- дерево `@remotion/renderer@4.0.548` содержит 6 High advisory (`ws 8.0.0–8.22.2`, затрагивает локальный WebSocket-сервер renderer'а): advisory зафиксированы как риск R-76, исправление не выполняется на текущем этапе, автоматическое обновление с breaking changes запрещено без анализа.
 
 Решение: использовать server-side renderer, отдельно проверять network logs и подготовить binaries до offline acceptance. До письменного подтверждения применимости лицензии renderer остаётся optional-компонентом, а `RenderAdapter` тестируется fake-реализацией. Настоящий Remotion render не входит в acceptance criteria Foundation.
 
@@ -351,7 +353,7 @@ Budgets являются planning values и пересматриваются п�
 ### Foundation
 
 - Node version обновлён, фактические node/npm версии зафиксированы в setup-отчёте;
-- отдельная проверка установки и запуска Windows `better-sqlite3` под Node.js `24.23.0` passing, отчёт сохранён;
+- отдельная проверка установки и запуска Windows `better-sqlite3` под Node.js `24.23.0` passing, отчёт сохранён (пройдена 06.12.2026, `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`);
 - typecheck проходит на TypeScript `6.0.3` с `vue-tsc 3.4.0`;
 - canonical tests passing;
 - path traversal tests passing;
@@ -400,6 +402,7 @@ Budgets являются planning values и пересматриваются п�
 ### Render и distribution
 
 - Remotion license mode подтверждён письменно, renderer переведён в обязательную зависимость отдельным ADR;
+- перед установкой renderer'а проведён отдельный аудит advisory дерева `@remotion/renderer@4.0.548` (6 High в `ws`) и проверка совместимости; автоматическое обновление с breaking changes не выполнялось (R-76);
 - FFmpeg build provenance и notices проверены;
 - browser/FFmpeg binaries доступны offline;
 - codec/patent distribution strategy утверждена;
@@ -409,7 +412,7 @@ Budgets являются planning values и пересматриваются п�
 ## 9. Текущие ограничения аудита
 
 1. Проверена availability команд, но не установлены и не запущены FFmpeg, ComfyUI, OpenToonz и Piper.
-2. Не выполнена обязательная проверка установки и запуска `better-sqlite3` под Node.js `24.23.0` на Windows: установка зависимостей ещё не выполнялась. Эта проверка — setup gate следующего этапа, а не текущая задача документации.
+2. Обязательная проверка установки и запуска `better-sqlite3` под Node.js `24.23.0` на Windows выполнена 06.12.2026: изолированная установка `13.2.0` и полный root `npm ci --strict-allow-scripts` проходят, функциональная проверка драйвера — 17/17 PASS, отчёт `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`. Проверка выполнялась без подключения SQLite к приложению: схема БД и миграции появляются на этапе 2.
 3. Не выполнен реальный render и не измерен peak memory.
 4. Не установлен Git repository в текущей директории.
 5. Точная VRAM целевой RTX 4060 Laptop не прочитана через системный query; для ComfyUI нужен отдельный device profile.
@@ -421,7 +424,7 @@ Budgets являются planning values и пересматриваются п�
 11. Реализация второго и третьего корректирующих проходов не выполнялась: проверки nullability, manifest-инвариантов, монотонности fencing token, атомарности захвата публикации и правил perimeter — документальные и изолированные SQL-проверки, а не работающее приложение.
 12. Browser-level сценарии (cross-site, sandboxed iframe, DNS rebinding) зафиксированы как обязательные тесты, но ещё не исполнены: браузерный harness в проекте отсутствует.
 13. Третий корректирующий проход проверял модель документации, а не поведение системы: симуляции fencing и карантина исполнялись как отдельные сценарии по шагам, описанным в документах. Утверждение «протокол корректен» означает «протокол описан непротиворечиво и исполняем по описанным шагам», а не «код это реализует» — кода ещё нет.
-14. Проверка удаления проекта при живых jobs выполнена на схеме, сгенерированной из документа; поведение реального persistence-драйвера (better-sqlite3) не проверялось, так как зависимости не устанавливались.
+14. Проверка удаления проекта при живых jobs выполнена на схеме, сгенерированной из документа; поведение реального persistence-драйвера (better-sqlite3) проверено только на уровне драйвера — установка, CRUD, транзакция, WAL, сохранность данных после повторного открытия; прикладная схема, миграции и реальные удаления ещё не реализованы (этап 2).
 
 ## 10. Решения, требующие приоритетного согласования
 
@@ -429,7 +432,7 @@ Budgets являются planning values и пересматриваются п�
 
 1. Выбрать конкретную LGPL-compatible сборку FFmpeg и допустимую binary provenance; отдельно принять решение по codec patents.
 2. Направить письменный запрос в Remotion и получить подтверждение применимости Free License к локальному single-user automation tool.
-3. Определить fallback persistence-драйвера на случай неуспешной проверки `better-sqlite3` под Node.js `24.23.0`.
+3. Определить fallback persistence-драйвера на случай неуспешной проверки `better-sqlite3` под Node.js `24.23.0`. **Закрыто 06.12.2026:** проверка пройдена, зафиксирован `better-sqlite3 13.2.0`, fallback (`node:sqlite`) не применяется; требования к MSVC Build Tools зафиксированы в ADR-023 (уточнение от 06.12.2026), отчёт — `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`.
 4. Утвердить первую партию commercial-safe voice-моделей Piper кроме `ru_RU-denis-medium` с MODEL_CARD review.
 5. Определить значения по умолчанию для пользовательского хранилища и external backup target для canonical history и renders.
 6. Подтвердить resource limits: heavy concurrency 1, preview 720p/30fps, лимиты импорта 1 GB / 5 ГБ как стартовые значения.

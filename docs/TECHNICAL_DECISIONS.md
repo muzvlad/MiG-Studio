@@ -18,7 +18,7 @@
 | ADR-002 | npm workspaces с независимыми Vue/React приложениями | принято; уточнён ADR-031 (renderer вынесен из root workspaces) |
 | ADR-003 | Node.js 24.23.0 LTS baseline | принято; блокирует установку на текущем Node 24.11 |
 | ADR-004 | Fastify как REST framework | принято |
-| ADR-005 | SQLite + better-sqlite3 + Drizzle ORM | принято; версия better-sqlite3 фиксируется после проверки по ADR-023 |
+| ADR-005 | SQLite + better-sqlite3 + Drizzle ORM | принято; версия better-sqlite3 `13.2.0` зафиксирована 06.12.2026 по результатам проверки ADR-023 |
 | ADR-006 | Бинарные файлы отдельно от SQLite | принято |
 | ADR-007 | Project Bible: творческие JSON-секции, персонажи нормализованы | принято; уточнён ADR-022 (production settings вынесены) и ADR-035 (граница домена) |
 | ADR-008 | Canonical materials как неизменяемые версии | принято; порядок approval уточнён ADR-029 |
@@ -36,7 +36,7 @@
 | ADR-020 | Project deletion: archive-only в Foundation | принято; политика archive при активных jobs уточнена ADR-038 |
 | ADR-021 | TypeScript 6.0.3 как baseline; TypeScript 7.x — отдельный будущий ADR | принято; номер будущего ADR — ADR-040 |
 | ADR-022 | Production Settings как самостоятельная проектная сущность | принято; граница с Output Profiles уточнена ADR-032 |
-| ADR-023 | Обязательная проверка better-sqlite3 под Node.js 24.23.0 до фиксации версий | принято |
+| ADR-023 | Обязательная проверка better-sqlite3 под Node.js 24.23.0 до фиксации версий | принято; проверка пройдена 06.12.2026, зафиксирована версия `13.2.0` |
 | ADR-024 | Remotion не является обязательной зависимостью до подтверждения лицензии | принято; install boundary уточнён ADR-031 |
 | ADR-025 | FFmpeg — отдельно установленная программа с detection и capability check | принято |
 | ADR-026 | Piper TTS через TTS Adapter и реестр voice-моделей | принято; правила уникальности уточнены ADR-036 |
@@ -209,7 +209,7 @@ Fastify 5 и Express 5 имеют permissive MIT license и работают с 
 - `drizzle-kit` — только dev dependency для migrations;
 - foreign keys, WAL и busy timeout включаются при открытии;
 - все SQL identifiers задаются статически, пользовательские значения передаются parameters;
-- версия `better-sqlite3` фиксируется только после отдельной проверки установки и запуска под Node.js `24.23.0` на Windows (ADR-023).
+- версия `better-sqlite3` фиксируется только после отдельной проверки установки и запуска под Node.js `24.23.0` на Windows (ADR-023); проверка пройдена 06.12.2026, зафиксирована версия `13.2.0`.
 
 ### Альтернативы
 
@@ -219,8 +219,8 @@ Fastify 5 и Express 5 имеют permissive MIT license и работают с 
 
 ### Последствия
 
-- до фиксации версий выполняется отдельная проверка установки и запуска `better-sqlite3` под Node.js `24.23.0` на Windows (ADR-023); при неуспехе готовится отчёт и альтернатива, а не патчи на месте;
-- при отсутствии compatible prebuild может потребоваться Visual Studio Build Tools, но автоматическая установка build tools не выполняется;
+- до фиксации версий выполняется отдельная проверка установки и запуска `better-sqlite3` под Node.js `24.23.0` на Windows (ADR-023); при неуспехе готовится отчёт и альтернатива, а не патчи на месте; проверка 06.12.2026 пройдена, fallback-драйвер не потребовался;
+- при отсутствии compatible prebuild может потребоваться Visual Studio Build Tools, но автоматическая установка build tools не выполняется; фактический набор компонентов для `better-sqlite3 13.2.0` на Windows зафиксирован в ADR-023 (уточнение от 06.12.2026);
 - schema version и migration journal остаются обязательными.
 
 ## 8. ADR-006: Бинарные файлы отдельно от SQLite
@@ -693,6 +693,28 @@ Project Bible — творческая сущность: персонажи, х�
 - lockfile фиксируется на проверенной комбинации;
 - при неуспехе проект получает обоснованный выбор persistence-драйвера отдельным ADR;
 - установка Visual Studio Build Tools остаётся ручным шагом пользователя.
+
+### Уточнение от 06.12.2026: проверка пройдена, версия `13.2.0` зафиксирована
+
+Решение владельца от 06.12.2026: основной SQLite-драйвер — `better-sqlite3@13.2.0`; переход на `node:sqlite` не рассматривается; нативная компиляция через MSVC Build Tools разрешена; глобальный `npm ci --ignore-scripts` не принимается как постоянное решение.
+
+**Диагностика причины падения `npm ci`.** npm `11.21.3` синтезирует install-скрипт `node-gyp rebuild` для любого пакета, у которого в распакованном tarball есть `binding.gyp` и нет собственного install-скрипта (`@npmcli/arborist/lib/install-scripts.js`, строки 65–72). `better-sqlite3@13.2.0` публикует `binding.gyp`, но готовые бинарники внутри пакета (`prebuilds/win32-x64.node`, NAPI 10) и собственного install-скрипта не имеет: его `binding.gyp` при `prebuild_exists=1` переводит targets в `type: none`, то есть аддон не компилируется. При этом node-gyp всё равно обязан дойти до стадии configure, поэтому требует найти Visual Studio с MSVC-тулсетом и Windows SDK. На машине без MSVC `npm ci` падал на этапе configure, хотя компиляция аддона не требовалась. Первая установка (`npm install`) проходила, потому что на момент сбора install-скриптов пакет ещё не был распакован на диск; воспроизводимая установка (`npm ci`) — падала.
+
+**Требования к Windows toolchain (проверены фактически).**
+
+- Visual Studio Build Tools 2026 (Visual Studio `18.12.12412.261`), компонент `Microsoft.VisualStudio.Component.VC.Tools.x86.x64` — MSVC v14.x, `cl.exe 14.52.37025`;
+- MSBuild (`Microsoft.VisualStudio.VC.MSBuild.Base`), путь `...\MSBuild\Current\Bin\MSBuild.exe`;
+- Windows SDK `10.0.26100.0` — заголовки `Include\10.0.26100.0\{um,shared,ucrt}` и библиотеки `Lib\10.0.26100.0\{ucrt,um}` (компонент `Microsoft.VisualStudio.Component.Windows11SDK.26100`);
+- Python 3.x в PATH — используется node-gyp `12.4.0` (в среде `3.14.0`);
+- отдельная сборка node-gyp не требуется: node-gyp `12.4.0` из состава npm `11.21.3` поддерживает Visual Studio 18 (`find-visualstudio.js`, `getVersionInfo`: major `18` → year `2026`).
+
+**Результаты Setup Gate.** Stage 1 зафиксировал падение `npm ci` на этой машине и вынес выбор способа сборки владельцу (`docs/reports/STAGE_01_REPORT.md`, §11.1). Диагностика подтвердила, что причина — отсутствие MSVC-тулсетина, а не несовместимость пакета: prebuild для `win32-x64` в пакете присутствует.
+
+**Результат проверки драйвера.** Изолированная установка `better-sqlite3@13.2.0` в чистом временном каталоге под Node.js `24.23.0` / npm `11.21.3`: `npm ci --foreground-scripts` завершился успешно, node-gyp нашёл VS 2026 и прошёл configure/build. Функциональная проверка — 17/17 PASS: загрузка нативного аддона, открытие реального файла SQLite, `journal_mode = WAL`, `foreign_keys = ON`, CRUD (insert/select/update/delete), транзакция (COMMIT фиксирует, ROLLBACK отменяет), `integrity_check = ok`, отклонение внешним ключом сироты, закрытие, повторное открытие и сохранность данных; SQLite `3.54.1`. Повторная проверка в контексте root workspace — 17/17 PASS.
+
+**Результат проверки `npm ci` в корне.** `better-sqlite3@13.2.0` возвращён в зависимости `packages/database`; в root `package.json` добавлена политика `allowScripts: { "better-sqlite3@13.2.0": true }`, одобренная npm (`npm install-scripts approve better-sqlite3@13.2.0`) — без глобального `--ignore-scripts`. `npm ci --strict-allow-scripts` в корне проходит: 115 пакетов, 0 уязвимостей; `npm ls --all`, typecheck, build, `npm test` (13/13) и `npm run check:deps` (11/11) — PASS.
+
+**Следствия.** Fallback-драйвер не требуется, ADR-005 остаётся в силе без изменения. Версия `13.2.0` фиксируется exact pin в `package.json` и lockfile; любое изменение версии требует повторной проверки по этому же сценарию — для этого в репозитории сохранён воспроизводимый скрипт `scripts/verify-sqlite-driver.mjs` (`npm run check:sqlite`), 17 проверок на реальном файле SQLite. Отчёт: `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`.
 
 ## 26. ADR-024: Remotion не обязательная зависимость до подтверждения лицензии
 
@@ -1578,7 +1600,7 @@ ADR-042 зафиксировал manifest-модель удаляемого со
 | backend | `@fastify/multipart` | определить exact при установке | MIT |
 | backend | `@fastify/static` | определить exact при установке | MIT |
 | backend | `drizzle-orm` | `0.45.4` | Apache-2.0 |
-| backend/database | `better-sqlite3` | версия фиксируется после проверки по ADR-023 | MIT |
+| backend/database | `better-sqlite3` | `13.2.0` (проверено 06.12.2026, ADR-023) | MIT |
 | remotion (optional, отдельный install) | `react` | `19.3.1` | MIT |
 | remotion (optional, отдельный install) | `react-dom` | `19.3.1` | MIT |
 | remotion (optional, отдельный install) | `remotion` | `4.0.548` | custom Remotion license |
@@ -1652,7 +1674,7 @@ Exact versions supporting packages фиксируются перед `npm instal
 | Версия Node.js | обновление до `24.23.0` LTS с фактической проверкой node/npm перед установкой | ADR-003 |
 | Версия TypeScript | стабильная `6.0.3`; TypeScript 7.x — отдельный будущий ADR | ADR-021 |
 | REST framework | Fastify вместо Express | ADR-004 |
-| SQLite driver | better-sqlite3, версия после отдельной проверки | ADR-005, ADR-023 |
+| SQLite driver | better-sqlite3 `13.2.0`, проверка пройдена 06.12.2026 | ADR-005, ADR-023 |
 | Хранение production settings | отдельная проектная сущность вместо секции Bible | ADR-022 |
 | Удаление проектов | archive-only, физическое удаление через UI не реализуется | ADR-020 |
 | Remotion | не обязательная зависимость до подтверждения лицензии, Render Adapter сохранён | ADR-024 |

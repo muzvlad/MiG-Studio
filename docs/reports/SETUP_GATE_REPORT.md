@@ -113,7 +113,7 @@ origin  https://github.com/muzvlad/MiG-Studio.git (fetch/push)
 | `docs/ROADMAP.md` | этапы и acceptance criteria |
 | `docs/TECHNICAL_DECISIONS.md` | ADR-001…ADR-049 |
 | `docs/TEST_SPECIFICATION.md` | 186 тест-кейсов |
-| `docs/RISKS.md` | R-01…R-75 |
+| `docs/RISKS.md` | R-01…R-76 |
 | `docs/research/TOOLING_COMPATIBILITY.md` | совместимость инструментов |
 | `docs/research/REMOTION_LICENSE_ANALYSIS.md` | лицензионный анализ Remotion |
 | `docs/specs/archives/001…006` | архивные спецификации предыдущих работ |

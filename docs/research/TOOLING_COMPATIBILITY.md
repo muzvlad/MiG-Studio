@@ -6,6 +6,8 @@
 **Установка пакетов:** не выполнялась. Приложение, база и миграции не создавались.  
 **Обновление:** 2026-12-05 — документ дополнен проектными решениями по соглаласованию от 05.12.2026 (ADR-003, ADR-004, ADR-005, ADR-012, ADR-021, ADR-023, ADR-024, ADR-025, ADR-026, ADR-028). Факты разделов 1–3 не переписывались: изменения добавляют новые подтверждённые данные и фиксируют решение проекта.
 
+**Обновление:** 2026-12-06 — после установки MSVC Build Tools 2026 и проверки по ADR-023 exact-версия `better-sqlite3` зафиксирована (`13.2.0`); в разделах 1.9 и 1.11 добавлены подтверждённые факты проверки установки, требования к Windows toolchain и результат полного root `npm ci`. Факты разделов 1–3 не переписывались: изменения добавляют новые подтверждённые данные и фиксируют решение проекта.
+
 ## Методология
 
 Каждое утверждение сопровождается URL первичного источника и датой проверки (2026-12-05, если не указано иное). Отдельно помечены подтверждённые факты и рекомендации (мнение исследователя).
@@ -112,7 +114,11 @@ Latest upstream LTS и project baseline различаются: latest upstream 
 - Нативный addon (C++ через node-addon-api), поставляется с предустановленными бинарниками (prebuilds) для win32-x64, darwin-x64/arm64, linux-x64/arm64, linuxmusl. Источник: https://registry.npmjs.org/better-sqlite3/latest (exports по платформам) (проверено 2026-12-05).
 - Встроенный SQLite движок внутри пакета (не требует отдельной установки SQLite в системе). Источник: https://github.com/WiseLibs/better-sqlite3 (README, описание "fastest and simplest library for SQLite in Node.js") (проверено 2026-12-05).
 
-**Решение проекта:** драйвер better-sqlite3 одобрен, но exact-версия не фиксируется до отдельной проверки установки и запуска под Node.js `24.23.0` на Windows (ADR-023). Проверка включает: фактические версии node/npm, install в чистом temp-каталоге, `import` модуля, открытие БД, `PRAGMA journal_mode=WAL`, `PRAGMA foreign_keys=ON`, CRUD, `PRAGMA integrity_check`. При неуспехе — отчёт и отдельный ADR по альтернативе (`node:sqlite`, libSQL, сборка через Build Tools), без патчей на месте.
+**Решение проекта:** драйвер better-sqlite3 одобрен, exact-версия зафиксирована 06.12.2026 — `13.2.0` (ADR-023, ADR-005). Проверка по ADR-023 выполнена 06.12.2026 и пройдена: фактические версии `node v24.23.0` / `npm 11.21.3`, изолированная установка `better-sqlite3@13.2.0` (`npm ci --foreground-scripts`) и полный root `npm ci --strict-allow-scripts` (115 пакетов, 0 уязвимостей) проходят; функциональная проверка драйвера — 17/17 PASS (загрузка аддона, реальный файл SQLite, `PRAGMA journal_mode=WAL`, `PRAGMA foreign_keys=ON`, CRUD, транзакция commit/rollback, `PRAGMA integrity_check=ok`, закрытие и повторное открытие с сохранностью данных), SQLite `3.54.1`.
+
+**Подтверждённая совместимость с Node.js `24.23.0`:** пакет поставляет готовый аддон `prebuilds/win32-x64.node` (NAPI 10) и при `prebuild_exists=1` не компилирует targets (`type: none`), поэтому пересборка под конкретную версию Node не требуется; `engines: >=22` выполнено.
+
+**Требования к Windows toolchain (фактически проверены):** Visual Studio Build Tools 2026 (`18.12.12412.261`) с компонентом `Microsoft.VisualStudio.Component.VC.Tools.x86.x64` (`cl.exe 14.52.37025`), MSBuild (`Microsoft.VisualStudio.VC.MSBuild.Base`), Windows SDK `10.0.26100.0` (`Microsoft.VisualStudio.Component.Windows11SDK.26100`) и Python 3.x в PATH. node-gyp `12.4.0` из состава npm `11.21.3` поддерживает Visual Studio 18, отдельная сборка node-gyp не требуется. Причина падения `npm ci` на этапе 1 — отсутствие этого тулсетина, а не несовместимость пакета: npm синтезирует `node-gyp rebuild` для пакетов с `binding.gyp` (`@npmcli/arborist/lib/install-scripts.js`, строки 65–72), и node-gyp обязан дойти до стадии configure даже при наличии prebuild. Глобальный `npm ci --ignore-scripts` не используется: одобрение install-скрипта фиксируется в root `package.json` политикой `allowScripts: { "better-sqlite3@13.2.0": true }`. Подробности и логи — `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`.
 
 ### 1.10 Fastify vs Express (выбор для REST)
 
@@ -147,7 +153,7 @@ Latest upstream LTS и project baseline различаются: latest upstream 
 
 **Рекомендация:** better-sqlite3 — зрелая, зрелейшая нативная альтернатива для локального SQLite в Node.js. Допустимые alternatives (sql.js, @sqlite.org/sqlite-wasm, libsql) либо WASM (медленнее для синхронного API), либо не нативные под Node.js. better-sqlite3 выбран как лучшая зрелая локальная альтернатива.
 
-**Решение проекта:** драйвер better-sqlite3 одобрен (ADR-005), exact-версия фиксируется после проверки по ADR-023. Fallback-альтернативы при неуспехе: встроенный `node:sqlite`, libSQL, сборка better-sqlite3 через Windows Build Tools.
+**Решение проекта:** драйвер better-sqlite3 одобрен (ADR-005), exact-версия зафиксирована 06.12.2026 — `13.2.0` по результатам пройденной проверки ADR-023. Fallback-альтернативы (`node:sqlite`, libSQL) не применяются: проверка под Node.js `24.23.0` на Windows прошла, root `npm ci --strict-allow-scripts` проходит; отдельный build path (Visual Studio Build Tools 2026 + Windows SDK `10.0.26100.0`) является обязательной частью окружения, а не запасным вариантом.
 
 ---
 
@@ -166,6 +172,7 @@ Latest upstream LTS и project baseline различаются: latest upstream 
 ### 2.2 Drizzle ORM + better-sqlite3 + Node.js 24.11
 - better-sqlite3 13.2.0 требует Node.js `>=22` (engines). 24.11 >= 22. Совместим.
 - better-sqlite3 13.x перешёл на N-API (v13.0.0, июль 2026) — предустановленные бинарники должны работать без пересборки под новые Node.js. Источник: https://github.com/WiseLibs/better-sqlite3/releases/tag/v13.0.0 (проверено 2026-12-05).
+- Фактическая проверка 06.12.2026 под Node.js `24.23.0` (win32-x64): загружается packaged prebuild `prebuilds/win32-x64.node` (NAPI 10) без пересборки; изолированная установка и полный root `npm ci --strict-allow-scripts` проходят, функциональная проверка — 17/17 PASS (см. раздел 1.9).
 - Drizzle ORM 0.45.4 не жестко ограничивает Node.js (нет поля engines), поддерживает `./better-sqlite3` драйвер. Совместим.
 - Источник: https://registry.npmjs.org/better-sqlite3/latest, https://registry.npmjs.org/drizzle-orm/latest (проверено 2026-12-05).
 

@@ -40,13 +40,32 @@ Roadmap разделяет подтверждённую архитектуру, 
 | React / React DOM | `19.3.1` | только в Remotion workspace |
 | Remotion packages | `4.0.548` | optional: не обязательная зависимость до подтверждения лицензии |
 | Drizzle ORM | `0.45.4` | exact pin |
-| better-sqlite3 | версия фиксируется после проверки | отдельная проверка установки и запуска под Node.js `24.23.0` на Windows (ADR-023) |
+| better-sqlite3 | `13.2.0` | exact pin; проверка установки и запуска под Node.js `24.23.0` на Windows пройдена 06.12.2026 (ADR-023), отчёт: `docs/reports/SETUP_GATE_DECISIONS_REPORT.md` |
 | Fastify | `5.12.8` | выбран REST framework |
 | SQLite | `3.54.x` | embedded в better-sqlite3; отдельно в Windows не устанавливается |
 
 ### 3.1. Блокирующее замечание к текущему Node.js
 
 Установленный Node.js `24.11.0` не удовлетворяет текущему требованию Vue `^22.18.0 || >=24.12.0`. Обновление до `24.23.0` одобрено и выполняется пользователем вне автоматического setup-скрипта. Перед установкой зависимостей фактические версии `node --version` и `npm --version` проверяются и фиксируются в setup-отчёте; расхождение с baseline останавливает установку.
+
+### 3.2. Требования к Windows toolchain для `better-sqlite3 13.2.0`
+
+Проверено фактически 06.12.2026; подробности и логи — `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`.
+
+| Требование | Фактическое значение | Зачем |
+|---|---|---|
+| Node.js | `24.23.0` (portable, `D:\tools\node-v24.23.0-win-x64`) | совместимость с пакетом (`engines: >=22`) и Vue `>=24.12.0` |
+| npm | `11.21.3` | exact pin в `packageManager`; поставляет node-gyp `12.4.0` |
+| MSVC toolset | Visual Studio Build Tools 2026 (`18.12.12412.261`), `Microsoft.VisualStudio.Component.VC.Tools.x86.x64`, `cl.exe 14.52.37025` | node-gyp обязан дойти до стадии configure при установке пакета с `binding.gyp` |
+| MSBuild | `Microsoft.VisualStudio.VC.MSBuild.Base`, `MSBuild\Current\Bin\MSBuild.exe` | сборка targets `binding.gyp` |
+| Windows SDK | `10.0.26100.0` (`Microsoft.VisualStudio.Component.Windows11SDK.26100`) | заголовки и библиотеки для MSVC |
+| Python | `3.14.0` в PATH | используется node-gyp |
+
+Проверенная совместимость: `better-sqlite3 13.2.0` поставляет готовый аддон `prebuilds/win32-x64.node` (NAPI 10) и при `prebuild_exists=1` не компилирует targets (`type: none`), но node-gyp всё равно требует найти MSVC и SDK. Поэтому Visual Studio Build Tools — обязательный компонент окружения, а не опциональный fallback.
+
+### 3.3. Результат чистой установки после решения владельца
+
+`better-sqlite3@13.2.0` возвращён в зависимости `packages/database`; root `package.json` содержит одобренную npm политику `allowScripts: { "better-sqlite3@13.2.0": true }`, поэтому глобальный `npm ci --ignore-scripts` не используется. `npm ci --strict-allow-scripts` в корне проходит: 115 пакетов, 0 уязвимостей; `npm ls --all`, typecheck, build, `npm test` (13/13) и `npm run check:deps` (11/11) — PASS.
 
 ## 4. Этап 0: аудит и проектирование
 
@@ -82,7 +101,7 @@ Roadmap разделяет подтверждённую архитектуру, 
 |---:|---|---|---|
 | 1.1 | Toolchain gate | обновлённый Node.js | `node --version` и `npm --version` соответствуют baseline, package manager работает, setup-отчёт создан |
 | 1.2 | npm workspaces и TypeScript base | 1.1 | revalidate exact versions в registry (TypeScript `6.0.3`, `vue-tsc 3.4.0`), затем `npm ci`, typecheck и пустой build проходят |
-| 1.3 | `shared`, `contracts`, `database` + проверка better-sqlite3 | 1.2 | отдельная проверка установки и запуска better-sqlite3 под Node.js 24.23.0 на Windows пройдена, Zod contracts собираются, migration test проходит |
+| 1.3 | `shared`, `contracts`, `database` + проверка better-sqlite3 | 1.2 | отдельная проверка установки и запуска better-sqlite3 под Node.js 24.23.0 на Windows пройдена (06.12.2026, `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`), Zod contracts собираются, migration test проходит |
 | 1.4 | Backend composition root и health | 1.3 | backend поднимается на `127.0.0.1` |
 | 1.5 | Project, Bible, Production Settings, Output Profiles, Character modules | 1.4 | CRUD проходит API test; production settings отделены от Bible; output profiles отделены от production settings |
 | 1.6 | Episode и Scene modules | 1.5 | episode number unique, scene связи нормализованы; удаление сцены проверяет зависимые jobs |
@@ -187,7 +206,7 @@ Render Adapter остаётся обязательным интерфейсом 
 19. Offline source install воспроизводится через перенесённый npm `_cacache` и `npm ci --offline`; portable single-file поставка не реализуется.
 20. Heavy concurrency ограничен единицей, resource check блокирует запуск при недостатке RAM/disk.
 21. Фактические версии Node.js и npm проверены и зафиксированы в setup-отчёте до установки зависимостей.
-22. `better-sqlite3` прошёл отдельную проверку установки и запуска под Node.js `24.23.0` на Windows; отчёт сохранён.
+22. `better-sqlite3` прошёл отдельную проверку установки и запуска под Node.js `24.23.0` на Windows; отчёт сохранён. Статус на 06.12.2026: пройдено, зафиксирована версия `13.2.0`, отчёт `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`.
 23. Typecheck проходит на TypeScript `6.0.3` с `vue-tsc 3.4.0`.
 24. Import потоковый: файл 1 GB не загружается в память целиком, лимиты 1 GB на файл и 5 GB на пакет применяются и настраиваются.
 25. Импорт отклоняет файл при нехватке места, неверном MIME или расширении и превышении размера; SHA-256 считается по потоку.
@@ -659,6 +678,8 @@ E2E не является единственным источником пров
 11. Определить, нужен ли `Sec-Fetch-Dest` как сигнал допуска; сейчас он не используется (ADR-045).
 12. Определить поведение восстановления при конфликте по исходному пути: сейчас перезапись запрещена и операция отклоняется с `409 QUARANTINE_RESTORE_TARGET_EXISTS`. Альтернатива — «восстановить под другим именем» с уведомлением пользователя — требует продуктового решения (ADR-048).
 13. Определить, должен ли непустой исходный каталог после удаления быть удалён принудительно или оставаться с диагностикой; сейчас он остаётся, а факт фиксируется как `DELETE_SOURCE_NOT_EMPTY` (ADR-048).
+
+Закрыто решением владельца от 06.12.2026: вопрос 3 (fallback persistence-драйвера на случай неуспешной проверки `better-sqlite3` под Node.js `24.23.0`). Проверка пройдена, зафиксирован драйвер `better-sqlite3 13.2.0`, fallback (`node:sqlite`) не применяется; требования к MSVC Build Tools зафиксированы в §3.2, отчёт — `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`.
 
 ## 14. Матрица трассировки требований
 
