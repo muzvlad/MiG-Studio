@@ -2,11 +2,11 @@
 
 ## 1. Назначение и статус
 
-Документ содержит документированные test cases по замечаниям технического ревью от 05.12.2026 (ISSUE-01…ISSUE-11) и по замечаниям независимого аудита от 05.12.2026 (ISSUE-12…ISSUE-17). Всего задокументировано 160 test cases. Это уровень **проектной спецификации тестов**: код тестов ещё не написан, приложение не реализовано, зависимости не устанавливались.
+Документ содержит документированные test cases по замечаниям технического ревью от 05.12.2026 (ISSUE-01…ISSUE-11) и по замечаниям независимого аудита от 05.12.2026 (ISSUE-12…ISSUE-17). Всего задокументировано 186 test cases. Это уровень **проектной спецификации тестов**: каждый case описывает ожидаемое поведение, а не реализацию; код тестов в документе не приводится.
 
 Каждый test case описывает ожидаемое поведение, а не реализацию. Код в документе не приводится.
 
-Статус документа: **спроектирован**. Все cases переходят в статус **реализован и проходит** только после фактического выполнения; результаты незапущенных тестов не заявляются.
+Статус документа: **спроектирован**. Все cases переходят в статус **реализован и проходит** только после фактического выполнения; результаты незапущенных тестов не заявляются. Фактический статус по этапам приведён в разделе 21.2; отчёты по реализации — `docs/reports/STAGE_01_REPORT.md`, `docs/reports/STAGE_02_REPORT.md`, `docs/reports/STAGE_03_REPORT.md`.
 
 Связанные документы: `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`, `docs/TECHNICAL_DECISIONS.md`, `docs/ROADMAP.md`, `docs/RISKS.md`.
 
@@ -216,19 +216,21 @@
 
 **ADR / REQ:** ADR-030; REQ-28.
 
-### TC-02-04. Запрос с `Sec-Fetch-Site: cross-site` отклоняется
+### TC-02-04. Запрос с `Sec-Fetch-Site: cross-site` без разрешённого Origin отклоняется
 
-**Исходное состояние:** backend работает; Origin — `http://127.0.0.1:3210`; `X-Mig-Request: 1` присутствует.
+**Исходное состояние:** backend работает; Origin запроса отсутствует; `X-Mig-Request: 1` присутствует.
 
-**Действие:** выполнить изменяющий запрос с заголовком `Sec-Fetch-Site: cross-site`.
+**Действие:** выполнить изменяющий запрос с заголовком `Sec-Fetch-Site: cross-site` и без заголовка `Origin`.
 
 **Ожидаемый результат:** HTTP 403, код `CROSS_SITE_REQUEST_BLOCKED`.
 
 **Ожидаемое состояние БД:** состояние не изменено.
 
-**Проверяемый инвариант:** браузерный cross-site признак блокируется даже при доверенном Origin.
+**Проверяемый инвариант:** браузерный cross-site признак блокируется, когда подтвердить доверенный origin невозможно; отсутствие `Origin` не считается доказательством безопасности.
 
-**ADR / REQ:** ADR-030; REQ-28.
+**Примечание.** Правило синхронизировано с ADR-045 (позднейшее нормативное решение) и `docs/ARCHITECTURE.md` §14.1.1, строка 4. Случай `Sec-Fetch-Site: cross-site` **с** разрешённым Origin (явно настроенный dev-frontend на соседнем порту) допускается и проверяется TC-16-04. Прежняя формулировка этого кейса («cross-site отклоняется даже при доверенном Origin») противоречила ADR-045 и ошибочно блокировала работоспособность dev-frontend.
+
+**ADR / REQ:** ADR-030, ADR-045; REQ-28, REQ-42.
 
 ### TC-02-05. Безопасный GET без Origin и Sec-Fetch-Site проходит
 
@@ -2634,7 +2636,7 @@
 
 ### TC-17-03. Очистка обрабатывает только операции старше срока хранения
 
-**Исходное состояние:** В `app_settings.quarantine_policy` задан `retention_days = 7` (значение тестовой фикстуры, а не утверждённая продуктовая политика: срок хранения остаётся `PROPOSED`, см. ADR-046 и раздел 53.10 `docs/TECHNICAL_DECISIONS.md`); есть три операции: одна возрастом 1 день, одна — 10 дней, одна в состоянии `moving`.
+**Исходное состояние:** В `app_settings.quarantine_policy` задан `retention_days = 7` (значение тестовой фикстуры, а не утверждённая продуктовая политика: срок хранения остаётся `PROPOSED`, см. ADR-046 и раздел 56 `docs/TECHNICAL_DECISIONS.md`); есть три операции: одна возрастом 1 день, одна — 10 дней, одна в состоянии `moving`.
 
 **Действие:** Запустить плановую очистку карантина.
 
@@ -2802,6 +2804,19 @@
 | TC-16-xx | Foundation, подэтап 1.27 | обязательны, release blocker; TC-16-10…TC-16-12 и TC-16-13 — browser-level |
 | TC-17-xx | Foundation, подэтап 1.28 | обязательны |
 
+### 21.1. Трассировка решений, закрытых 07.12.2026
+
+| Решение | Затронутые test cases | Что проверяется |
+|---|---|---|
+| ADR-045 (R-82) | TC-02-04 (переписан), TC-16-03, TC-16-04 | `Sec-Fetch-Site: cross-site` без разрешённого Origin → `403 CROSS_SITE_REQUEST_BLOCKED`; с разрешённым dev-origin → запрос допускается |
+| ADR-050 (R-81) | TC-02-05, TC-16-14, проверка контракта `GET /api/v1/version` | Форма ответа version-endpoint'а: `service`, `version`, `schemaVersion` (nullable), `build.nodeVersion`; HTTP 200 при недоступной БД и `schemaVersion = null` |
+| ADR-051 (R-81) | TC-02-01…TC-02-11, TC-16-01…TC-16-14, safe error tests | Транспортные коды `VALIDATION_FAILED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `PAYLOAD_TOO_LARGE` (413), `INTERNAL_ERROR` (500) и единый конверт §6.3 |
+| ADR-052 (R-79) | TC-05-01…TC-05-11, TC-10-01…TC-10-09, TC-11-01…TC-11-11, TC-03-xx | Доменные repositories реализуются в backend-модулях, `packages/database` остаётся слоем хранения; направление зависимостей `apps/backend → @mig-studio/database` |
+
+### 21.2. Статус кейсов
+
+Кейсы TC-02-04, TC-02-05, TC-16-03, TC-16-04 и TC-16-14 реализованы и проходят на Stage 3 (отчёт `docs/reports/STAGE_03_REPORT.md`). Кейсы ADR-050, ADR-051 (version и транспортные коды) проверяются тестами Stage 3 и остаются обязательными при изменении контракта. Кейсы ADR-052 (доменные repositories) реализуются на Stage 4: порт подменяется fake-реализацией в модульных тестах, Drizzle-реализация проверяется на временной базе.
+
 ## 22. Проверка полноты покрытия
 
 Перед закрытием корректирующего прохода выполняется проверка:
@@ -2815,6 +2830,9 @@
 7. ожидаемые состояния БД согласованы со схемой `DATABASE_SCHEMA.md` (имена таблиц, колонок и индексов);
 8. коды ошибок из новых групп (`CSRF_HEADER_INVALID`, `REMOTE_ADDRESS_NOT_ALLOWED`, `MASTER_FORMAT_IMMUTABLE`, `MASTER_ASPECT_RATIO_NOT_ALLOWED`, `OUTPUT_PROFILE_ASPECT_MISMATCH`, `ADAPTATION_CHECK_FAILED`, `STALE_ATTEMPT_REJECTED`, `QUARANTINE_STATE_CHANGED`, `QUARANTINE_RESTORE_IMPOSSIBLE`, `QUARANTINE_WRITE_FAILED`, `QUARANTINE_MOVE_FAILED`, `INSUFFICIENT_SPACE_FOR_QUARANTINE`, `DELETE_TARGET_IN_USE`, `DESTINATION_CHECKSUM_MISMATCH`, `FILE_IN_USE`, `FILE_ALREADY_MISSING`) присутствуют в `ARCHITECTURE.md` и `DATABASE_SCHEMA.md`;
 9. browser-level кейсы (TC-16-10…TC-16-12 и TC-16-13) помечены отдельно от `inject`-кейсов и не подменяют их;
-10. коды третьего корректирующего прохода (`ATTEMPT_NOT_PUBLISHABLE`, `ATTEMPT_NOT_STARTED`, `ATTEMPT_FENCING_VIOLATION`, `QUARANTINE_RESTORE_TARGET_EXISTS`, `QUARANTINE_CHECKSUM_MISMATCH`, `DELETE_ROOT_NOT_ALLOWED`, `DELETE_SOURCE_NOT_EMPTY`, `SYMLINK_SKIPPED`, `MANIFEST_INCONSISTENT`) присутствуют в `ARCHITECTURE.md` и `DATABASE_SCHEMA.md`.
+10. коды третьего корректирующего прохода (`ATTEMPT_NOT_PUBLISHABLE`, `ATTEMPT_NOT_STARTED`, `ATTEMPT_FENCING_VIOLATION`, `QUARANTINE_RESTORE_TARGET_EXISTS`, `QUARANTINE_CHECKSUM_MISMATCH`, `DELETE_ROOT_NOT_ALLOWED`, `DELETE_SOURCE_NOT_EMPTY`, `SYMLINK_SKIPPED`, `MANIFEST_INCONSISTENT`) присутствуют в `ARCHITECTURE.md` и `DATABASE_SCHEMA.md`;
+11. TC-02-04 соответствует ADR-045 и таблице решений `docs/ARCHITECTURE.md` §14.1.1, строка 4: отказ относится к запросу без разрешённого Origin, а допуск с разрешённым dev-origin проверяется TC-16-04;
+12. транспортные коды `VALIDATION_FAILED`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR` присутствуют в `docs/ARCHITECTURE.md` §6.3 и в машинном реестре `packages/contracts/src/errors.ts`; второго реестра кодов в проекте нет;
+13. форма ответа version-endpoint'а, зафиксированная ADR-050, совпадает с `packages/contracts/src/version.ts` и с описанием в `docs/ARCHITECTURE.md` §6.2.1.
 
 Результаты выполнения тестов не заявляются: тесты ещё не написаны и не запускались.

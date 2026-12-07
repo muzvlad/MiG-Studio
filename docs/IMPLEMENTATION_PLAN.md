@@ -29,7 +29,7 @@
 |---|---|
 | `docs/ARCHITECTURE.md` | источник структуры каталогов, слоёв, REST-контракта, Worker Protocol, границ perimeter'а |
 | `docs/DATABASE_SCHEMA.md` | источник схемы 22 таблиц, nullability-реестра, протоколов публикации, удаления и lifecycle карантина |
-| `docs/TECHNICAL_DECISIONS.md` | источник ADR-001…ADR-049; новые предложения помечаются `PROPOSED` |
+| `docs/TECHNICAL_DECISIONS.md` | источник ADR-001…ADR-052; новые предложения помечаются `PROPOSED` |
 | `docs/ROADMAP.md` | источник подэтапов 1.1–1.28, 53 acceptance criteria Foundation и open questions |
 | `docs/TEST_SPECIFICATION.md` | источник 186 документированных test cases; план ссылается на них, не дублирует |
 | `docs/RISKS.md` | источник risk register R-01…R-82 и release gates |
@@ -79,6 +79,9 @@
 - Пути манифеста канонизируются, symlink не следуется, корень удаления проверяется по закрытому списку (ADR-048).
 - `jobs.project_id` — `ON DELETE NO ACTION`; порядок «открепить jobs → удалить проект» обязателен (ADR-049).
 - Числовое значение срока хранения карантина не назначено и остаётся `PROPOSED` до решения владельца (ADR-046).
+- Контракт version-endpoint'а закрытый: `{ service, version, schemaVersion, build.nodeVersion }`, `schemaVersion` nullable, единственный источник истины — `packages/contracts` (ADR-050).
+- Транспортные коды ошибок: `VALIDATION_FAILED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `PAYLOAD_TOO_LARGE` (413), `INTERNAL_ERROR` (500); единственный машинный реестр — `packages/contracts/src/errors.ts` (ADR-051).
+- Доменные repositories размещаются в backend-модулях, а не в `packages/database`; `packages/database` — инфраструктура хранения (ADR-002, ADR-052).
 
 ### 2.4. Блокирующее замечание к среде
 
@@ -108,7 +111,7 @@ M&G-Studio/
 ├── packages/
 │   ├── shared/                      # ID, enums, ошибки, value types
 │   ├── contracts/                   # Zod DTO и REST-контракты
-│   ├── database/                    # Drizzle schema, миграции, repositories
+│   ├── database/                    # Drizzle schema, миграции, DB client
 │   ├── media-core/                  # hashing, MIME, safe paths, manifest
 │   └── integrations/                # интерфейсы адаптеров и registry contracts
 ├── workers/
@@ -138,7 +141,7 @@ M&G-Studio/
 | `apps/backend` | REST, orchestration, backend-модулями | UI-компонентов, React-компонентов |
 | `packages/shared` | runtime-независимыми типами и enum-значениями | Drizzle, Fastify, Vue |
 | `packages/contracts` | сериализуемыми DTO и Zod-схемами | SQL, файловых операций |
-| `packages/database` | схемой, миграциями, DB client, transaction helpers | бизнес-правил удаления канонических файлов |
+| `packages/database` | схемой, миграциями, DB client, transaction helpers | бизнес-правил удаления канонических файлов; доменных repositories (ADR-052) |
 | `packages/media-core` | файловыми и медиа-инвариантами | HTTP-фреймворка и Vue |
 | `packages/integrations` | контрактами адаптеров | командными строками конкретных инструментов |
 | `optional/remotion-renderer` | React-композициями и render entrypoint | Vue-компонентов; вхождения в root npm workspaces |
@@ -173,11 +176,11 @@ M&G-Studio/
 
 ### 4.3. `packages/database`
 
-- **Ответственность:** Drizzle-схема 22 таблиц, миграции, DB client, transaction helpers, диагностика подключения, repositories.
+- **Ответственность:** Drizzle-схема 22 таблиц, миграции, DB client, transaction helpers, диагностика подключения.
 - **Публичный интерфейс:** `openStorageConnection`, `withTransaction`, `runMigrations`, `resolveAppliedSchemaVersion`, `collectDatabaseDiagnostics`, схема таблиц и типы DB-клиента.
 - **Зависимости:** Drizzle ORM, better-sqlite3, `packages/shared`.
-- **Граница:** repository скрывает SQL-выражения и не выходит за свою доменную таблицу; foreign keys и checks остаются в схеме, а не в прикладном коде.
-- **Не должен:** содержать бизнес-правил (например, правил удаления канонических файлов), знать про HTTP, открывать соединение из worker-процессов.
+- **Граница:** пакет отвечает за хранение: подключение, миграции, транзакции, диагностику. Доменные repositories размещаются в backend-модулях рядом с доменным сервисом: порт (`*-repository.ts`) и реализация поверх Drizzle (`*-repository.drizzle.ts`) — в `apps/backend/src/modules/<domain>/`, сборка — в composition root (ADR-002, ADR-052).
+- **Не должен:** содержать бизнес-правил (например, правил удаления канонических файлов), доменные repositories и generic repository framework, знать про HTTP, открывать соединение из worker-процессов.
 
 ### 4.4. `packages/media-core`
 
@@ -224,6 +227,8 @@ M&G-Studio/
 | `modules/integrations` | Registry адаптеров, lazy probing, статус инструментов | `listStatuses`, `refreshStatuses` | `integrations`, `database` | ломать startup при отсутствии optional tool, сканировать сеть при старте |
 | `modules/audit` | Запись пользовательских действий и системных следов | `record`, `listForProject` | `database`, `contracts` | хранить stack trace, смешивать системные изменения job'ов с пользовательскими действиями |
 | `modules/health` | `/health`, `/version`, диагностика схемы и storage | `getHealth`, `getVersion` | `database` | раскрывать абсолютные системные пути |
+
+Каждый доменный модуль содержит собственный repository: порт (`*-repository.ts`) и реализацию поверх Drizzle (`*-repository.drizzle.ts`) — в `apps/backend/src/modules/<domain>/`. Реализации собираются в composition root и передаются модулям явно; HTTP-слой к repository не обращается, worker-процессы к repository доступа не имеют (ADR-052).
 
 ### 4.9. `apps/backend/src/infrastructure`
 
@@ -354,6 +359,7 @@ flowchart TB
 6. `apps/frontend` зависит только от `packages/contracts` и HTTP API; прямых импортов из `apps/backend` и `packages/database` нет.
 7. `workers/*` зависят только от `packages/shared`, `packages/contracts` и ограниченного набора `packages/media-core`; они не импортируют `packages/database` и не знают про HTTP API.
 8. `optional/remotion-renderer` не входит в root npm workspaces и не импортируется из backend: backend общается с renderer'ом только через контракт `RenderAdapter` и отдельный процесс.
+9. Доменные repositories живут в backend-модулях рядом с модулем-потребителем: порт (`*-repository.ts`) и реализация поверх Drizzle (`*-repository.drizzle.ts`) — в `apps/backend/src/modules/<domain>/`. `packages/database` содержит только схему, миграции, lifecycle подключения, transaction helpers и диагностику; generic repository framework в нём не создаётся (ADR-002, ADR-052). Реализации собираются в `bootstrap`, модули получают их явно, транзакцию открывает доменный сервис и передаёт в repository явно.
 
 ### 5.3. Что запрещено архитектурой
 
@@ -365,6 +371,8 @@ flowchart TB
 | Remotion входит в root workspaces | ADR-031, R-53 |
 | Backend слушает не только `127.0.0.1` | ADR-030, ADR-045 |
 | Микросервисное разделение | ADR-001 |
+| Доменные repositories размещаются в `packages/database` | ADR-002, ADR-052 |
+| Второй реестр кодов ошибок API | ADR-051 |
 | Тяжёлый процесс стартует вместе с backend | ADR-012, `docs/ARCHITECTURE.md` §10.4 |
 
 ## 6. Границы взаимодействия и транзакционные правила
@@ -530,12 +538,12 @@ flowchart TB
 - **Обязательные тесты:** TC-16-01…TC-16-09 (уровень 1, `inject`), TC-16-14 (границы гарантий: документационная проверка и не-браузерный клиент), TC-02-01…TC-02-11 (Host/Origin/header/CORS/path traversal/откат отклонённого запроса), safe error tests.
 - **Риски:** R-70 (perimeter не покрывает реальные браузерные сценарии), R-50 (cross-site POST к localhost API), R-51 (DNS rebinding), R-52 (ужесточение perimeter ломает CLI и тестовый harness), R-30 (error handler показывает stack trace или абсолютный путь). Меры: реализация уровня 1 обязательна здесь, уровень 2 (Playwright) добавляется на этапах 6, 10 и 11; результаты `inject`-тестов не выдаются как доказательство поведения браузера; safe error mapper и `requestId`-корреляция.
 
-**Статус на 07.12.2026:** этап выполнен в границах backend-ядра. Созданы composition root (`bootstrap`, `shutdown`, `buildApp`), HTTP-слой (perimeter, error mapper, request id, JSON-логирование, CORS для доверенного dev-origin), модули health/version и audit, инфраструктурные порты clock и process runner, единый реестр кодов ошибок в `packages/contracts`. Таблица решений §14.1.1 реализована целиком и в зафиксированном порядке; bind только `127.0.0.1`; отклонённые perimeter-запросы не пишут `audit_logs`. `npm test` — 130/130, `npm run typecheck` и `npm run build` — 9/9, `npm run check:deps` — 11/11, `npm run check:sqlite` — 17/17, `npm audit` — 0 уязвимостей; runtime-прогон подтвердил health/version, отказы perimeter'а, идемпотентный shutdown и повторный запуск с сохранностью БД. Открытые вопросы для владельца, оставшиеся после этапа: version-контракт и транспортные коды ошибок (R-81), расхождение TC-02-04 с ADR-045 (R-82); размещение repositories (R-79) — решение до Stage 4. Browser-level TC-16-10…TC-16-13 остаются на этапах 6, 10 и 11. Отчёт: `docs/reports/STAGE_03_REPORT.md`, спецификация: `docs/specs/archives/011-stage-3-backend-kernel.md`. Статус: **READY FOR STAGE 4**.
+**Статус на 07.12.2026:** этап выполнен в границах backend-ядра. Созданы composition root (`bootstrap`, `shutdown`, `buildApp`), HTTP-слой (perimeter, error mapper, request id, JSON-логирование, CORS для доверенного dev-origin), модули health/version и audit, инфраструктурные порты clock и process runner, единый реестр кодов ошибок в `packages/contracts`. Таблица решений §14.1.1 реализована целиком и в зафиксированном порядке; bind только `127.0.0.1`; отклонённые perimeter-запросы не пишут `audit_logs`. `npm test` — 130/130, `npm run typecheck` и `npm run build` — 9/9, `npm run check:deps` — 11/11, `npm run check:sqlite` — 17/17, `npm audit` — 0 уязвимостей; runtime-прогон подтвердил health/version, отказы perimeter'а, идемпотентный shutdown и повторный запуск с сохранностью БД. Открытые вопросы для владельца, оставшиеся после этапа (version-контракт и транспортные коды ошибок — R-81; расхождение TC-02-04 с ADR-045 — R-82), закрыты 07.12.2026 решениями ADR-050, ADR-051 и ADR-045; решение по размещению repositories (R-79) закрыто ADR-052. Browser-level TC-16-10…TC-16-13 остаются на этапах 6, 10 и 11. Отчёт: `docs/reports/STAGE_03_REPORT.md`, спецификация: `docs/specs/archives/011-stage-3-backend-kernel.md`. Статус: **READY FOR STAGE 4**.
 
 ### 7.6. Этап 4. Доменное ядро: проекты, Bible, Production Settings, Output Profiles, персонажи, эпизоды, сцены (подэтапы 1.5, 1.6, 1.16, 1.19)
 
 - **Цель:** реализовать основной CRUD домена без файловых операций, кроме каталогов проекта.
-- **Модули:** `modules/projects`, `modules/episodes`, `modules/characters` (только CRUD персонажей), `modules/audit`, repositories в `packages/database`.
+- **Модули:** `modules/projects`, `modules/episodes`, `modules/characters` (только CRUD персонажей), `modules/audit`, доменные repositories внутри этих backend-модулей: порт (`*-repository.ts`) и реализация поверх Drizzle (`*-repository.drizzle.ts`) в `apps/backend/src/modules/<domain>/`, сборка — в composition root (ADR-052).
 - **Зависимости:** этап 3.
 - **Результат:** работают REST-группы проектов, Bible, Production Settings, Output Profiles, персонажей, эпизодов и сцен; project archive/unarchive работает; cross-project связи отклоняются базой.
 - **Критерии приёмки:**
