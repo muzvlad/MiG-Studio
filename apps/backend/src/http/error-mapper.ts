@@ -1,0 +1,173 @@
+/**
+ * Единый обработчик ошибок HTTP-слоя.
+ *
+ * Формат ответа зафиксирован в `docs/ARCHITECTURE.md` §6.3:
+ * `{"error":{"code","message","details?","requestId"}}`. Наружу не попадают
+ * stack trace, SQL, абсолютные пути, внутренние имена и текст исключения:
+ * для неизвестной ошибки возвращается нейтральное сообщение, а диагностика
+ * остаётся в логе.
+ */
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { BackendApp } from '../backend-app.js';
+import {
+  API_ERROR_HTTP_STATUS,
+  apiErrorResponseSchema,
+  type ApiErrorCode,
+  type ApiErrorResponse,
+} from '@mig-studio/contracts';
+
+/** Безопасные сообщения по умолчанию: без значений из запроса. */
+const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
+  REMOTE_ADDRESS_NOT_ALLOWED: 'Запрос пришёл не с loopback-адреса.',
+  HOST_NOT_ALLOWED: 'Заголовок Host не входит в список разрешённых.',
+  ORIGIN_NOT_ALLOWED: 'Origin запроса не входит в список разрешённых.',
+  CROSS_SITE_REQUEST_BLOCKED: 'Запрос отклонён как потенциальный cross-site запрос.',
+  CSRF_HEADER_MISSING: 'Изменяющий запрос не содержит заголовок X-Mig-Request.',
+  CSRF_HEADER_INVALID: 'Заголовок X-Mig-Request имеет неверное значение.',
+  PATH_OUTSIDE_STORAGE_ROOT: 'Путь выходит за пределы storage root.',
+  PAYLOAD_TOO_LARGE: 'Размер тела запроса превышает допустимый предел.',
+  VALIDATION_FAILED: 'Входные данные не прошли проверку.',
+  NOT_FOUND: 'Запрошенный ресурс не найден.',
+  METHOD_NOT_ALLOWED: 'Метод не поддерживается для этого ресурса.',
+  INTERNAL_ERROR: 'Внутренняя ошибка сервера.',
+};
+
+/**
+ * Ожидаемая ошибка HTTP-слоя.
+ *
+ * Модуль, который отклоняет запрос осознанно, передаёт код из общего реестра,
+ * а не HTTP-статус: статус и безопасное сообщение выводятся из реестра.
+ */
+export class ApiError extends Error {
+  readonly code: ApiErrorCode;
+
+  readonly details: Readonly<Record<string, unknown>> | undefined;
+
+  constructor(
+    code: ApiErrorCode,
+    options: {
+      readonly message?: string;
+      readonly details?: Readonly<Record<string, unknown>>;
+      readonly cause?: unknown;
+    } = {},
+  ) {
+    super(options.message ?? SAFE_MESSAGES[code], { cause: options.cause });
+    this.name = 'ApiError';
+    this.code = code;
+    this.details = options.details;
+  }
+}
+
+export function registerErrorHandling(app: BackendApp): void {
+  app.setNotFoundHandler((request, reply) => {
+    sendApiError(request, reply, 'NOT_FOUND');
+  });
+
+  app.setErrorHandler((error: unknown, request, reply) => {
+    const mapped = mapError(error);
+
+    if (mapped.statusCode >= 500) {
+      request.log.error(
+        {
+          event: 'request.failed',
+          requestId: request.id,
+          errorCode: mapped.code,
+          errorName: readErrorName(error),
+        },
+        'запрос завершился внутренней ошибкой',
+      );
+    }
+
+    sendApiError(request, reply, mapped.code, mapped.message, mapped.details);
+  });
+}
+
+interface MappedError {
+  readonly code: ApiErrorCode;
+  readonly message: string;
+  readonly details: Readonly<Record<string, unknown>> | undefined;
+  readonly statusCode: number;
+}
+
+/** Приводит известную ошибку к коду реестра, а неизвестную — к `INTERNAL_ERROR`. */
+function mapError(error: unknown): MappedError {
+  if (error instanceof ApiError) {
+    return {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      statusCode: API_ERROR_HTTP_STATUS[error.code],
+    };
+  }
+
+  const statusCode = readStatusCode(error);
+  const frameworkCode = readFrameworkCode(error);
+
+  let code: ApiErrorCode;
+  if (frameworkCode === 'FST_ERR_CTP_BODY_TOO_LARGE' || statusCode === 413) {
+    code = 'PAYLOAD_TOO_LARGE';
+  } else if (statusCode === 404) {
+    code = 'NOT_FOUND';
+  } else if (statusCode === 405) {
+    code = 'METHOD_NOT_ALLOWED';
+  } else if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) {
+    code = 'VALIDATION_FAILED';
+  } else {
+    code = 'INTERNAL_ERROR';
+  }
+
+  return {
+    code,
+    message: SAFE_MESSAGES[code],
+    details: undefined,
+    statusCode: API_ERROR_HTTP_STATUS[code],
+  };
+}
+
+/** Отправляет конверт ошибки и проверяет его по общему контракту. */
+function sendApiError(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  code: ApiErrorCode,
+  message: string = SAFE_MESSAGES[code],
+  details: Readonly<Record<string, unknown>> | undefined = undefined,
+): void {
+  const envelope: ApiErrorResponse = apiErrorResponseSchema.parse({
+    error: {
+      code,
+      message,
+      ...(details === undefined ? {} : { details }),
+      requestId: request.id,
+    },
+  });
+
+  reply.status(API_ERROR_HTTP_STATUS[code]).send(envelope);
+}
+
+/** Читает HTTP-статус из ошибки Fastify, не доверяя произвольным полям. */
+function readStatusCode(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+
+  const value = (error as { statusCode?: unknown }).statusCode;
+  return typeof value === 'number' && Number.isInteger(value) ? value : undefined;
+}
+
+/** Читает машинный код ошибки Fastify. */
+function readFrameworkCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+
+  const value = (error as { code?: unknown }).code;
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** Имя класса ошибки: безопасно и полезно для диагностики. */
+function readErrorName(error: unknown): string {
+  if (error instanceof Error && error.name !== '') {
+    return error.name;
+  }
+  return 'UnknownError';
+}

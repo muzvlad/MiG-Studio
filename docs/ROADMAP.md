@@ -11,6 +11,7 @@ Roadmap разделяет подтверждённую архитектуру, 
 - версии и лицензии ключевых компонентов — проверены по первичным источникам;
 - согласование архитектуры от 05.12.2026 — завершено, решения ADR-001…ADR-028 приняты;
 - база данных, миграции и их тесты — созданы и проверены на этапе 2 (отчёт `docs/reports/STAGE_02_REPORT.md`);
+- backend kernel (composition root, perimeter, health, version, audit, JSON-логирование) — создан и проверен на этапе 3 (отчёт `docs/reports/STAGE_03_REPORT.md`);
 - доменные сервисы, бизнес-логика и UI студии — ещё не созданы.
 
 ## 2. Принципы этапности
@@ -245,6 +246,16 @@ Render Adapter остаётся обязательным интерфейсом 
 Подэтапы 1.3 и 1.23 закрыты в части инфраструктуры хранения: реализованы схема 22 таблиц, миграция `0000_foundation`, lifecycle подключения с документированными PRAGMA, transaction helpers, диагностика и тестовый набор на реальных временных SQLite-файлах. Доменные CRUD-сервисы, HTTP-слой и Worker Protocol остаются на последующих этапах.
 
 Проверки этапа: `npm ci`, typecheck/build девяти workspace, `npm test` 95/95, `npm run check:deps`, `npm run check:sqlite` 17/17, миграции на чистой БД и повторный запуск, `integrity_check = ok`, `foreign_key_check` без нарушений, `npm audit` — 0 уязвимостей. Отчёт: `docs/reports/STAGE_02_REPORT.md`; спецификация: `docs/specs/archives/010-stage-2-database-foundation.md`.
+
+### 5.5. Статус Stage 3: Backend kernel (07.12.2026)
+
+Подэтап 1.4 закрыт полностью, подэтапы 1.18 и 1.27 — в части уровня 1 (unit/integration через `inject`). Реализованы: единая точка сборки зависимостей (`bootstrap`, `shutdown`, `buildApp`), HTTP-слой с perimeter'ом по таблице решений §14.1.1, единый формат ошибок §6.3 с единственным машинным реестром кодов, server-side `requestId`, JSON-логирование, `GET /api/v1/health` с реальным состоянием БД, `GET /api/v1/version`, audit-модуль с транзакционной записью в `audit_logs`, инфраструктурные порты clock и process runner.
+
+Проверки этапа: `npm test` 130/130 (48 root + 82 database), `npm run typecheck` 9/9, `npm run build` 9/9, `npm run check:deps` 11/11, `npm run check:sqlite` 17/17, `npm audit` — 0 уязвимостей, runtime-прогон на реальном listener: bind `127.0.0.1`, health/version, отказы perimeter'а с зафиксированными кодами, идемпотентный shutdown, повторный запуск с сохранностью БД, `integrity_check = ok`.
+
+Что осталось за рамками этапа: browser-level проверки TC-16-10…TC-16-13 (подэтап 1.27, уровень 2) выполняются на этапах 6, 10 и 11; доменные части TC-02-06/08/09 — на этапах 4, 5 и 7; production backup/restore (R-80) не реализуется. Открытые вопросы для владельца, оставшиеся после этапа: version-контракт и транспортные коды ошибок (R-81), расхождение TC-02-04 с ADR-045 (R-82), размещение repositories (R-79) — требуют решения до Stage 4.
+
+Отчёт: `docs/reports/STAGE_03_REPORT.md`; спецификация: `docs/specs/archives/011-stage-3-backend-kernel.md`. Статус: **READY FOR STAGE 4**.
 
 ## 6. Стратегия тестирования
 

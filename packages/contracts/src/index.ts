@@ -5,4 +5,21 @@
  * серверных реализационных типов. Frontend и backend используют одни и те же
  * схемы, поэтому контракт не может разойтись с реализацией молча.
  */
-export { healthResponseSchema, type HealthResponse } from './health.js';
+export {
+  healthDatabaseStatusSchema,
+  healthResponseSchema,
+  healthStatusSchema,
+  type HealthDatabaseStatus,
+  type HealthResponse,
+  type HealthStatus,
+} from './health.js';
+
+export {
+  API_ERROR_CODE_VALUES,
+  API_ERROR_HTTP_STATUS,
+  apiErrorResponseSchema,
+  type ApiErrorCode,
+  type ApiErrorResponse,
+} from './errors.js';
+
+export { versionResponseSchema, type VersionResponse } from './version.js';

@@ -18,7 +18,7 @@
     "typecheck": "node scripts/workspace-tasks.mjs typecheck",
     "build": "node scripts/workspace-tasks.mjs build",
     "clean": "node scripts/clean.mjs",
-    "test": "npm run build --workspace @mig-studio/database && node --test \"tests/**/*.test.mjs\" \"packages/database/tests/**/*.test.mjs\"",
+    "test": "npm run build --workspace @mig-studio/database && npm run build --workspace @mig-studio/backend && node --test \"tests/**/*.test.mjs\" \"packages/database/tests/**/*.test.mjs\"",
     "check:deps": "node scripts/check-dependency-boundaries.mjs",
     "check:sqlite": "node scripts/verify-sqlite-driver.mjs",
     "migrate": "npm run build --workspace @mig-studio/database && node scripts/migrate.mjs",

@@ -34,12 +34,27 @@ const statusLabel = computed<string>(() => {
     case 'checking':
       return 'Проверяю backend';
     case 'ok':
-      return 'Backend доступен';
+      return response.value?.status === 'degraded'
+        ? 'Backend работает, база данных недоступна'
+        : 'Backend доступен';
     case 'error':
       return 'Backend недоступен';
     case 'idle':
       return 'Проверка не выполнялась';
   }
+});
+
+/** Состояние базы данных отделено от состояния backend. */
+const databaseLabel = computed<string>(() => {
+  const database = response.value?.database;
+  if (database === undefined) {
+    return '';
+  }
+  if (database.status === 'unavailable') {
+    return 'База данных недоступна';
+  }
+  const schemaVersion = database.schemaVersion ?? 'без миграций';
+  return `База данных доступна · схема ${schemaVersion}`;
 });
 
 async function checkHealth(): Promise<void> {
@@ -76,6 +91,10 @@ onMounted(() => {
     <p class="health__status" :data-state="state" role="status" aria-live="polite">
       <span class="health__dot" aria-hidden="true"></span>
       {{ statusLabel }}
+    </p>
+
+    <p v-if="databaseLabel !== ''" class="health__database">
+      {{ databaseLabel }}
     </p>
 
     <p v-if="state === 'error'" class="health__error">
@@ -167,6 +186,13 @@ onMounted(() => {
 
 .health__status[data-state='error'] .health__dot {
   background: var(--color-fail);
+}
+
+.health__database {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
 }
 
 .health__error {

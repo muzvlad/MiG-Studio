@@ -1,37 +1,147 @@
 /**
  * Конфигурация backend.
  *
- * Порт переопределяется `MIG_BACKEND_PORT` (архитектура §10.7). Адрес
- * прослушивания фиксирован: backend поднимается только на loopback, иначе
- * локальный API станет доступен другим устройствам в сети.
+ * Адрес прослушивания фиксирован: backend поднимается только на loopback,
+ * иначе локальный API станет доступен другим устройствам в сети. Порт,
+ * storage root, dev-origin и уровень логов переопределяются переменными
+ * окружения из `docs/ARCHITECTURE.md` §6.4.
+ *
+ * Читаются только известные ключи: неизвестные переменные не влияют на
+ * поведение, а некорректные значения приводят к ошибке конфигурации, а не к
+ * запуску на неожиданном адресе.
  */
+import { isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { LOG_LEVEL_VALUES, type LogLevel } from './infrastructure/logger.js';
 
 export const BACKEND_HOST = '127.0.0.1';
 
 export const DEFAULT_BACKEND_PORT = 3210;
 
+/** Корень репозитория: storage по умолчанию лежит рядом с исходниками. */
+const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+
+/** Storage root по умолчанию — `<repo>/storage`, как у корневых скриптов. */
+export const DEFAULT_STORAGE_ROOT = join(REPOSITORY_ROOT, 'storage');
+
+/** Dev-origin по умолчанию: Vite dev server (§6.4). */
+export const DEFAULT_DEV_ORIGINS = ['http://127.0.0.1:5173', 'http://localhost:5173'] as const;
+
 export interface BackendConfig {
   readonly host: typeof BACKEND_HOST;
   readonly port: number;
+  readonly storageRoot: string;
+  readonly devOrigins: readonly string[];
+  readonly logLevel: LogLevel;
 }
 
 /**
  * Читает конфигурацию из окружения.
  *
- * Некорректный порт — ошибка конфигурации: процесс завершается с кодом `1`,
- * а не поднимается на неожиданном адресе.
+ * `cwd` передаётся явно, чтобы относительный `MIG_STORAGE_ROOT` разрешался от
+ * каталога запуска, а тесты не зависели от текущего каталога процесса.
  */
-export function loadBackendConfig(env: NodeJS.ProcessEnv = process.env): BackendConfig {
-  const rawPort = env['MIG_BACKEND_PORT'];
+export function loadBackendConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  cwd: string = process.cwd(),
+): BackendConfig {
+  return {
+    host: BACKEND_HOST,
+    port: parsePort(env['MIG_BACKEND_PORT']),
+    storageRoot: resolveStorageRoot(env['MIG_STORAGE_ROOT'], cwd),
+    devOrigins: parseDevOrigins(env['MIG_DEV_ORIGIN']),
+    logLevel: parseLogLevel(env['MIG_LOG_LEVEL']),
+  };
+}
 
+/** Разбирает и проверяет порт. */
+function parsePort(rawPort: string | undefined): number {
   if (rawPort === undefined || rawPort.trim() === '') {
-    return { host: BACKEND_HOST, port: DEFAULT_BACKEND_PORT };
+    return DEFAULT_BACKEND_PORT;
   }
 
-  const port = Number(rawPort);
+  const port = Number(rawPort.trim());
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new Error(`MIG_BACKEND_PORT должен быть целым числом от 1 до 65535, получено: ${rawPort}`);
+    throw new Error('MIG_BACKEND_PORT должен быть целым числом от 1 до 65535');
   }
 
-  return { host: BACKEND_HOST, port };
+  return port;
+}
+
+/**
+ * Разрешает storage root.
+ *
+ * Относительный путь разрешается от каталога запуска, как это делает shell для
+ * пользовательских путей. Абсолютный путь возвращается без изменений.
+ */
+function resolveStorageRoot(rawStorageRoot: string | undefined, cwd: string): string {
+  if (rawStorageRoot === undefined || rawStorageRoot.trim() === '') {
+    return resolve(DEFAULT_STORAGE_ROOT);
+  }
+
+  const trimmed = rawStorageRoot.trim();
+  return isAbsolute(trimmed) ? resolve(trimmed) : resolve(cwd, trimmed);
+}
+
+/**
+ * Разбирает список доверенных dev-origin.
+ *
+ * Значением считается origin без пути и завершающего слэша. Неверный формат —
+ * ошибка конфигурации: молча проигнорировать origin значило бы ослабить
+ * perimeter незаметно для оператора.
+ */
+function parseDevOrigins(rawOrigins: string | undefined): readonly string[] {
+  if (rawOrigins === undefined || rawOrigins.trim() === '') {
+    return DEFAULT_DEV_ORIGINS;
+  }
+
+  const origins: string[] = [];
+  for (const entry of rawOrigins.split(',')) {
+    const trimmed = entry.trim();
+    if (trimmed === '') {
+      continue;
+    }
+
+    let url: URL;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      throw new Error('MIG_DEV_ORIGIN содержит некорректный origin');
+    }
+
+    const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
+    const isOriginOnly =
+      url.pathname === '/' &&
+      url.search === '' &&
+      url.hash === '' &&
+      url.username === '' &&
+      url.password === '';
+
+    if (!isHttp || !isOriginOnly) {
+      throw new Error('MIG_DEV_ORIGIN обязан содержать только http(s)-origin без пути');
+    }
+
+    origins.push(url.origin);
+  }
+
+  if (origins.length === 0) {
+    throw new Error('MIG_DEV_ORIGIN не содержит ни одного origin');
+  }
+
+  return origins;
+}
+
+/** Разбирает уровень логирования. */
+function parseLogLevel(rawLevel: string | undefined): LogLevel {
+  if (rawLevel === undefined || rawLevel.trim() === '') {
+    return 'info';
+  }
+
+  const level = rawLevel.trim();
+  if (!(LOG_LEVEL_VALUES as readonly string[]).includes(level)) {
+    throw new Error(`MIG_LOG_LEVEL должен быть одним из: ${LOG_LEVEL_VALUES.join(', ')}`);
+  }
+
+  return level as LogLevel;
 }

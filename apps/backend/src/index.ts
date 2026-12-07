@@ -1,39 +1,58 @@
 /**
  * Entrypoint backend.
  *
- * Отвечает только за запуск и корректное завершение процесса: бизнес-логики
- * здесь нет, она живёт в backend-модулях.
+ * Отвечает только за запуск, обработку сигналов и корректное завершение.
+ * Composition root, HTTP-слой и модули живут в отдельных файлах.
  */
-import { buildServer } from './server.js';
-import { loadBackendConfig } from './config.js';
+import { bootstrap, shutdown } from './bootstrap/index.js';
 
 async function main(): Promise<void> {
-  const config = loadBackendConfig();
-  const app = buildServer();
+  const runtime = await bootstrap();
 
-  let shuttingDown = false;
-  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-    if (shuttingDown) {
+  runtime.logger.info(
+    {
+      event: 'backend.started',
+      host: runtime.config.host,
+      port: runtime.config.port,
+      storageRoot: 'configured',
+    },
+    'backend запущен',
+  );
+
+  let stopping = false;
+  const stop = async (signal: NodeJS.Signals): Promise<void> => {
+    if (stopping) {
       return;
     }
-    shuttingDown = true;
-    app.log.info({ signal }, 'получен сигнал завершения, останавливаю сервер');
-    await app.close();
+    stopping = true;
+
+    runtime.logger.info({ event: 'backend.stopping', signal }, 'получен сигнал завершения');
+
+    try {
+      await shutdown(runtime);
+    } catch (error: unknown) {
+      runtime.logger.error(
+        {
+          event: 'backend.shutdown_failed',
+          errorName: error instanceof Error ? error.name : 'UnknownError',
+        },
+        'backend завершился с ошибкой shutdown',
+      );
+      process.exitCode = 1;
+    }
   };
 
   process.once('SIGINT', () => {
-    void shutdown('SIGINT');
+    void stop('SIGINT');
   });
   process.once('SIGTERM', () => {
-    void shutdown('SIGTERM');
+    void stop('SIGTERM');
   });
-
-  await app.listen({ host: config.host, port: config.port });
-  app.log.info({ host: config.host, port: config.port }, 'backend запущен');
 }
 
 main().catch((error: unknown) => {
+  const name = error instanceof Error ? error.name : 'UnknownError';
   const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`backend не запустился: ${message}\n`);
+  process.stderr.write(`backend не запустился: ${name}: ${message}\n`);
   process.exitCode = 1;
 });

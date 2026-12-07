@@ -1,7 +1,7 @@
 # План реализации M&G Studio — Foundation
 
 Дата документа: 06.12.2026.
-Статус: план реализации. Этапы 1–2 выполнены (отчёты `docs/reports/STAGE_01_REPORT.md`, `docs/reports/STAGE_02_REPORT.md`); этап 3 не начат.
+Статус: план реализации. Этапы 1–3 выполнены (отчёты `docs/reports/STAGE_01_REPORT.md`, `docs/reports/STAGE_02_REPORT.md`, `docs/reports/STAGE_03_REPORT.md`); этап 4 не начат.
 Спецификация работы: `docs/specs/archives/006-foundation-implementation-plan.md`.
 
 ## 1. Назначение, статус и границы плана
@@ -32,7 +32,7 @@
 | `docs/TECHNICAL_DECISIONS.md` | источник ADR-001…ADR-049; новые предложения помечаются `PROPOSED` |
 | `docs/ROADMAP.md` | источник подэтапов 1.1–1.28, 53 acceptance criteria Foundation и open questions |
 | `docs/TEST_SPECIFICATION.md` | источник 186 документированных test cases; план ссылается на них, не дублирует |
-| `docs/RISKS.md` | источник risk register R-01…R-80 и release gates |
+| `docs/RISKS.md` | источник risk register R-01…R-82 и release gates |
 | `docs/research/TOOLING_COMPATIBILITY.md` | источник проверенных версий и лицензий инструментов |
 | `docs/research/REMOTION_LICENSE_ANALYSIS.md` | источник вывода о лицензии Remotion |
 | `memory.md`, `memory/06.12.2026.md` | источник принятых решений и журнала корректирующих проходов |
@@ -529,6 +529,8 @@ flowchart TB
   7. Startup не требует сети и optional tools.
 - **Обязательные тесты:** TC-16-01…TC-16-09 (уровень 1, `inject`), TC-16-14 (границы гарантий: документационная проверка и не-браузерный клиент), TC-02-01…TC-02-11 (Host/Origin/header/CORS/path traversal/откат отклонённого запроса), safe error tests.
 - **Риски:** R-70 (perimeter не покрывает реальные браузерные сценарии), R-50 (cross-site POST к localhost API), R-51 (DNS rebinding), R-52 (ужесточение perimeter ломает CLI и тестовый harness), R-30 (error handler показывает stack trace или абсолютный путь). Меры: реализация уровня 1 обязательна здесь, уровень 2 (Playwright) добавляется на этапах 6, 10 и 11; результаты `inject`-тестов не выдаются как доказательство поведения браузера; safe error mapper и `requestId`-корреляция.
+
+**Статус на 07.12.2026:** этап выполнен в границах backend-ядра. Созданы composition root (`bootstrap`, `shutdown`, `buildApp`), HTTP-слой (perimeter, error mapper, request id, JSON-логирование, CORS для доверенного dev-origin), модули health/version и audit, инфраструктурные порты clock и process runner, единый реестр кодов ошибок в `packages/contracts`. Таблица решений §14.1.1 реализована целиком и в зафиксированном порядке; bind только `127.0.0.1`; отклонённые perimeter-запросы не пишут `audit_logs`. `npm test` — 130/130, `npm run typecheck` и `npm run build` — 9/9, `npm run check:deps` — 11/11, `npm run check:sqlite` — 17/17, `npm audit` — 0 уязвимостей; runtime-прогон подтвердил health/version, отказы perimeter'а, идемпотентный shutdown и повторный запуск с сохранностью БД. Открытые вопросы для владельца, оставшиеся после этапа: version-контракт и транспортные коды ошибок (R-81), расхождение TC-02-04 с ADR-045 (R-82); размещение repositories (R-79) — решение до Stage 4. Browser-level TC-16-10…TC-16-13 остаются на этапах 6, 10 и 11. Отчёт: `docs/reports/STAGE_03_REPORT.md`, спецификация: `docs/specs/archives/011-stage-3-backend-kernel.md`. Статус: **READY FOR STAGE 4**.
 
 ### 7.6. Этап 4. Доменное ядро: проекты, Bible, Production Settings, Output Profiles, персонажи, эпизоды, сцены (подэтапы 1.5, 1.6, 1.16, 1.19)
 
