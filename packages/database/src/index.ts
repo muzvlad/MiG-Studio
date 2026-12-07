@@ -1,29 +1,98 @@
 /**
- * Каркас инфраструктуры доступа к данным.
+ * Публичная граница пакета `@mig-studio/database`.
  *
- * Граница пакета (ADR-002, план §4.3): схема, миграции, DB client и transaction
- * helpers живут здесь; доменные правила — в backend-модулях, а не в пакете.
+ * Граница пакета (ADR-002, план §4.3): здесь живут схема, миграции, DB client,
+ * transaction helpers и диагностика. Бизнес-правил, HTTP и файловых операций
+ * домена пакет не содержит.
  *
- * На этапе 1 (workspace и toolchain base) схема БД и миграции ещё не создаются:
- * они появляются на этапе 2 «Data foundation». Здесь зафиксирован только тип
- * клиента, чтобы компилятор проверял совместимость Drizzle ORM и SQLite-драйвера
- * (`better-sqlite3` `13.2.0`, ADR-023) раньше, чем появится первая миграция.
- *
- * Драйвер `better-sqlite3` `13.2.0` поставляет готовые бинарники внутри
- * npm-пакета (`prebuilds/win32-x64.node`, NAPI 10) и при `npm ci` проходит
- * через синтезируемый npm скрипт `node-gyp rebuild`, одобренный точечно в root
- * `package.json` политикой `allowScripts`. Скрипт требует, чтобы node-gyp
- * нашёл установленный Visual Studio с MSVC-тулсетом и Windows SDK: без него
- * node-gyp прерывается на этапе configure, даже если компиляция аддона не
- * требуется. Требования к окружению и результаты проверок —
- * `docs/reports/SETUP_GATE_DECISIONS_REPORT.md` и ADR-023.
+ * Наружу выставляется только то, что действительно нужно другим workspace:
+ * внутренние файлы пакета импортировать через произвольные относительные пути
+ * запрещено.
  */
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+export {
+  DATABASE_DIRECTORY_NAME,
+  DATABASE_FILE_NAME,
+  STORAGE_DIRECTORIES,
+  ensureStorageLayout,
+  resolveDatabasePath,
+  toDatabaseLabel,
+  type DatabaseConfig,
+} from './connection/database-config.js';
 
-/**
- * Тип DB-клиента Drizzle поверх better-sqlite3.
- *
- * `Record<string, never>` — пустая схема: конкретные таблицы появятся вместе
- * с миграцией `0000_foundation` на этапе 2.
- */
-export type DatabaseClient = BetterSQLite3Database<Record<string, never>>;
+export {
+  DatabaseConnectionError,
+  SQLITE_PRAGMAS,
+  openDatabaseConnection,
+  openStorageConnection,
+  type ManagedConnection,
+  type OpenConnectionOptions,
+} from './connection/open-connection.js';
+
+export {
+  BACKUP_DIRECTORY_NAME,
+  createDatabaseBackup,
+  databaseFileExists,
+  type CreateDatabaseBackupOptions,
+  type DatabaseBackupResult,
+} from './connection/backup-database.js';
+
+export { createDbClient, type DatabaseClient, type DatabaseSchema } from './client/create-db-client.js';
+
+export {
+  withTransaction,
+  type TransactionClient,
+  type TransactionExecutor,
+} from './transactions/with-transaction.js';
+
+export {
+  MIGRATIONS_TABLE_NAME,
+  assertMigrationsFolder,
+  listAppliedMigrations,
+  listMigrationTags,
+  resolveAppliedSchemaVersion,
+  resolveMigrationsFolder,
+  runMigrations,
+  type AppliedMigration,
+  type RunMigrationsOptions,
+} from './migrations/run-migrations.js';
+
+export {
+  collectDatabaseDiagnostics,
+  type CollectDiagnosticsOptions,
+  type DatabaseDiagnostics,
+  type DatabasePragmaState,
+  type ForeignKeyViolation,
+} from './diagnostics/collect-diagnostics.js';
+
+export {
+  createTemporaryDatabase,
+  type CreateTemporaryDatabaseOptions,
+  type TemporaryDatabase,
+} from './testing/create-temp-database.js';
+
+export { schema, TABLE_NAMES } from './schema/index.js';
+
+export {
+  appSettings,
+  assets,
+  auditLogs,
+  canonicalAssets,
+  canonicalAssetVersions,
+  characters,
+  deletionManifestEntries,
+  deletionOperations,
+  episodes,
+  integrations,
+  jobAttempts,
+  jobLogs,
+  jobs,
+  outputProfiles,
+  productionSettings,
+  projectBible,
+  projects,
+  sceneAssets,
+  sceneCanonicalReferences,
+  sceneCharacters,
+  scenes,
+  voiceModels,
+} from './schema/index.js';

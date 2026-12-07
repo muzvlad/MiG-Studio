@@ -10,7 +10,8 @@ Roadmap разделяет подтверждённую архитектуру, 
 - архитектура и схема данных — спроектированы;
 - версии и лицензии ключевых компонентов — проверены по первичным источникам;
 - согласование архитектуры от 05.12.2026 — завершено, решения ADR-001…ADR-028 приняты;
-- приложение, база, миграции и тесты — ещё не созданы.
+- база данных, миграции и их тесты — созданы и проверены на этапе 2 (отчёт `docs/reports/STAGE_02_REPORT.md`);
+- доменные сервисы, бизнес-логика и UI студии — ещё не созданы.
 
 ## 2. Принципы этапности
 
@@ -65,7 +66,7 @@ Roadmap разделяет подтверждённую архитектуру, 
 
 ### 3.3. Результат чистой установки после решения владельца
 
-`better-sqlite3@13.2.0` возвращён в зависимости `packages/database`; root `package.json` содержит одобренную npm политику `allowScripts: { "better-sqlite3@13.2.0": true }`, поэтому глобальный `npm ci --ignore-scripts` не используется. `npm ci --strict-allow-scripts` в корне проходит: 115 пакетов, 0 уязвимостей; `npm ls --all`, typecheck, build, `npm test` (13/13) и `npm run check:deps` (11/11) — PASS.
+`better-sqlite3@13.2.0` возвращён в зависимости `packages/database`; root `package.json` содержит одобренную npm политику `allowScripts: { "better-sqlite3@13.2.0": true }`, поэтому глобальный `npm ci --ignore-scripts` не используется. `npm ci --strict-allow-scripts` в корне проходит: 115 пакетов, 0 уязвимостей; `npm ls --all`, typecheck, build, `npm test` (13/13) и `npm run check:deps` (11/11) — PASS. После Stage 2 установка содержит 141 пакет, `npm test` — 95/95, `npm audit` — 0 уязвимостей; подробности — `docs/reports/STAGE_02_REPORT.md`.
 
 ## 4. Этап 0: аудит и проектирование
 
@@ -238,6 +239,12 @@ Render Adapter остаётся обязательным интерфейсом 
 51. Пути манифеста канонизированы: разделитель только `/`, запрещены `..`, `.`, абсолютные пути, drive letter, UNC-префикс и NUL; эквивалентные формы не создают двух записей; symlink/reparse point не попадают в манифест и не следуются, перед каждой файловой операцией выполняется no-follow; `original_path`/`quarantine_path` — производные значения; корень удаления проверяется по закрытому списку deletable roots (`DELETE_ROOT_NOT_ALLOWED`, `CANONICAL_DELETE_FORBIDDEN`) (REQ-45).
 52. Каждое состояние операции удаления имеет владельца: несовпадение checksum и другие неповторяемые ошибки переводят операцию в `aborted` с откатом перемещённых файлов и следом в `audit_logs`; повторяемая ошибка перемещения повторяется ограниченное число раз; `FILE_IN_USE` оставляет файл в карантине и помечает операцию невосстановимой; восстановление не перезаписывает существующий файл (`QUARANTINE_RESTORE_TARGET_EXISTS`) и проверяет checksum до возврата (`QUARANTINE_CHECKSUM_MISMATCH`) (REQ-45).
 53. Удаление проекта при живых jobs отклоняется ограничением внешнего ключа, а не падает с `CHECK constraint failed`: `jobs.project_id` использует `ON DELETE NO ACTION`, а порядок «открепить jobs (`project_id`, `episode_id`, `scene_id` → `NULL`) → удалить проект» в одной транзакции обязателен (REQ-46).
+
+### 5.4. Статус Stage 2: Data foundation (07.12.2026)
+
+Подэтапы 1.3 и 1.23 закрыты в части инфраструктуры хранения: реализованы схема 22 таблиц, миграция `0000_foundation`, lifecycle подключения с документированными PRAGMA, transaction helpers, диагностика и тестовый набор на реальных временных SQLite-файлах. Доменные CRUD-сервисы, HTTP-слой и Worker Protocol остаются на последующих этапах.
+
+Проверки этапа: `npm ci`, typecheck/build девяти workspace, `npm test` 95/95, `npm run check:deps`, `npm run check:sqlite` 17/17, миграции на чистой БД и повторный запуск, `integrity_check = ok`, `foreign_key_check` без нарушений, `npm audit` — 0 уязвимостей. Отчёт: `docs/reports/STAGE_02_REPORT.md`; спецификация: `docs/specs/archives/010-stage-2-database-foundation.md`.
 
 ## 6. Стратегия тестирования
 

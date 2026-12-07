@@ -691,7 +691,7 @@ Composite FK на `assets` запрещает связать сцену с ас�
 
 PK: (`scene_id`, `character_id`, `role`).
 
-Дополнительный unique index: (`scene_id`, `version_id`).
+Дополнительный unique index `uq_scene_canonical_references_scene_version`: (`scene_id`, `version_id`).
 
 Цепочка ограничений покрывает все четыре возможных пересечения границ проектов:
 

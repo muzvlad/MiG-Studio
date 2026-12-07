@@ -18,9 +18,11 @@
     "typecheck": "node scripts/workspace-tasks.mjs typecheck",
     "build": "node scripts/workspace-tasks.mjs build",
     "clean": "node scripts/clean.mjs",
-    "test": "node --test \"tests/**/*.test.mjs\"",
+    "test": "npm run build --workspace @mig-studio/database && node --test \"tests/**/*.test.mjs\" \"packages/database/tests/**/*.test.mjs\"",
     "check:deps": "node scripts/check-dependency-boundaries.mjs",
     "check:sqlite": "node scripts/verify-sqlite-driver.mjs",
+    "migrate": "npm run build --workspace @mig-studio/database && node scripts/migrate.mjs",
+    "db:seed": "npm run build --workspace @mig-studio/database && node scripts/db-seed.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:backend": "npm run dev --workspace @mig-studio/backend",
     "dev:frontend": "npm run dev --workspace @mig-studio/frontend",
@@ -34,5 +36,10 @@
   },
   "allowScripts": {
     "better-sqlite3@13.2.0": true
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
   }
 }

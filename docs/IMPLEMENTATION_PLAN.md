@@ -1,7 +1,7 @@
 # План реализации M&G Studio — Foundation
 
 Дата документа: 06.12.2026.
-Статус: план реализации. Реализация не начата.
+Статус: план реализации. Этапы 1–2 выполнены (отчёты `docs/reports/STAGE_01_REPORT.md`, `docs/reports/STAGE_02_REPORT.md`); этап 3 не начат.
 Спецификация работы: `docs/specs/archives/006-foundation-implementation-plan.md`.
 
 ## 1. Назначение, статус и границы плана
@@ -32,7 +32,7 @@
 | `docs/TECHNICAL_DECISIONS.md` | источник ADR-001…ADR-049; новые предложения помечаются `PROPOSED` |
 | `docs/ROADMAP.md` | источник подэтапов 1.1–1.28, 53 acceptance criteria Foundation и open questions |
 | `docs/TEST_SPECIFICATION.md` | источник 186 документированных test cases; план ссылается на них, не дублирует |
-| `docs/RISKS.md` | источник risk register R-01…R-76 и release gates |
+| `docs/RISKS.md` | источник risk register R-01…R-80 и release gates |
 | `docs/research/TOOLING_COMPATIBILITY.md` | источник проверенных версий и лицензий инструментов |
 | `docs/research/REMOTION_LICENSE_ANALYSIS.md` | источник вывода о лицензии Remotion |
 | `memory.md`, `memory/06.12.2026.md` | источник принятых решений и журнала корректирующих проходов |
@@ -173,8 +173,8 @@ M&G-Studio/
 
 ### 4.3. `packages/database`
 
-- **Ответственность:** Drizzle-схема 22 таблиц, миграции, DB client, transaction helpers, repositories.
-- **Публичный интерфейс:** `createDbClient`, `withTransaction`, типизированные repository-функции по доменам, `runMigrations`.
+- **Ответственность:** Drizzle-схема 22 таблиц, миграции, DB client, transaction helpers, диагностика подключения, repositories.
+- **Публичный интерфейс:** `openStorageConnection`, `withTransaction`, `runMigrations`, `resolveAppliedSchemaVersion`, `collectDatabaseDiagnostics`, схема таблиц и типы DB-клиента.
 - **Зависимости:** Drizzle ORM, better-sqlite3, `packages/shared`.
 - **Граница:** repository скрывает SQL-выражения и не выходит за свою доменную таблицу; foreign keys и checks остаются в схеме, а не в прикладном коде.
 - **Не должен:** содержать бизнес-правил (например, правил удаления канонических файлов), знать про HTTP, открывать соединение из worker-процессов.
@@ -510,6 +510,8 @@ flowchart TB
   7. До миграции создаётся backup SQLite, и backup проверяется открытием.
 - **Обязательные тесты:** TC-12-01…TC-12-08 (nullability и реестр), TC-12-09…TC-12-11 (один смысл `NULL`, отказ по внешнему ключу, порядок «открепить jobs → удалить проект»), TC-05-01…TC-05-11 (межпроектные связи и `foreign_key_check`), TC-08-01…TC-08-08 (partial unique indexes после approval/удаления/archive), TC-01-01…TC-01-08 (partial unique index `uq_canonical_one_approved`); migration integrity suite из `docs/DATABASE_SCHEMA.md` §7.2.
 - **Риски:** R-66 (nullability трактуется по-разному), R-39 (нативная установка `better-sqlite3` под Node.js `24.23.0` на Windows не проходит), R-15 (нет совместимого Windows prebuild), R-32 (production database и seed migration смешиваются). Меры: реестр nullable-полей и автоматическая сверка; ADR-023 требует отдельной проверки установки и запуска с сохранённым отчётом до фиксации версии пакета, при неуспехе — отдельный ADR по fallback, без патчей на месте; seed выделяется в отдельную идемпотентную команду.
+
+**Статус на 07.12.2026:** этап выполнен в границах инфраструктуры хранения; доменные CRUD-сервисы и HTTP-слой не реализовывались. Схема, миграции, lifecycle подключения, transaction helpers, диагностика и тесты созданы; `npm test` — 95/95, `npm audit` — 0. Отчёт: `docs/reports/STAGE_02_REPORT.md`, спецификация: `docs/specs/archives/010-stage-2-database-foundation.md`.
 
 ### 7.5. Этап 3. Backend kernel: composition root, perimeter, health (подэтапы 1.4, 1.18, 1.27 частично)
 

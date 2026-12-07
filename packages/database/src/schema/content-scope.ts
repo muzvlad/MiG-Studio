@@ -1,0 +1,350 @@
+/**
+ * Контентная область схемы: эпизоды, сцены, связи сцены и единый каталог ассетов.
+ *
+ * Соответствие: `docs/DATABASE_SCHEMA.md` §4.6…§4.11.
+ *
+ * `project_id` в join-таблицах и в `scenes` — denormalized scope key (ADR-033):
+ * он делает невозможной связь сущностей разных проектов на уровне самой БД,
+ * а не только проверками сервиса.
+ */
+import {
+  ASSET_CATEGORY_VALUES,
+  APPROVAL_STATUS_VALUES,
+  CANONICAL_KIND_VALUES,
+  EPISODE_STATUS_VALUES,
+  SCENE_READINESS_STATUS_VALUES,
+} from '@mig-studio/shared';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
+
+import {
+  booleanCheck,
+  inListCheck,
+  jsonValidCheck,
+  nonNegativeCheck,
+  notEarlierThanCheck,
+  positiveCheck,
+  sha256LengthCheck,
+} from './checks.js';
+
+import { canonicalAssetVersions, canonicalAssets, characters } from './character-scope.js';
+import { projects } from './project-scope.js';
+
+/**
+ * `episodes` — эпизод проекта (§4.7).
+ *
+ * Роли профиля выдачи хранятся текстом без CHECK-ограничения: документ прямо
+ * фиксирует, что набор ролей может расширяться, а ограничение выполняется
+ * allowlist'ом ролей в API.
+ */
+export const episodes = sqliteTable(
+  'episodes',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    episodeNumber: integer('episode_number').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    status: text('status', { enum: EPISODE_STATUS_VALUES }).notNull(),
+    targetDurationSeconds: integer('target_duration_seconds').notNull().default(180),
+    primaryProfileRole: text('primary_profile_role').notNull().default('master'),
+    secondaryProfileRole: text('secondary_profile_role').notNull().default('adapted'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_episodes_project_number').on(table.projectId, table.episodeNumber),
+    uniqueIndex('uq_episodes_project_id').on(table.projectId, table.id),
+    index('idx_episodes_project_status').on(table.projectId, table.status),
+    index('idx_episodes_updated_at').on(table.updatedAt),
+    foreignKey({
+      columns: [table.projectId],
+      foreignColumns: [projects.id],
+      name: 'fk_episodes_projects',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    check('chk_episodes_episode_number', positiveCheck(table.episodeNumber)),
+    check('chk_episodes_status', inListCheck(table.status, EPISODE_STATUS_VALUES)),
+    check('chk_episodes_target_duration_seconds', positiveCheck(table.targetDurationSeconds)),
+    check('chk_episodes_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
+  ],
+);
+
+/**
+ * `assets` — единый каталог обычных и канонических материалов (§4.6).
+ *
+ * Для обычного ассета `is_canonical = 0`, `canonical_version_id = NULL`.
+ * Каноническая версия представлена в каталоге projection-строкой, но authoritative
+ * path/checksum/status остаются в `canonical_asset_versions`.
+ */
+export const assets = sqliteTable(
+  'assets',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    episodeId: text('episode_id'),
+    canonicalVersionId: text('canonical_version_id'),
+    name: text('name').notNull(),
+    category: text('category', { enum: ASSET_CATEGORY_VALUES }).notNull(),
+    description: text('description').notNull().default(''),
+    storedPath: text('stored_path').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    checksumSha256: text('checksum_sha256').notNull(),
+    status: text('status', { enum: APPROVAL_STATUS_VALUES }).notNull(),
+    isCanonical: integer('is_canonical').notNull(),
+    metadataJson: text('metadata_json').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_assets_project_checksum').on(table.projectId, table.checksumSha256),
+    uniqueIndex('uq_assets_project_id').on(table.projectId, table.id),
+    index('idx_assets_project_category_status').on(table.projectId, table.category, table.status),
+    index('idx_assets_episode').on(table.episodeId),
+    index('idx_assets_checksum').on(table.checksumSha256),
+    index('idx_assets_name').on(table.name),
+    foreignKey({
+      columns: [table.projectId],
+      foreignColumns: [projects.id],
+      name: 'fk_assets_projects',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.episodeId],
+      foreignColumns: [episodes.projectId, episodes.id],
+      name: 'fk_assets_episodes_scope',
+    })
+      .onDelete('no action')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.canonicalVersionId],
+      foreignColumns: [canonicalAssetVersions.id],
+      name: 'fk_assets_canonical_asset_versions',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
+    check('chk_assets_category', inListCheck(table.category, ASSET_CATEGORY_VALUES)),
+    check('chk_assets_size_bytes', nonNegativeCheck(table.sizeBytes)),
+    check('chk_assets_checksum_sha256', sha256LengthCheck(table.checksumSha256)),
+    check('chk_assets_status', inListCheck(table.status, APPROVAL_STATUS_VALUES)),
+    check('chk_assets_is_canonical', booleanCheck(table.isCanonical)),
+    check(
+      'chk_assets_canonical_linkage',
+      sql`(${table.isCanonical} = 0 and ${table.canonicalVersionId} is null) or (${table.isCanonical} = 1 and ${table.canonicalVersionId} is not null)`,
+    ),
+    check('chk_assets_metadata_json', jsonValidCheck(table.metadataJson)),
+    check('chk_assets_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
+  ],
+);
+
+/**
+ * `scenes` — сцена эпизода (§4.8).
+ *
+ * Список персонажей и ассетов не хранится JSON: для него используются join-таблицы.
+ */
+export const scenes = sqliteTable(
+  'scenes',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    episodeId: text('episode_id').notNull(),
+    sortOrder: integer('sort_order').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    durationSeconds: integer('duration_seconds').notNull(),
+    scriptText: text('script_text').notNull().default(''),
+    readinessStatus: text('readiness_status', { enum: SCENE_READINESS_STATUS_VALUES }).notNull(),
+    notes: text('notes').notNull().default(''),
+    metadataJson: text('metadata_json').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_scenes_episode_order').on(table.episodeId, table.sortOrder),
+    uniqueIndex('uq_scenes_project_id').on(table.projectId, table.id),
+    index('idx_scenes_episode_readiness').on(table.episodeId, table.readinessStatus),
+    foreignKey({
+      columns: [table.projectId, table.episodeId],
+      foreignColumns: [episodes.projectId, episodes.id],
+      name: 'fk_scenes_episodes_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.episodeId],
+      foreignColumns: [episodes.id],
+      name: 'fk_scenes_episodes',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    check('chk_scenes_sort_order', nonNegativeCheck(table.sortOrder)),
+    check('chk_scenes_duration_seconds', positiveCheck(table.durationSeconds)),
+    check(
+      'chk_scenes_readiness_status',
+      inListCheck(table.readinessStatus, SCENE_READINESS_STATUS_VALUES),
+    ),
+    check('chk_scenes_metadata_json', jsonValidCheck(table.metadataJson)),
+    check('chk_scenes_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
+  ],
+);
+
+/**
+ * `scene_characters` — персонажи, участвующие в сцене (§4.9).
+ *
+ * Связь персонажа со сценой не может пересечь границу проектов: composite FK
+ * на `scenes` фиксирует проект сцены, composite FK на `characters` требует,
+ * чтобы персонаж принадлежал тому же проекту.
+ */
+export const sceneCharacters = sqliteTable(
+  'scene_characters',
+  {
+    projectId: text('project_id').notNull(),
+    sceneId: text('scene_id').notNull(),
+    characterId: text('character_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sceneId, table.characterId] }),
+    index('idx_scene_characters_character').on(table.characterId),
+    uniqueIndex('uq_scene_characters_project_scene_character').on(
+      table.projectId,
+      table.sceneId,
+      table.characterId,
+    ),
+    foreignKey({
+      columns: [table.projectId, table.sceneId],
+      foreignColumns: [scenes.projectId, scenes.id],
+      name: 'fk_scene_characters_scenes_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.sceneId],
+      foreignColumns: [scenes.id],
+      name: 'fk_scene_characters_scenes',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.characterId],
+      foreignColumns: [characters.projectId, characters.id],
+      name: 'fk_scene_characters_characters_scope',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
+  ],
+);
+
+/**
+ * `scene_assets` — ассеты, используемые сценой (§4.10).
+ *
+ * `ON DELETE RESTRICT` не позволяет удалить ассет, пока он связан со сценой.
+ */
+export const sceneAssets = sqliteTable(
+  'scene_assets',
+  {
+    projectId: text('project_id').notNull(),
+    sceneId: text('scene_id').notNull(),
+    assetId: text('asset_id').notNull(),
+    purpose: text('purpose'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sceneId, table.assetId] }),
+    index('idx_scene_assets_asset').on(table.assetId),
+    foreignKey({
+      columns: [table.projectId, table.sceneId],
+      foreignColumns: [scenes.projectId, scenes.id],
+      name: 'fk_scene_assets_scenes_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.sceneId],
+      foreignColumns: [scenes.id],
+      name: 'fk_scene_assets_scenes',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.assetId],
+      foreignColumns: [assets.projectId, assets.id],
+      name: 'fk_scene_assets_assets_scope',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
+  ],
+);
+
+/**
+ * `scene_canonical_references` — детерминированная фиксация точной canonical version,
+ * используемой персонажем в сцене (§4.11).
+ *
+ * Цепочка ограничений покрывает все четыре возможных пересечения границ проектов:
+ * персонаж чужого проекта, canonical asset чужого проекта, version чужого canonical
+ * asset и character, не привязанный к сцене.
+ */
+export const sceneCanonicalReferences = sqliteTable(
+  'scene_canonical_references',
+  {
+    projectId: text('project_id').notNull(),
+    sceneId: text('scene_id').notNull(),
+    characterId: text('character_id').notNull(),
+    canonicalAssetId: text('canonical_asset_id').notNull(),
+    versionId: text('version_id').notNull(),
+    role: text('role', { enum: CANONICAL_KIND_VALUES }).notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sceneId, table.characterId, table.role] }),
+    uniqueIndex('uq_scene_canonical_references_scene_version').on(table.sceneId, table.versionId),
+    foreignKey({
+      columns: [table.projectId, table.sceneId, table.characterId],
+      foreignColumns: [sceneCharacters.projectId, sceneCharacters.sceneId, sceneCharacters.characterId],
+      name: 'fk_scene_canonical_references_scene_characters_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.sceneId],
+      foreignColumns: [scenes.id],
+      name: 'fk_scene_canonical_references_scenes',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.characterId],
+      foreignColumns: [characters.projectId, characters.id],
+      name: 'fk_scene_canonical_references_characters_scope',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.canonicalAssetId],
+      foreignColumns: [canonicalAssets.projectId, canonicalAssets.id],
+      name: 'fk_scene_canonical_references_canonical_assets_scope',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.canonicalAssetId, table.versionId],
+      foreignColumns: [canonicalAssetVersions.canonicalAssetId, canonicalAssetVersions.id],
+      name: 'fk_scene_canonical_references_canonical_asset_versions_scope',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
+    check('chk_scene_canonical_references_role', inListCheck(table.role, CANONICAL_KIND_VALUES)),
+  ],
+);

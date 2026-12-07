@@ -1,0 +1,101 @@
+/**
+ * Схема базы данных M&G Studio — единственный источник правды.
+ *
+ * Соответствие: `docs/DATABASE_SCHEMA.md` §4 (22 таблицы, 236 колонок,
+ * 37 nullable, 199 `NOT NULL`, 58 индексов, 33 внешних ключа).
+ *
+ * Модули сгруппированы по доменам и образуют ациклический граф зависимостей:
+ * `project-scope` ← `character-scope` ← `content-scope` ← `production-scope`,
+ * `deletion-scope` независим. Порядок таблиц внутри модуля и порядок внешних
+ * ключей соответствуют `docs/IMPLEMENTATION_PLAN.md` §9.2.
+ */
+import {
+  canonicalAssetVersions,
+  canonicalAssets,
+  characters,
+} from './character-scope.js';
+import {
+  assets,
+  episodes,
+  sceneAssets,
+  sceneCanonicalReferences,
+  sceneCharacters,
+  scenes,
+} from './content-scope.js';
+import {
+  deletionManifestEntries,
+  deletionOperations,
+} from './deletion-scope.js';
+import {
+  jobAttempts,
+  jobLogs,
+  jobs,
+  voiceModels,
+} from './production-scope.js';
+import {
+  appSettings,
+  auditLogs,
+  integrations,
+  outputProfiles,
+  productionSettings,
+  projectBible,
+  projects,
+} from './project-scope.js';
+
+export * from './project-scope.js';
+export * from './character-scope.js';
+export * from './content-scope.js';
+export * from './production-scope.js';
+export * from './deletion-scope.js';
+
+export {
+  atLeastCheck,
+  bitrateFormatCheck,
+  booleanCheck,
+  inListCheck,
+  jsonValidCheck,
+  nonNegativeCheck,
+  notEarlierThanCheck,
+  positiveCheck,
+  positiveEvenCheck,
+  rangeCheck,
+  sha256LengthCheck,
+  type NamedColumn,
+} from './checks.js';
+
+/**
+ * Набор таблиц для relational-запросов Drizzle.
+ *
+ * Объект перечисляет те же таблицы, что и точечные экспорты модулей: это один
+ * и тот же набор объектов, а не вторая копия схемы.
+ */
+export const schema = {
+  appSettings,
+  auditLogs,
+  integrations,
+  outputProfiles,
+  productionSettings,
+  projectBible,
+  projects,
+  canonicalAssets,
+  canonicalAssetVersions,
+  characters,
+  assets,
+  episodes,
+  scenes,
+  sceneCharacters,
+  sceneAssets,
+  sceneCanonicalReferences,
+  voiceModels,
+  jobs,
+  jobAttempts,
+  jobLogs,
+  deletionOperations,
+  deletionManifestEntries,
+} as const;
+
+/** Тип набора таблиц, по которому выводятся типы запросов. */
+export type DatabaseSchema = typeof schema;
+
+/** Имена таблиц в каноническом порядке описания схемы. */
+export const TABLE_NAMES = Object.keys(schema) as ReadonlyArray<keyof DatabaseSchema>;
