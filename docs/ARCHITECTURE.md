@@ -1316,6 +1316,8 @@ Perimeter защищает от конкретных классов угроз �
 - DNS rebinding: запрос с `Host` домена атакующего, направленного на `127.0.0.1`, отклоняется с `403 HOST_NOT_ALLOWED`;
 - sandboxed iframe (`Origin: null`) не может выполнить изменяющий запрос.
 
+Этап выполнения browser-level проверок зафиксирован в `docs/IMPLEMENTATION_PLAN.md` §10.6 и `docs/TEST_SPECIFICATION.md` §21.3: TC-16-10…TC-16-12 — этап 6, TC-16-13 — этап 10, закрытие полного browser-level набора — этап 11. Уровень 1 (те же правила через `inject`) закрыт на этапе 3. Browser-level проверка требует изменяющего HTTP-endpoint'а и настоящего браузера, поэтому она не может быть выполнена раньше появления доменного API на этапе 4 и Playwright на этапе 6.
+
 Дополнительны — не блокируют Foundation, выполняются на этапе Production Content:
 
 - та же матрица в Firefox и Safari;

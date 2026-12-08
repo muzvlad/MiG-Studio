@@ -516,7 +516,8 @@ flowchart TB
   5. Composite foreign keys отклоняют межпроектные связи; `jobs.project_id` имеет `ON DELETE NO ACTION`, удаление проекта при живых jobs отклоняется ограничением внешнего ключа.
   6. Seed не создаёт персонажей, биографии, изображений и фиктивных episode/job data.
   7. До миграции создаётся backup SQLite, и backup проверяется открытием.
-- **Обязательные тесты:** TC-12-01…TC-12-08 (nullability и реестр), TC-12-09…TC-12-11 (один смысл `NULL`, отказ по внешнему ключу, порядок «открепить jobs → удалить проект»), TC-05-01…TC-05-11 (межпроектные связи и `foreign_key_check`), TC-08-01…TC-08-08 (partial unique indexes после approval/удаления/archive), TC-01-01…TC-01-08 (partial unique index `uq_canonical_one_approved`); migration integrity suite из `docs/DATABASE_SCHEMA.md` §7.2.
+- **Обязательные тесты:** TC-12-01…TC-12-08 (nullability и реестр), TC-12-09…TC-12-11 (один смысл `NULL`, отказ по внешнему ключу, порядок «открепить jobs → удалить проект»), TC-05-01…TC-05-09, TC-05-11 (межпроектные связи на уровне БД и `foreign_key_check`), TC-08-01…TC-08-08 (partial unique indexes после approval/удаления/archive), TC-01-01…TC-01-08 (partial unique index `uq_canonical_one_approved`); migration integrity suite из `docs/DATABASE_SCHEMA.md` §7.2.
+- **Разделение уровней ответственности:** TC-05-01…TC-05-09 и TC-05-11 проверяют ограничение на уровне схемы и закрыты этим этапом; TC-05-10 проверяет доменный уровень (HTTP-запрос не создаёт межпроектную связь) и закрывается этапом 4. Схемные ограничения, лежащие в основе TC-04-02 и TC-15-03…TC-15-05 (`uq_output_profiles_project_role`, `chk_output_profiles_role_aspect_ratio`, `chk_production_settings_master_aspect_ratio`), реализованы и проверяются на этом этапе; доменная часть этих кейсов закрывается этапом 4. Полная матрица разбиения — `docs/TEST_SPECIFICATION.md` §21.3.
 - **Риски:** R-66 (nullability трактуется по-разному), R-39 (нативная установка `better-sqlite3` под Node.js `24.23.0` на Windows не проходит), R-15 (нет совместимого Windows prebuild), R-32 (production database и seed migration смешиваются). Меры: реестр nullable-полей и автоматическая сверка; ADR-023 требует отдельной проверки установки и запуска с сохранённым отчётом до фиксации версии пакета, при неуспехе — отдельный ADR по fallback, без патчей на месте; seed выделяется в отдельную идемпотентную команду.
 
 **Статус на 07.12.2026:** этап выполнен в границах инфраструктуры хранения; доменные CRUD-сервисы и HTTP-слой не реализовывались. Схема, миграции, lifecycle подключения, transaction helpers, диагностика и тесты созданы; `npm test` — 95/95, `npm audit` — 0. Отчёт: `docs/reports/STAGE_02_REPORT.md`, спецификация: `docs/specs/archives/010-stage-2-database-foundation.md`.
@@ -540,7 +541,7 @@ flowchart TB
 
 **Статус на 07.12.2026:** этап выполнен в границах backend-ядра. Созданы composition root (`bootstrap`, `shutdown`, `buildApp`), HTTP-слой (perimeter, error mapper, request id, JSON-логирование, CORS для доверенного dev-origin), модули health/version и audit, инфраструктурные порты clock и process runner, единый реестр кодов ошибок в `packages/contracts`. Таблица решений §14.1.1 реализована целиком и в зафиксированном порядке; bind только `127.0.0.1`; отклонённые perimeter-запросы не пишут `audit_logs`. `npm test` — 130/130, `npm run typecheck` и `npm run build` — 9/9, `npm run check:deps` — 11/11, `npm run check:sqlite` — 17/17, `npm audit` — 0 уязвимостей; runtime-прогон подтвердил health/version, отказы perimeter'а, идемпотентный shutdown и повторный запуск с сохранностью БД. Открытые вопросы для владельца, оставшиеся после этапа (version-контракт и транспортные коды ошибок — R-81; расхождение TC-02-04 с ADR-045 — R-82), закрыты 07.12.2026 решениями ADR-050, ADR-051 и ADR-045; решение по размещению repositories (R-79) закрыто ADR-052. Browser-level TC-16-10…TC-16-13 остаются на этапах 6, 10 и 11. Отчёт: `docs/reports/STAGE_03_REPORT.md`, спецификация: `docs/specs/archives/011-stage-3-backend-kernel.md`. Статус: **READY FOR STAGE 4**.
 
-### 7.6. Этап 4. Доменное ядро: проекты, Bible, Production Settings, Output Profiles, персонажи, эпизоды, сцены (подэтапы 1.5, 1.6, 1.16, 1.19)
+### 7.6. Этап 4. Доменное ядро: проекты, Bible, Production Settings, Output Profiles, персонажи, эпизоды, сцены (подэтапы 1.5, 1.6, 1.16, 1.19, 1.26 частично)
 
 - **Цель:** реализовать основной CRUD домена без файловых операций, кроме каталогов проекта.
 - **Модули:** `modules/projects`, `modules/episodes`, `modules/characters` (только CRUD персонажей), `modules/audit`, доменные repositories внутри этих backend-модулей: порт (`*-repository.ts`) и реализация поверх Drizzle (`*-repository.drizzle.ts`) в `apps/backend/src/modules/<domain>/`, сборка — в composition root (ADR-052).
@@ -554,8 +555,10 @@ flowchart TB
   5. `DELETE /episodes/:episodeId` разрешён только для статуса `idea`; остальные эпизоды архивируются.
   6. `DELETE /scenes/:sceneId` отклоняется при `queued`/`running` job с `409 SCENE_DELETE_BLOCKED` и списком `blockingJobIds`; завершённые jobs сохраняются с обнулённым `scene_id`.
   7. Архивирование проекта при `running` job отклоняется с `409 PROJECT_ARCHIVE_BLOCKED`; `queued` jobs отменяются в той же транзакции; после архивирования новые jobs и изменяющие операции запрещены; `unarchive` возвращает `active` без потери данных.
-  8. `PRAGMA foreign_key_check` пуст после любой комбинации операций.
-- **Обязательные тесты:** TC-10-01…TC-10-09 (политика архивирования), TC-11-01…TC-11-11 (удаление сцены), TC-07-01…TC-07-07 (граница домена Bible), TC-15-01…TC-15-05 (master-формат и роли профилей), TC-04-01…TC-04-10 (профили: дефолты, одна активная роль, сверка с Production Settings, snapshot, откат, recovery), TC-05-01…TC-05-11 (межпроектная ссылочная целостность).
+  8. `PRAGMA foreign_key_check` пуст после любой комбинации операций: ограничение межпроектной целостности реализовано на уровне БД этапом 2 (TC-05-01…TC-05-09, TC-05-11), доменный уровень — API не создаёт межпроектную связь (TC-05-10) — закрывается этим этапом.
+- **Обязательные тесты:** TC-10-01…TC-10-04, TC-10-09 (политика архивирования), TC-11-01…TC-11-07, TC-11-09…TC-11-11 (удаление сцены), TC-07-01…TC-07-07 (граница домена Bible), TC-15-01…TC-15-05 (master-формат и роли профилей), TC-04-01…TC-04-04, TC-04-09, TC-04-10 (профили: дефолты, одна активная роль, сверка с Production Settings, откат, recovery), TC-05-10 (межпроектная ссылка через API).
+- **Границы этапа:** TC-04-05…TC-04-08 (snapshot профиля в job, влияние изменения профиля на существующие и завершённые jobs, запрет job без активного профиля нужной роли) и TC-15-06…TC-15-07 (проверка композиции адаптации и render manifest) требуют постановки render job, попытки worker'а и публикации результата, поэтому относятся к этапу 5. Реальный рендер не входит в Foundation (ADR-024, ADR-031): на этапе 5 правило проверяется fake render adapter, настоящий рендер подтверждается на этапе 4 Roadmap «Animation and Render». TC-10-05 (создание job для архивного проекта) и TC-10-08 (фоновый worker) требуют Job Manager'а и относятся к этапу 5; TC-10-06 (import assets) — к этапу 7, TC-10-06 (canonical approve) — к этапу 8, экспорт проекта из TC-10-07 — вне Foundation; TC-11-08 (перенос файлов сцены в карантин) и файловая часть TC-11-07 (файл asset'а на месте) — к этапу 7; файловая часть TC-11-06 (файл canonical version на месте) — к этапу 8. Разбиение по уровням ответственности — `docs/TEST_SPECIFICATION.md` §21.3.
+- **Фикстуры jobs:** сценарии TC-10-01…TC-10-04, TC-10-09, TC-11-01…TC-11-05 создают строки `jobs` и `job_logs` напрямую в тестовой БД: Job Manager и worker появляются на этапе 5, поэтому на этом этапе проверяется доменное правило, а не протокол worker'а.
 - **Риски:** R-69 (произвольный master-формат или `9:16` в роли `master`), R-61/R-62 (политика архивирования при активных jobs), R-63/R-64 (удаление сцены теряет результаты и canonical reference), R-55 (межпроектная связь проходит, потому что проверка только в service layer), R-54 (Output Profiles дублируют Production Settings), R-45 (production settings дублируются в Project Bible), R-58 (Bible снова трактуется как источник структурированных данных персонажей). Меры: проверки ролей и растра в доменном слое, а не в UI; snapshot профиля в `jobs.input_json`; сохранение audit logs при обнулении ссылок; composite foreign keys как единственный барьер межпроектных связей.
 
 ### 7.7. Этап 5. Job Manager и Worker Protocol (подэтапы 1.9, 1.25)
@@ -574,7 +577,7 @@ flowchart TB
   7. Heartbeat ожидается не реже одного раза в 15 s, таймаут 60 s; graceful cancellation подтверждается worker'ом, force termination переводит job в `cancelled`.
   8. Worker не пишет в SQLite: это проверяется отсутствием доступа к БД и отдельным тестом протокола.
   9. Тяжёлые типы задач (`render_scene`, `assemble_episode`, `export_video`) встроенный executor не выполняет; heavy concurrency равен 1.
-- **Обязательные тесты:** TC-14-01…TC-14-18 (attempt id, fencing, изоляция temp-каталогов, отклонение позднего сообщения, отмена, повторный запуск, падение backend, атомарный захват публикации, durable-манифест, reconciliation), TC-06-01…TC-06-12 (handshake, несовместимая версия, heartbeat timeout, retry, cancel, идемпотентность, рестарт backend, запрет записи в SQLite), TC-14-10…TC-14-18 (REQ-44).
+- **Обязательные тесты:** TC-14-01…TC-14-18 (attempt id, fencing, изоляция temp-каталогов, отклонение позднего сообщения, отмена, повторный запуск, падение backend, атомарный захват публикации, durable-манифест, reconciliation), TC-06-01…TC-06-12 (handshake, несовместимая версия, heartbeat timeout, retry, cancel, идемпотентность, рестарт backend, запрет записи в SQLite), TC-14-10…TC-14-18 (REQ-44), TC-10-05 (новый job для архивного проекта), TC-10-08 (фоновый worker не меняет содержимое архивного проекта).
 - **Риски:** R-68 (устаревший worker публикует результат), R-72 (fencing защищает только запись в БД), R-56 (worker падает или зависает, job остаётся `running` навсегда), R-57 (повторная попытка создаёт дублирующий файл или перезаписывает готовый результат), R-17 (restart приводит к duplicate job execution), R-16 (SQLite write contention при нескольких process writers), R-29 (user input попадает в shell command). Меры: условный `UPDATE` как единственный источник права публикации; durable-манифест до rename; выбор текущей попытки per-job, а не глобальным `MAX(seq)`; heartbeat timeout и retry policy; `idempotency_key` с unique index; `spawn` с массивом аргументов и `shell: false`.
 
 ### 7.8. Этап 6. Первый вертикальный срез (MVP)
@@ -608,7 +611,7 @@ flowchart TB
   10. Гонка restore/cleanup разрешается ровно одним победителем, проигравший получает `409 QUARANTINE_STATE_CHANGED`.
   11. Пока числовое значение срока хранения не подтверждено, автоочистка карантина не выполняется; UI предупреждает о неограниченном росте.
   12. Startup recovery идемпотентен и не требует вмешательства пользователя.
-- **Обязательные тесты:** TC-13-01…TC-13-19 (манифест для файла и дерева, пофайловые checksum, частичный сбой, посторонние файлы, `DELETE_TARGET_IN_USE`, recovery, канонизация путей, symlink, терминальные состояния, allowlist корней, счётчики манифеста), TC-17-01…TC-17-12 (срок хранения, restore, purge, гонка, нехватка места, сбой удаления, состав `audit_logs`, политика восстановления, checksum перед возвратом), TC-09-01…TC-09-10 (quarantine и orphan-диагностика), TC-11-01…TC-11-11 (перенос файлов сцены в карантин, откат и recovery), import limit и streaming tests.
+- **Обязательные тесты:** TC-13-01…TC-13-19 (манифест для файла и дерева, пофайловые checksum, частичный сбой, посторонние файлы, `DELETE_TARGET_IN_USE`, recovery, канонизация путей, symlink, терминальные состояния, allowlist корней, счётчики манифеста), TC-17-01…TC-17-12 (срок хранения, restore, purge, гонка, нехватка места, сбой удаления, состав `audit_logs`, политика восстановления, checksum перед возвратом), TC-09-01…TC-09-10 (quarantine и orphan-диагностика), TC-11-08 (перенос файлов сцены в карантин), файловые части TC-11-07 (файл asset'а на месте) и TC-10-06 (import assets для архивного проекта), TC-10-07 (чтение assets архивного проекта), import limit и streaming tests.
 - **Риски:** R-67 (удаление каталога удаляет посторонние файлы), R-73 (неканонические пути и symlink), R-74 (операция застревает без терминального состояния), R-75 (restore перезаписывает существующий файл), R-71 (карантин без срока хранения переполняет диск), R-60 (авария при удалении файла теряет файл или оставляет невидимый orphan), R-11 (path traversal, drive/UNC/ADS или symlink escape), R-43 (импорт прерывается из-за заполнения диска), R-10 (потеря связи между DB metadata и filesystem). Меры: manifest-модель с пофайловыми checksum; канонизация и no-follow в `packages/media-core`; владелец состояния `aborted` с откатом; условный `UPDATE` для гонки; автоочистка выключена до решения владельца; free-space preflight и temp cleanup при импорте.
 
 ### 7.10. Этап 8. Canonical workflow (подэтап 1.8)
@@ -625,7 +628,7 @@ flowchart TB
   5. Восстановление архивированной версии отклоняется с `409 CANONICAL_VERSION_SUPERSEDED`, если другая версия уже approved.
   6. Статус entity обновляется триггером в той же транзакции; в прикладном коде нет второго источника истины.
   7. Одновременно approved-версий быть не может; две approved version отклоняются на уровне БД.
-- **Обязательные тесты:** TC-01-01…TC-01-08 (порядок archive-old → approve-new, отказ прежнего порядка, rollback, checksum mismatch, restore superseded), TC-12-06 (триггер согласует lifecycle-метки версии со статусом), canonical protection suite.
+- **Обязательные тесты:** TC-01-01…TC-01-08 (порядок archive-old → approve-new, отказ прежнего порядка, rollback, checksum mismatch, restore superseded), TC-12-06 (триггер согласует lifecycle-метки версии со статусом), canonical protection suite, TC-10-06 (часть с canonical approve для архивного проекта), файловая часть TC-11-06 (файл canonical version на месте).
 - **Риски:** R-09 (canonical approved file перезаписывается обычной операцией), R-48 (approval выполняется в неверном порядке), R-49 (частичный approval оставляет entity без approved version), R-37 (каскадное удаление canonical reference раньше, чем audit фиксирует использование). Меры: единственная транзакция approval; откат на любом шаге; гейт `docs/ROADMAP.md` §12 «изменение canonical file возможно через обычный API».
 
 ### 7.11. Этап 9. Integration registry и диагностика (подэтапы 1.10, 1.17, 1.20)
@@ -873,8 +876,8 @@ sequenceDiagram
 9. nullability каждой колонки совпадает с колонкой `Null`: 236 колонок, 37 nullable, 199 `NOT NULL`; каждый пункт реестра 2.5.1 выражает ровно один смысл `NULL`;
 10. `job_attempts.seq` монотонно возрастает и не переиспользуется после удаления строки;
 11. манифест операции удаления содержит ровно одну запись при `scope = 'file'` и непустой набор при `scope = 'tree'`;
-12. composite foreign keys отклоняют связи между сущностями разных проектов (TC-05-01…TC-05-11);
-13. partial unique indexes сохраняют инварианты после каждого сценария approval, удаления и archive (TC-01-01…TC-01-08, TC-08-01…TC-08-08, TC-10-01…TC-10-09, TC-11-01…TC-11-11);
+12. composite foreign keys отклоняют связи между сущностями разных проектов (TC-05-01…TC-05-09, TC-05-11; доменный уровень TC-05-10 закрывается этапом 4 — `docs/TEST_SPECIFICATION.md` §21.3);
+13. partial unique indexes сохраняют инварианты после каждого сценария approval, удаления и archive (TC-01-01…TC-01-08, TC-08-01…TC-08-08, TC-10-01…TC-10-09, TC-11-01…TC-11-11); сценарии TC-10-xx и TC-11-xx проверяются здесь на уровне схемы, доменные уровни распределены по этапам в `docs/TEST_SPECIFICATION.md` §21.3;
 14. удаление проекта при job с непустым `episode_id`/`scene_id` отклоняется ограничениями БД (`NO ACTION` плюс CHECK), а не падает с `CHECK constraint failed` (ADR-049, TC-12-10);
 15. durable-манифест публикации сохраняется в `job_attempts.result_manifest_json` до перемещения файлов, а состояние `publishing` выдаёт право на публикацию только одной попытке (ADR-047, TC-14-10…TC-14-18);
 16. финальный путь результата вычисляется backend'ом из `job_id`; worker не может его задать (ADR-047, TC-14-12);
@@ -885,7 +888,7 @@ sequenceDiagram
 
 | Группа | Тесты | Что доказывает |
 |---|---|---|
-| FK | TC-05-01…TC-05-11, TC-12-10, TC-12-11 | межпроектные связи отклоняются базой; удаление проекта отклоняется по внешнему ключу; порядок «открепить jobs → удалить проект» соблюдён |
+| FK | TC-05-01…TC-05-09, TC-05-11, TC-12-10, TC-12-11 | межпроектные связи отклоняются базой; удаление проекта отклоняется по внешнему ключу; порядок «открепить jobs → удалить проект» соблюдён. Доменный уровень TC-05-10 — этап 4 |
 | Nullable | TC-12-01…TC-12-08, TC-12-09 | одно значение nullability на поле; реестр совпадает с фактической схемой; смысл `NULL` объяснён |
 | Удаление | TC-13-01…TC-13-09, TC-13-13…TC-13-17, TC-09-01…TC-09-10 | манифест ограничивает удаление; посторонние и занятые файлы не удаляются; `aborted` имеет владельца |
 | Восстановление | TC-13-08, TC-13-09, TC-13-18, TC-17-02, TC-17-04, TC-17-06…TC-17-09 | startup recovery идемпотентен; restore и purge конкурируют корректно; след в `audit_logs` сохраняется |
@@ -911,7 +914,7 @@ sequenceDiagram
 2. API и module-тесты — source of truth; E2E — дополнительный слой (R-34).
 3. Уровень 1 (unit/integration через `Fastify.inject`) и уровень 2 (browser-level, Playwright) разделяются и не подменяют друг друга (ADR-045).
 4. Документированные test cases `docs/TEST_SPECIFICATION.md` — источник ожидаемого поведения; реализация ссылается на них, а не дублирует текст.
-5. Каждый этап закрывается только при прохождении всех тестов, отнесённых к нему в разделе 10.3.
+5. Каждый этап закрывается только при прохождении всех тестов, отнесённых к нему в разделе 10.6; разделение кейсов по уровням ответственности приведено в `docs/TEST_SPECIFICATION.md` §21.3.
 6. Тест, который не может быть выполнен в среде (например, symlink без прав), помечается недоступным и не считается пройденным.
 
 ### 10.2. Категории тестов
@@ -993,16 +996,23 @@ sequenceDiagram
 |---:|---|
 | 0 | процедурная проверка setup-отчёта |
 | 1 | typecheck/build smoke; проверка состава root lockfile (TC-03-01…TC-03-06) |
-| 2 | migration integrity suite; TC-12-01…TC-12-11; TC-05-01…TC-05-11; TC-01-01…TC-01-08; TC-08-01…TC-08-08 |
-| 3 | safe error tests; perimeter level 1 (TC-16-01…TC-16-09, TC-16-14); TC-02-01…TC-02-11 |
-| 4 | TC-10-01…TC-10-09; TC-11-01…TC-11-11; TC-07-01…TC-07-07; TC-15-01…TC-15-05; TC-04-01…TC-04-10 |
-| 5 | TC-06-01…TC-06-12; TC-14-01…TC-14-18 |
-| 6 | browser E2E среза; restart persistence; offline smoke |
-| 7 | TC-13-01…TC-13-19; TC-17-01…TC-17-12; TC-09-01…TC-09-10; import limit и streaming tests |
-| 8 | TC-01-01…TC-01-08; TC-12-06; canonical protection suite |
+| 2 | migration integrity suite; TC-12-01…TC-12-11; TC-05-01…TC-05-09, TC-05-11; TC-01-01…TC-01-08; TC-08-01…TC-08-08 |
+| 3 | safe error tests; perimeter level 1 (TC-16-01…TC-16-09, TC-16-14); TC-02-01…TC-02-05, TC-02-07, TC-02-10, TC-02-11 |
+| 4 | TC-10-01…TC-10-04, TC-10-09; TC-11-01…TC-11-07, TC-11-09…TC-11-11; TC-07-01…TC-07-07; TC-15-01…TC-15-05; TC-04-01…TC-04-04, TC-04-09, TC-04-10; TC-05-10; доменные части TC-02-06 |
+| 5 | TC-06-01…TC-06-12; TC-14-01…TC-14-18; TC-04-05…TC-04-08; TC-15-06…TC-15-07; TC-10-05, TC-10-08; доменная часть TC-02-09 |
+| 6 | browser E2E среза; restart persistence; offline smoke; browser-level perimeter TC-16-10…TC-16-12 |
+| 7 | TC-13-01…TC-13-19; TC-17-01…TC-17-12; TC-09-01…TC-09-10; TC-11-08; import limit и streaming tests; доменная часть TC-02-08; части TC-10-06 (import assets), TC-10-07 (чтение assets), TC-11-07 (файл asset'а) |
+| 8 | TC-01-01…TC-01-08; TC-12-06; canonical protection suite; часть TC-10-06 (canonical approve), TC-11-06 (файл canonical version) |
 | 9 | TC-08-01…TC-08-10; integration status tests |
 | 10 | component-тесты; browser E2E маршрутов; TC-16-13 |
-| 11 | полный acceptance matrix; backup checksum; offline install; browser-level perimeter |
+| 11 | полный acceptance matrix; backup checksum; offline install; закрытие полного browser-level набора TC-16-10…TC-16-13 |
+| вне Foundation | экспорт проекта из TC-10-07 (Roadmap «Production Content» / «Quality and Scale» — конкретный этап не зафиксирован) |
+
+Правила чтения таблицы:
+
+- набор относится к уровню ответственности, на котором проверяется объект: ограничения схемы — этап 2, доменные правила и их отказ в HTTP-конверте — этап 4, постановка задачи и публикация результата — этап 5, поведение настоящего браузера — уровень 2 (`ARCHITECTURE.md` §14.3.2);
+- `inject`-тест не заменяет browser-level проверку: TC-16-10…TC-16-13 исполняются настоящим браузером и не могут быть объявлены закрытыми по результатам уровня 1;
+- один кейс может входить в наборы разных этапов, если на каждом этапе проверяется разный уровень ответственности или разные перечисленные в кейсе операции; разбиение по кейсам для групп TC-02, TC-04, TC-05, TC-10, TC-11, TC-15 и TC-16 приведено в `docs/TEST_SPECIFICATION.md` §21.3, для остальных групп действует распределение, зафиксированное в `docs/TEST_SPECIFICATION.md` §21 и в этапных разделах 7.4—7.13.
 
 ### 10.7. Изоляция и детерминированность
 
@@ -1241,16 +1251,16 @@ Foundation начинается не с кода, а с setup gate — подэ�
 |---:|---|---|---|---|
 | 0 | ADR-003, ADR-017 | REQ-16, REQ-20 | R-01, R-18 | — (процедурные проверки) |
 | 1 | ADR-002, ADR-016, ADR-021, ADR-031 | REQ-20, REQ-29 | R-12, R-28, R-47, R-53 | TC-03-01…TC-03-06 |
-| 2 | ADR-005, ADR-023, ADR-033, ADR-041, ADR-049 | REQ-11, REQ-31, REQ-38, REQ-46 | R-15, R-32, R-39, R-55, R-66 | TC-01-01…TC-01-08, TC-05-01…TC-05-11, TC-08-01…TC-08-08, TC-12-01…TC-12-11 |
-| 3 | ADR-004, ADR-013, ADR-014, ADR-030, ADR-045 | REQ-12, REQ-28, REQ-42 | R-30, R-50, R-51, R-52, R-70 | TC-02-01…TC-02-11, TC-16-01…TC-16-09, TC-16-14 |
-| 4 | ADR-020, ADR-022, ADR-032, ADR-033, ADR-035, ADR-038, ADR-039, ADR-044 | REQ-02, REQ-04, REQ-07, REQ-19, REQ-25, REQ-30, REQ-31, REQ-36, REQ-37, REQ-41 | R-45, R-54, R-55, R-58, R-61, R-62, R-63, R-64, R-69 | TC-04-01…TC-04-10, TC-07-01…TC-07-07, TC-10-01…TC-10-09, TC-11-01…TC-11-11, TC-15-01…TC-15-05 |
-| 5 | ADR-009, ADR-034, ADR-043, ADR-047 | REQ-08, REQ-32, REQ-40, REQ-44 | R-16, R-17, R-29, R-56, R-57, R-68, R-72 | TC-06-01…TC-06-12, TC-14-01…TC-14-18 |
-| 6 | ADR-001, ADR-012, ADR-016, ADR-034, ADR-047 | REQ-01, REQ-02, REQ-04, REQ-08, REQ-13, REQ-14, REQ-17, REQ-28, REQ-32, REQ-40, REQ-42, REQ-44 | R-10, R-17, R-30, R-34, R-56 | browser E2E среза; TC-16-01…TC-16-13 |
-| 7 | ADR-006, ADR-013, ADR-027, ADR-037, ADR-042, ADR-046, ADR-048 | REQ-05, REQ-13, REQ-24, REQ-35, REQ-39, REQ-43, REQ-45 | R-10, R-11, R-43, R-60, R-67, R-71, R-73, R-74, R-75 | TC-09-01…TC-09-10, TC-13-01…TC-13-19, TC-17-01…TC-17-12 |
-| 8 | ADR-008, ADR-029 | REQ-06, REQ-27, REQ-38 | R-09, R-37, R-48, R-49 | TC-01-01…TC-01-08, TC-12-06 |
+| 2 | ADR-005, ADR-023, ADR-033, ADR-041, ADR-049 | REQ-11, REQ-31, REQ-38, REQ-46 | R-15, R-32, R-39, R-55, R-66 | TC-01-01…TC-01-08, TC-05-01…TC-05-09, TC-05-11, TC-08-01…TC-08-08, TC-12-01…TC-12-11 |
+| 3 | ADR-004, ADR-013, ADR-014, ADR-030, ADR-045 | REQ-12, REQ-28, REQ-42 | R-30, R-50, R-51, R-52, R-70 | TC-02-01…TC-02-05, TC-02-07, TC-02-10, TC-02-11, TC-16-01…TC-16-09, TC-16-14 |
+| 4 | ADR-020, ADR-022, ADR-032, ADR-033, ADR-035, ADR-038, ADR-039, ADR-044 | REQ-02, REQ-04, REQ-07, REQ-19, REQ-25, REQ-30, REQ-31, REQ-36, REQ-37, REQ-41 | R-45, R-54, R-55, R-58, R-61, R-62, R-63, R-64, R-69 | TC-04-01…TC-04-04, TC-04-09, TC-04-10, TC-05-10, TC-07-01…TC-07-07, TC-10-01…TC-10-04, TC-10-09, TC-11-01…TC-11-07, TC-11-09…TC-11-11, TC-15-01…TC-15-05 |
+| 5 | ADR-009, ADR-034, ADR-043, ADR-047 | REQ-08, REQ-32, REQ-40, REQ-44 | R-16, R-17, R-29, R-56, R-57, R-68, R-72 | TC-04-05…TC-04-08, TC-06-01…TC-06-12, TC-10-05, TC-10-08, TC-14-01…TC-14-18, TC-15-06, TC-15-07 |
+| 6 | ADR-001, ADR-012, ADR-016, ADR-034, ADR-047 | REQ-01, REQ-02, REQ-04, REQ-08, REQ-13, REQ-14, REQ-17, REQ-28, REQ-32, REQ-40, REQ-42, REQ-44 | R-10, R-17, R-30, R-34, R-56 | browser E2E среза; TC-16-10…TC-16-12 |
+| 7 | ADR-006, ADR-013, ADR-027, ADR-037, ADR-042, ADR-046, ADR-048 | REQ-05, REQ-13, REQ-24, REQ-35, REQ-39, REQ-43, REQ-45 | R-10, R-11, R-43, R-60, R-67, R-71, R-73, R-74, R-75 | TC-02-08, TC-09-01…TC-09-10, TC-11-08, TC-13-01…TC-13-19, TC-17-01…TC-17-12 |
+| 8 | ADR-008, ADR-029 | REQ-06, REQ-27, REQ-38 | R-09, R-37, R-48, R-49 | TC-01-01…TC-01-08, TC-10-06 (canonical approve), TC-11-06 (файл canonical version), TC-12-06 |
 | 9 | ADR-010, ADR-012, ADR-024, ADR-025, ADR-026, ADR-031, ADR-036 | REQ-09, REQ-14, REQ-21, REQ-22, REQ-23, REQ-29, REQ-34 | R-02, R-04, R-40, R-41, R-42, R-59 | TC-03-01…TC-03-06, TC-08-01…TC-08-10 |
 | 10 | ADR-013, ADR-016, ADR-030, ADR-045 | REQ-12, REQ-17, REQ-28, REQ-42 | R-12, R-30, R-34, R-50, R-52 | TC-16-13; browser E2E маршрутов |
-| 11 | ADR-018, ADR-024, ADR-028, ADR-031 | REQ-14, REQ-18, REQ-21, REQ-26, REQ-29 | R-19, R-25, R-27, R-46, R-53, R-65, R-70 | полный acceptance matrix |
+| 11 | ADR-018, ADR-024, ADR-028, ADR-031 | REQ-14, REQ-18, REQ-21, REQ-26, REQ-29 | R-19, R-25, R-27, R-46, R-53, R-65, R-70 | полный acceptance matrix; закрытие browser-level набора TC-16-10…TC-16-13 |
 
 ### 15.3. Приложение B. Обнаруженные расхождения и выполненные синхронизации
 
