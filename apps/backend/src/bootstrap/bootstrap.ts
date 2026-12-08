@@ -22,6 +22,7 @@ import { createClock, createLogger, type Clock } from '../infrastructure/index.j
 import { createAuditModule, type AuditModule } from '../modules/audit/index.js';
 import { readApplicationVersion } from './app-info.js';
 import { buildApp } from './build-app.js';
+import { createBackendComposition, type BackendComposition } from './composition.js';
 
 export interface BootstrapOptions {
   /** Окружение. По умолчанию — `process.env`. */
@@ -64,6 +65,12 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
     const appVersion = readApplicationVersion();
     const startedAt = clock.now();
 
+    const composition = createBackendComposition({
+      client: connection.client,
+      clock,
+      storageRoot: config.storageRoot,
+    });
+
     const app = buildApp({
       config,
       connection,
@@ -71,9 +78,12 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
       clock,
       startedAt,
       appVersion,
+      composition,
     });
 
     const audit = createAuditModule({ client: connection.client, clock });
+
+    reportOutputProfileDiagnostics(logger, composition);
 
     let shuttingDown = false;
     const shutdown = async (): Promise<void> => {
@@ -107,4 +117,35 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
 /** Останавливает runtime. Отдельная функция — публичная граница lifecycle. */
 export async function shutdown(runtime: BackendRuntime): Promise<void> {
   await runtime.shutdown();
+}
+
+/**
+ * Пишет в лог расхождения master-профиля с рабочим холстом.
+ *
+ * Расхождение не мешает старту: данные принадлежат пользователю, а повреждённая
+ * строка не должна превращать студию в неработоспособное состояние. Сообщение
+ * содержит только идентификаторы проекта и профиля и ожидаемые/фактические
+ * значения растра — безопасные машинные данные.
+ */
+function reportOutputProfileDiagnostics(
+  logger: pino.Logger,
+  composition: BackendComposition,
+): void {
+  const diagnostics = composition.collectOutputProfileDiagnostics();
+  if (diagnostics.length === 0) {
+    return;
+  }
+
+  for (const diagnostic of diagnostics) {
+    logger.warn(
+      {
+        event: 'output_profile.master_mismatch',
+        projectId: diagnostic.projectId,
+        profileId: diagnostic.profileId,
+        expected: diagnostic.expected,
+        actual: diagnostic.actual,
+      },
+      'растр master-профиля не совпадает с рабочим холстом проекта',
+    );
+  }
 }

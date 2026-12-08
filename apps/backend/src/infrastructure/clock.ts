@@ -17,3 +17,13 @@ export function createClock(): Clock {
     },
   };
 }
+
+/**
+ * Форматирует момент времени для ответа API.
+ *
+ * В БД время хранится в Unix epoch (миллисекунды), в JSON-ответе используется
+ * ISO-8601 в UTC: формат однозначен и не зависит от локали клиента.
+ */
+export function toIsoTimestamp(epochMilliseconds: number): string {
+  return new Date(epochMilliseconds).toISOString();
+}

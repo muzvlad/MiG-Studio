@@ -12,6 +12,12 @@ import type { ManagedConnection } from '@mig-studio/database';
 import type { BackendApp } from '../backend-app.js';
 import type { BackendConfig } from '../config.js';
 import { createHealthService, registerHealthRoutes } from '../modules/health/index.js';
+import { registerCharacterRoutes } from '../modules/characters/index.js';
+import {
+  registerEpisodeRoutes,
+  registerSceneRoutes,
+} from '../modules/episodes/index.js';
+import { registerProjectRoutes } from '../modules/projects/index.js';
 import {
   generateRequestId,
   registerErrorHandling,
@@ -19,6 +25,10 @@ import {
   registerRequestLogging,
 } from '../http/index.js';
 import type { Clock } from '../infrastructure/clock.js';
+import {
+  createBackendComposition,
+  type BackendComposition,
+} from './composition.js';
 
 /** Предел тела JSON-запроса: тело больше лимита даёт `413 PAYLOAD_TOO_LARGE`. */
 export const DEFAULT_JSON_BODY_LIMIT = 1024 * 1024;
@@ -30,6 +40,13 @@ export interface BuildAppOptions {
   readonly clock: Clock;
   readonly startedAt: number;
   readonly appVersion: string;
+  /**
+   * Готовая композиция доменного ядра.
+   *
+   * Если не передана, она собирается здесь: тесты и production используют один
+   * и тот же путь сборки, а подмена композиции возможна только явным переданием.
+   */
+  readonly composition?: BackendComposition;
 }
 
 export function buildApp(options: BuildAppOptions): BackendApp {
@@ -57,6 +74,24 @@ export function buildApp(options: BuildAppOptions): BackendApp {
     version: options.appVersion,
   });
   registerHealthRoutes(app, healthService);
+
+  const composition =
+    options.composition ??
+    createBackendComposition({
+      client: options.connection.client,
+      clock: options.clock,
+      storageRoot: options.config.storageRoot,
+    });
+
+  registerProjectRoutes(app, {
+    projects: composition.projects,
+    bible: composition.bible,
+    productionSettings: composition.productionSettings,
+    outputProfiles: composition.outputProfiles,
+  });
+  registerEpisodeRoutes(app, { episodes: composition.episodes });
+  registerSceneRoutes(app, { scenes: composition.scenes });
+  registerCharacterRoutes(app, { characters: composition.characters });
 
   return app;
 }

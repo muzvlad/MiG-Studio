@@ -173,3 +173,90 @@ export function countRows(harness, table) {
     .get();
   return row.count;
 }
+
+/** Заголовки изменяющего запроса: perimeter требует `X-Mig-Request`. */
+export const MUTATION_HEADERS = { 'x-mig-request': '1' };
+
+/**
+ * Создаёт проект через API.
+ *
+ * Проект создаётся доменным сервисом: в БД появляются `projects`,
+ * `project_bible`, `production_settings` и два `output_profiles`.
+ */
+export async function createProject(harness, body = { name: 'Тестовый проект' }) {
+  const response = await inject(harness, {
+    method: 'POST',
+    url: '/api/v1/projects',
+    headers: MUTATION_HEADERS,
+    payload: body,
+  });
+  assert.equal(response.statusCode, 201, response.body);
+  return response.json();
+}
+
+/**
+ * Создаёт фикстуру задачи напрямую в БД.
+ *
+ * Job Manager появляется на этапе 5, поэтому сценарии доменного этапа создают
+ * строки `jobs` и `job_logs` напрямую (`docs/IMPLEMENTATION_PLAN.md` §7.6).
+ */
+export function insertJobFixture(harness, job) {
+  const sqlite = harness.temporary.connection.sqlite;
+  const now = job.createdAt ?? 1;
+
+  sqlite
+    .prepare(
+      `INSERT INTO jobs (
+         id, project_id, episode_id, scene_id, type, status, progress,
+         input_json, output_json, error_code, error_message, attempts, max_attempts,
+         cancel_requested_at, worker_id, protocol_version, idempotency_key,
+         created_at, started_at, finished_at, heartbeat_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      job.id,
+      job.projectId ?? null,
+      job.episodeId ?? null,
+      job.sceneId ?? null,
+      job.type ?? 'render',
+      job.status,
+      job.progress ?? 0,
+      job.inputJson ?? '{}',
+      job.outputJson ?? null,
+      job.errorCode ?? null,
+      job.errorMessage ?? null,
+      job.attempts ?? 0,
+      job.maxAttempts ?? 1,
+      job.cancelRequestedAt ?? null,
+      job.workerId ?? null,
+      job.protocolVersion ?? null,
+      job.idempotencyKey ?? null,
+      now,
+      job.startedAt ?? null,
+      job.finishedAt ?? null,
+      job.heartbeatAt ?? null,
+    );
+
+  if (job.logs !== undefined) {
+    for (const log of job.logs) {
+      sqlite
+        .prepare(
+          'INSERT INTO job_logs (job_id, level, message, data_json, attempt_id, created_at) ' +
+            'VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run(job.id, log.level ?? 'info', log.message, log.dataJson ?? null, null, now);
+    }
+  }
+
+  return job.id;
+}
+
+/** Читает строки таблицы как объекты. */
+export function selectRows(harness, sql, ...parameters) {
+  return harness.temporary.connection.sqlite.prepare(sql).all(...parameters);
+}
+
+/** Читает одну строку таблицы. */
+export function selectRow(harness, sql, ...parameters) {
+  return harness.temporary.connection.sqlite.prepare(sql).get(...parameters);
+}

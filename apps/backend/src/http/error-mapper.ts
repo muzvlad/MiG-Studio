@@ -9,6 +9,7 @@
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { BackendApp } from '../backend-app.js';
+import { DomainError } from '../modules/domain-error.js';
 import {
   API_ERROR_HTTP_STATUS,
   apiErrorResponseSchema,
@@ -30,6 +31,27 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   NOT_FOUND: 'Запрошенный ресурс не найден.',
   METHOD_NOT_ALLOWED: 'Метод не поддерживается для этого ресурса.',
   INTERNAL_ERROR: 'Внутренняя ошибка сервера.',
+  DOMAIN_VALIDATION_FAILED: 'Входные данные нарушают доменные правила.',
+  CROSS_PROJECT_REFERENCE: 'Ссылка пересекает границу проекта.',
+  PROJECT_ARCHIVED: 'Проект архивирован: изменяющие операции запрещены.',
+  PROJECT_ARCHIVE_BLOCKED: 'Архивирование заблокировано активными задачами.',
+  EPISODE_NUMBER_CONFLICT: 'Номер эпизода уже занят в проекте.',
+  EPISODE_DELETE_BLOCKED: 'Удаление эпизода заблокировано активными задачами.',
+  EPISODE_DELETE_NOT_ALLOWED: 'Эпизод можно удалить только в статусе idea.',
+  EPISODE_DELETE_FAILED: 'Не удалось удалить эпизод.',
+  SCENE_DELETE_BLOCKED: 'Удаление сцены заблокировано активными задачами.',
+  SCENE_DELETE_FAILED: 'Не удалось удалить сцену.',
+  SCENE_ORDER_CONFLICT: 'Порядковый номер сцены уже занят в эпизоде.',
+  CHARACTER_NAME_CONFLICT: 'Имя персонажа уже занято в проекте.',
+  OUTPUT_PROFILE_ROLE_CONFLICT: 'В проекте уже есть активный профиль этой роли.',
+  OUTPUT_PROFILE_NAME_CONFLICT: 'Имя активного профиля уже занято в проекте.',
+  OUTPUT_PROFILE_MASTER_MISMATCH:
+    'Растр master-профиля не совпадает с рабочим холстом проекта.',
+  OUTPUT_PROFILE_ASPECT_MISMATCH: 'Соотношение сторон не соответствует роли профиля.',
+  OUTPUT_PROFILE_ROLE_MISSING: 'В проекте нет активного профиля требуемой роли.',
+  OUTPUT_PROFILE_WRITE_FAILED: 'Не удалось записать профиль выдачи.',
+  MASTER_FORMAT_IMMUTABLE: 'Master-формат проекта не настраивается.',
+  MASTER_ASPECT_RATIO_NOT_ALLOWED: 'Master-профиль поддерживает только соотношение 16:9.',
 };
 
 /**
@@ -95,6 +117,15 @@ function mapError(error: unknown): MappedError {
     return {
       code: error.code,
       message: error.message,
+      details: error.details,
+      statusCode: API_ERROR_HTTP_STATUS[error.code],
+    };
+  }
+
+  if (error instanceof DomainError) {
+    return {
+      code: error.code,
+      message: error.domainMessage ?? SAFE_MESSAGES[error.code],
       details: error.details,
       statusCode: API_ERROR_HTTP_STATUS[error.code],
     };

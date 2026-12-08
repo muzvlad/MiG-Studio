@@ -270,6 +270,7 @@ GET    /projects/:projectId/production-settings
 PUT    /projects/:projectId/production-settings
 
 GET    /projects/:projectId/output-profiles
+POST   /projects/:projectId/output-profiles
 GET    /projects/:projectId/output-profiles/:profileId
 PATCH  /projects/:projectId/output-profiles/:profileId
 POST   /projects/:projectId/output-profiles/:profileId/archive
@@ -304,6 +305,7 @@ POST   /episodes/:episodeId/scenes
 GET    /scenes/:sceneId
 PATCH  /scenes/:sceneId
 DELETE /scenes/:sceneId
+POST   /scenes/:sceneId/characters
 
 GET    /jobs
 POST   /jobs
@@ -333,6 +335,10 @@ PATCH  /voices/:voiceId
 `POST /canonical-assets/:canonicalAssetId/versions/:versionId/restore` возвращает архивированную версию в статус `approved`. Запрос отклоняется с `409 CANONICAL_VERSION_SUPERSEDED`, если другая версия уже approved: две approved version одновременно недопустимы (ADR-029).
 
 `PATCH /projects/:projectId/output-profiles/:profileId` изменяет профиль и увеличивает `revision`; выполняющийся или завершённый render job не затрагивается, потому что job работает по snapshot'у профиля (ADR-032).
+
+`POST /projects/:projectId/output-profiles` создаёт профиль выдачи: роль, соотношение сторон, растр, контейнер, кодек, битрейт, настройки субтитров и политику перекадрирования. Ответ — `201` с полным описанием профиля. Доменные ограничения возвращают собственные коды (`409`), а не общую ошибку валидации.
+
+`POST /scenes/:sceneId/characters` связывает сцену с персонажем. Связь не может пересечь границу проектов: персонаж другого проекта отклоняется с `409 CROSS_PROJECT_REFERENCE` независимо от того, прошло ли тело запроса через frontend, API-клиент или прямой HTTP-вызов (ADR-033). Повторная связь с тем же персонажем идемпотентна и не создаёт дублей.
 
 ### 6.2.1. Health и version
 
@@ -448,6 +454,30 @@ PATCH  /voices/:voiceId
 | `QUARANTINE_CHECKSUM_MISMATCH` | 409 | checksum файла карантина не совпал с манифестом до возврата (раздел 8.4.4, ADR-048) |
 
 События `DELETE_SOURCE_NOT_EMPTY` и `SYMLINK_SKIPPED` не являются HTTP-отказами: они фиксируются в `audit_logs` и в diagnostics, а операция удаления при этом продолжает выполняться по правилам разделов 8.4.3 и 8.4.4.
+
+Коды доменного ядра (этап 4 «Доменное ядро backend») добавлены в реестр `packages/contracts/src/errors.ts` вместе с модулями, которые их вводят:
+
+| Код | HTTP | Источник |
+|---|---:|---|
+| `DOMAIN_VALIDATION_FAILED` | 422 | нарушение доменной границы входных данных (граница Bible, ADR-035) |
+| `CROSS_PROJECT_REFERENCE` | 409 | ссылка пересекает границу проекта (раздел 7.5, ADR-033) |
+| `PROJECT_ARCHIVED` | 409 | изменяющая операция в архивном проекте (раздел 7.1, ADR-038) |
+| `PROJECT_ARCHIVE_BLOCKED` | 409 | архивирование при `running` job (раздел 7.1, ADR-038) |
+| `EPISODE_NUMBER_CONFLICT` | 409 | `episode_number` уже занят в проекте (раздел 7.4) |
+| `EPISODE_DELETE_BLOCKED` | 409 | удаление эпизода при `queued`/`running` job (раздел 7.4) |
+| `EPISODE_DELETE_NOT_ALLOWED` | 409 | удаление эпизода в статусе, отличном от `idea` (раздел 7.4) |
+| `EPISODE_DELETE_FAILED` | 500 | отказ транзакции удаления эпизода (раздел 7.4) |
+| `SCENE_DELETE_BLOCKED` | 409 | удаление сцены при `queued`/`running` job (раздел 7.5, ADR-039) |
+| `SCENE_DELETE_FAILED` | 500 | отказ транзакции удаления сцены (раздел 7.5, ADR-039) |
+| `SCENE_ORDER_CONFLICT` | 409 | `sort_order` уже занят в эпизоде (раздел 7.5) |
+| `CHARACTER_NAME_CONFLICT` | 409 | имя персонажа уже занято в проекте (`docs/DATABASE_SCHEMA.md` §4.3) |
+| `OUTPUT_PROFILE_ROLE_CONFLICT` | 409 | активный профиль той же роли уже существует (раздел 7.6, ADR-032) |
+| `OUTPUT_PROFILE_NAME_CONFLICT` | 409 | имя активного профиля уже занято в проекте (раздел 7.6, ADR-032) |
+| `OUTPUT_PROFILE_MASTER_MISMATCH` | 409 | растр master-профиля разошёлся с Production Settings (раздел 7.6, ADR-032) |
+| `OUTPUT_PROFILE_ROLE_MISSING` | 409 | в проекте нет активного профиля требуемой роли (раздел 7.6, ADR-032) |
+| `OUTPUT_PROFILE_WRITE_FAILED` | 500 | отказ записи профиля, транзакция откатывается (раздел 7.6, ADR-032) |
+
+`MASTER_FORMAT_IMMUTABLE`, `MASTER_ASPECT_RATIO_NOT_ALLOWED` и `OUTPUT_PROFILE_ASPECT_MISMATCH` входят в доменное ядро этапа 4 и перечислены выше вместе с решениями ADR-041…ADR-046.
 
 ### 6.4. Runtime и порты
 

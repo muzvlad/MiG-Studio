@@ -287,6 +287,32 @@ Render Adapter остаётся обязательным интерфейсом 
 
 Матрица по кейсам — `docs/TEST_SPECIFICATION.md` §21.3. Отчёт: `docs/reports/STAGE_04_DOCUMENTATION_CONSISTENCY_REPORT.md`; спецификация: `docs/specs/archives/013-stage-04-documentation-consistency.md`.
 
+### 5.8. Статус Stage 4: Доменное ядро backend (08.12.2026)
+
+Подэтапы 1.5, 1.6 и 1.19 закрыты в части доменного уровня, подэтап 1.16 — в части политики архивирования, подэтап 1.26 — в части master-формата и ролей профилей. Реализованы: модули `projects` (проект, Project Bible, Production Settings, Output Profiles), `episodes` (эпизоды и сцены), `characters` (CRUD персонажей); узкий порт зависимостей домена от задач в `modules/jobs` (Job Manager появляется на этапе 5); файловая раскладка каталогов проекта и эпизода; доменный разбор входа и маппинг доменных отказов в конверт §6.3; сборка доменного ядра в `bootstrap/composition.ts` с подключением доменных маршрутов в `build-app.ts`.
+
+| Правило | Реализация | Код отказа |
+|---|---|---|
+| Создание проекта — одна транзакция (`projects`, `project_bible`, `production_settings`, два `output_profiles`, `audit_logs`), при ошибке commit удаляется созданный пустой каталог | `modules/projects/project-service.ts`, `infrastructure/storage-layout.ts` | — |
+| Technical параметры производства не принимаются в Bible; правила работы с персонажами разрешены | `packages/contracts/src/bible.ts`, `modules/projects/bible-service.ts` | `422 DOMAIN_VALIDATION_FAILED` |
+| Master-холст `1920×1080`/`16:9` неизменяем | `modules/projects/production-settings-service.ts` | `409 MASTER_FORMAT_IMMUTABLE`, `409 MASTER_ASPECT_RATIO_NOT_ALLOWED` |
+| Роль профиля жёстко связана с соотношением сторон, растр master-профиля сверяется с Production Settings, одна активная роль | `modules/projects/output-profile-service.ts` | `409 OUTPUT_PROFILE_ASPECT_MISMATCH`, `409 OUTPUT_PROFILE_MASTER_MISMATCH`, `409 OUTPUT_PROFILE_ROLE_CONFLICT`, `409 OUTPUT_PROFILE_NAME_CONFLICT`, `500 OUTPUT_PROFILE_WRITE_FAILED` |
+| `episode_number` уникален внутри проекта и повторяем в другом проекте | `modules/episodes/episode-service.ts` | `409 EPISODE_NUMBER_CONFLICT` |
+| Удаление эпизода разрешено только для статуса `idea`; при активных job блокируется | `modules/episodes/episode-service.ts` | `409 EPISODE_DELETE_NOT_ALLOWED`, `409 EPISODE_DELETE_BLOCKED`, `500 EPISODE_DELETE_FAILED` |
+| Удаление сцены не затрагивает завершённые jobs, audit logs и canonical materials; `queued`/`running` job блокирует удаление | `modules/episodes/scene-service.ts` | `409 SCENE_DELETE_BLOCKED`, `500 SCENE_DELETE_FAILED`, `409 SCENE_ORDER_CONFLICT` |
+| Межпроектная ссылка через API отклоняется | `modules/episodes/scene-service.ts` | `409 CROSS_PROJECT_REFERENCE` |
+| Архивирование идемпотентно; `running` job блокирует, `queued` отменяется в той же транзакции; в архивном проекте изменяющие операции запрещены, чтение разрешено; `unarchive` возвращает `active` без потери данных | `modules/projects/project-service.ts`, `modules/projects/project-access.ts` | `409 PROJECT_ARCHIVE_BLOCKED`, `409 PROJECT_ARCHIVED` |
+
+Все 19 доменных кодов добавлены в единый машинный реестр `packages/contracts/src/errors.ts` (ADR-051); таблица §6.3 `docs/ARCHITECTURE.md` и список маршрутов §6.2 синхронизированы в одном изменении.
+
+Проверки этапа: `npm test` 181/181 (99 root + 82 database; 51 новый тест в пяти файлах), `npm run typecheck` 9/9, `npm run build` 9/9, `npm run check:deps` 11/11, `npm run check:sqlite` 17/17, `npm audit` — 0 уязвимостей. Инъекция отказов транзакции выполнена настоящими SQLite-триггерами на `audit_logs`; сценарии с активными задачами используют фикстуры строк `jobs`/`job_logs` напрямую в тестовой БД.
+
+Что осталось за рамками этапа: Job Manager и Worker Protocol (TC-04-05…TC-04-08, TC-10-05, TC-10-08, TC-15-06, TC-15-07) — этап 5; Asset Manager, карантин и файловые части TC-11-06, TC-11-07, TC-10-06, TC-10-07 — этапы 7 и 8; canonical workflow — этап 8; browser-level TC-16-10…TC-16-12 — этап 6; экспорт проекта — вне Foundation.
+
+Открытые вопросы для владельца: этап TC-15-06/TC-15-07 (fake render adapter на этапе 5 или этап Roadmap «Animation and Render»); этап Roadmap для экспорта проекта (часть TC-10-07); подтверждение закрытия browser-level TC-16-10…TC-16-12 на этапе 6.
+
+Отчёт: `docs/reports/STAGE_04_REPORT.md`; спецификация: `docs/specs/archives/014-stage-4-backend-domain.md`. Статус: **READY FOR STAGE 5**.
+
 ## 6. Стратегия тестирования
 
 ### 6.1. Уровни

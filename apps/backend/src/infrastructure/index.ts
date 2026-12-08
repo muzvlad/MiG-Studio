@@ -1,4 +1,4 @@
-export { createClock, type Clock } from './clock.js';
+export { createClock, toIsoTimestamp, type Clock } from './clock.js';
 export {
   BACKEND_SERVICE_NAME,
   LOG_LEVEL_VALUES,
@@ -14,3 +14,8 @@ export {
   type ProcessRunResult,
   type ProcessRunner,
 } from './process-runner.js';
+export {
+  PROJECTS_DIRECTORY_NAME,
+  createStorageLayout,
+  type StorageLayout,
+} from './storage-layout.js';
