@@ -31,6 +31,8 @@ export async function loadModules() {
     bootstrap: join(backendDist, 'bootstrap', 'index.js'),
     infrastructure: join(backendDist, 'infrastructure', 'index.js'),
     audit: join(backendDist, 'modules', 'audit', 'index.js'),
+    jobs: join(backendDist, 'modules', 'jobs', 'index.js'),
+    integrations: join(backendDist, 'modules', 'integrations', 'index.js'),
     database: databaseDist,
   };
 
@@ -43,14 +45,16 @@ export async function loadModules() {
     }
   }
 
-  const [bootstrap, infrastructure, audit, database] = await Promise.all([
+  const [bootstrap, infrastructure, audit, jobs, integrations, database] = await Promise.all([
     import(pathToFileURL(entries.bootstrap).href),
     import(pathToFileURL(entries.infrastructure).href),
     import(pathToFileURL(entries.audit).href),
+    import(pathToFileURL(entries.jobs).href),
+    import(pathToFileURL(entries.integrations).href),
     import(pathToFileURL(entries.database).href),
   ]);
 
-  return { bootstrap, infrastructure, audit, database };
+  return { bootstrap, infrastructure, audit, jobs, integrations, database };
 }
 
 /** Конфигурация приложения для тестов. */
@@ -66,6 +70,10 @@ export function createTestConfig(overrides = {}) {
 
 /**
  * Создаёт приложение с реальной временной БД и собирает JSON-логи в массив.
+ *
+ * Job Manager по умолчанию не запускается: сценарии доменного ядра (этап 4)
+ * не должны зависеть от фонового выполнения. Тесты задач вызывают
+ * `harness.startManager()` явно.
  */
 export async function createHarness(options = {}) {
   const modules = await loadModules();
@@ -97,6 +105,17 @@ export async function createHarness(options = {}) {
   });
   const startedAt = clock.now();
 
+  const compositionOptions = {
+    client: temporary.connection.client,
+    clock,
+    storageRoot: temporary.storageRoot,
+    ...(options.workers === undefined ? {} : { workers: options.workers }),
+    ...(options.jobTimeouts === undefined ? {} : { jobTimeouts: options.jobTimeouts }),
+    ...(options.resourceGuard === undefined ? {} : { resourceGuard: options.resourceGuard }),
+  };
+
+  let composition = modules.bootstrap.createBackendComposition(compositionOptions);
+
   const build = () =>
     modules.bootstrap.buildApp({
       config,
@@ -105,10 +124,12 @@ export async function createHarness(options = {}) {
       clock,
       startedAt,
       appVersion: '0.1.0',
+      composition,
     });
 
   let app = build();
   let closed = false;
+  let managerStarted = false;
 
   return {
     modules,
@@ -121,10 +142,36 @@ export async function createHarness(options = {}) {
     get app() {
       return app;
     },
+    get composition() {
+      return composition;
+    },
+    /** Запускает Job Manager: планировщик и startup-recovery. */
+    async startManager() {
+      if (managerStarted) {
+        return;
+      }
+      managerStarted = true;
+      await composition.jobManager.start();
+    },
+    /** Останавливает Job Manager и завершает активные worker-сессии. */
+    async stopManager() {
+      if (!managerStarted) {
+        return;
+      }
+      managerStarted = false;
+      await composition.jobManager.stop();
+    },
     /** Пересобирает приложение с теми же зависимостями: имитация рестарта. */
     async rebuild() {
+      const shouldRestart = managerStarted;
+      await this.stopManager();
       await app.close();
+      composition = modules.bootstrap.createBackendComposition(compositionOptions);
       app = build();
+      if (shouldRestart) {
+        managerStarted = true;
+        await composition.jobManager.start();
+      }
       return app;
     },
     async cleanup() {
@@ -133,6 +180,7 @@ export async function createHarness(options = {}) {
       }
       closed = true;
       try {
+        await this.stopManager();
         await app.close();
       } finally {
         temporary.cleanup();
@@ -251,6 +299,43 @@ export function insertJobFixture(harness, job) {
   return job.id;
 }
 
+/**
+ * Создаёт фикстуру попытки напрямую в БД.
+ *
+ * Нужна для сценариев fencing и recovery: попытка создаётся с заданным
+ * `seq`, статусом и temp-каталогом, как будто её уже выделил Job Manager.
+ */
+export function insertAttemptFixture(harness, attempt) {
+  const sqlite = harness.temporary.connection.sqlite;
+  const now = attempt.createdAt ?? 1;
+
+  const result = sqlite
+    .prepare(
+      `INSERT INTO job_attempts (
+         seq, id, job_id, attempt_number, worker_id, status, temp_dir,
+         cancel_requested_at, started_at, finished_at, result_manifest_json,
+         created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      attempt.seq ?? null,
+      attempt.id,
+      attempt.jobId,
+      attempt.attemptNumber ?? 1,
+      attempt.workerId ?? null,
+      attempt.status ?? 'assigned',
+      attempt.tempDir ?? null,
+      attempt.cancelRequestedAt ?? null,
+      attempt.startedAt ?? null,
+      attempt.finishedAt ?? null,
+      attempt.resultManifestJson ?? null,
+      now,
+      attempt.updatedAt ?? now,
+    );
+
+  return attempt.seq ?? Number(result.lastInsertRowid);
+}
+
 /** Читает строки таблицы как объекты. */
 export function selectRows(harness, sql, ...parameters) {
   return harness.temporary.connection.sqlite.prepare(sql).all(...parameters);
@@ -259,4 +344,66 @@ export function selectRows(harness, sql, ...parameters) {
 /** Читает одну строку таблицы. */
 export function selectRow(harness, sql, ...parameters) {
   return harness.temporary.connection.sqlite.prepare(sql).get(...parameters);
+}
+
+/**
+ * Ждёт терминального статуса задачи.
+ *
+ * Тесты опрашивают API: проверяется наблюдаемое поведение, а не внутреннее
+ * состояние планировщика.
+ */
+export async function waitForJobStatus(harness, jobId, statuses, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  const expected = Array.isArray(statuses) ? statuses : [statuses];
+
+  while (Date.now() < deadline) {
+    const response = await inject(harness, {
+      method: 'GET',
+      url: `/api/v1/jobs/${jobId}`,
+    });
+    if (response.statusCode === 200) {
+      const job = response.json();
+      if (expected.includes(job.status)) {
+        return job;
+      }
+    }
+    await delay(25);
+  }
+
+  const response = await inject(harness, {
+    method: 'GET',
+    url: `/api/v1/jobs/${jobId}`,
+  });
+  throw new Error(
+    `задача ${jobId} не достигла статуса ${expected.join(',')} за ${timeoutMs} мс: ${response.body}`,
+  );
+}
+
+/** Ждёт появления записи в журнале задачи с заданным кодом. */
+export async function waitForJobLog(harness, jobId, code, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    const response = await inject(harness, {
+      method: 'GET',
+      url: `/api/v1/jobs/${jobId}/logs`,
+    });
+    if (response.statusCode === 200) {
+      const logs = response.json().items;
+      const found = logs.find((entry) => entry.data?.code === code);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    await delay(25);
+  }
+
+  throw new Error(`в журнале задачи ${jobId} не появилась запись с кодом ${code}`);
+}
+
+/** Пауза. */
+export function delay(ms) {
+  return new Promise((resolvePromise) => {
+    setTimeout(resolvePromise, ms);
+  });
 }

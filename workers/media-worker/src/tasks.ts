@@ -1,0 +1,280 @@
+/**
+ * Задачи встроенного worker'а.
+ *
+ * На этапе 5 Foundation не содержит видеокодека (ADR-024, ADR-031), поэтому
+ * `render_scene` выполняет manifest-only адаптер: worker создаёт реальный
+ * файл `render-manifest.json` с описанием композиции и применённой политики
+ * перекадрирования. Настоящее кодирование видео относится к Roadmap
+ * «Animation and Render».
+ *
+ * Worker пишет только в temp-каталог своей попытки: финальный путь результата
+ * вычисляет backend (ADR-043, ADR-047).
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { WorkerMessage, WorkerRun } from '@mig-studio/contracts';
+import { hashFile } from '@mig-studio/media-core';
+
+/** Контекст выполнения задачи. */
+export interface TaskContext {
+  readonly run: WorkerRun;
+  /** Абсолютный путь temp-каталога попытки. */
+  readonly attemptTempPath: string;
+  /** Отправка сообщения backend'у. */
+  readonly send: (message: WorkerMessage) => void;
+  /** Признак того, что задача отменена. */
+  readonly isCancelled: () => boolean;
+}
+
+/** Ошибка задачи с машинным кодом из реестра. */
+export class TaskFailure extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'TaskFailure';
+    this.code = code;
+  }
+}
+
+/**
+ * Выполняет задачу по её типу.
+ *
+ * Тип без собственного исполнителя — ошибка с кодом
+ * `RENDER_ADAPTER_UNAVAILABLE`: worker не делает вид, что умеет то, чего
+ * не умеет.
+ */
+export async function executeTask(context: TaskContext): Promise<void> {
+  switch (context.run.jobType) {
+    case 'diagnostic.demo':
+      await runDiagnosticDemo(context);
+      return;
+    case 'render_scene':
+      await runRenderScene(context);
+      return;
+    default:
+      throw new TaskFailure(
+        'RENDER_ADAPTER_UNAVAILABLE',
+        `Тип задачи не поддерживается встроенным исполнителем: ${context.run.jobType}`,
+      );
+  }
+}
+
+/**
+ * Демонстрационная задача.
+ *
+ * Задача не генерирует медиа: она пишет несколько сообщений в журнал задачи и
+ * завершается (§10.3). Небольшой служебный файл нужен для единообразия
+ * протокола: `completed` всегда содержит ссылку на результат.
+ */
+async function runDiagnosticDemo(context: TaskContext): Promise<void> {
+  const { run, send } = context;
+
+  send({
+    type: 'started',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    startedAt: new Date().toISOString(),
+  });
+
+  send({
+    type: 'log',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    level: 'info',
+    message: 'Демонстрационная задача начата',
+  });
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 50,
+    stage: 'demo',
+  });
+
+  if (context.isCancelled()) {
+    sendCancelled(context, 'Задача отменена до завершения');
+    return;
+  }
+
+  const message = readPayloadString(run.payload, 'message');
+  const fileName = 'diagnostic-demo.json';
+  const absolutePath = join(context.attemptTempPath, fileName);
+  const content = `${JSON.stringify(
+    {
+      jobId: run.jobId,
+      attempt: run.attempt,
+      attemptId: run.attemptId,
+      fencingToken: run.fencingToken,
+      message: message ?? 'Демонстрационная задача выполнена',
+      generatedAt: new Date().toISOString(),
+    },
+    null,
+    2,
+  )}\n`;
+
+  writeFileSync(absolutePath, content, 'utf8');
+  const sha256 = await hashFile(absolutePath);
+  const size = Buffer.byteLength(content, 'utf8');
+
+  send({
+    type: 'log',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    level: 'info',
+    message: 'Демонстрационная задача завершена',
+  });
+
+  send({
+    type: 'completed',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    output: [{ path: fileName, sha256, size }],
+  });
+}
+
+/**
+ * Manifest-only render.
+ *
+ * Worker записывает манифест кадра: профиль выдачи, состав ключевых объектов
+ * и политику перекадрирования. Проверку композиции выполняет backend до
+ * публикации (ADR-044): worker не имеет права объявлять адаптацию успешной.
+ */
+async function runRenderScene(context: TaskContext): Promise<void> {
+  const { run, send } = context;
+
+  send({
+    type: 'started',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    startedAt: new Date().toISOString(),
+  });
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 25,
+    stage: 'compose',
+  });
+
+  if (context.isCancelled()) {
+    sendCancelled(context, 'Задача отменена до формирования манифеста');
+    return;
+  }
+
+  const snapshot = readRecord(run.payload['outputProfileSnapshot']);
+  const composition = readRecord(run.payload['composition']);
+  const reframePolicy = readRecord(snapshot?.['reframePolicy']);
+
+  const fileName = 'render-manifest.json';
+  const absolutePath = join(context.attemptTempPath, fileName);
+  const content = `${JSON.stringify(
+    {
+      version: 1,
+      adapter: 'manifest-only',
+      jobId: run.jobId,
+      attempt: run.attempt,
+      attemptId: run.attemptId,
+      fencingToken: run.fencingToken,
+      profile: snapshot === null ? null : readRecord(snapshot),
+      composition: composition === null ? { keyObjects: [] } : composition,
+      reframe: reframePolicy,
+      generatedAt: new Date().toISOString(),
+    },
+    null,
+    2,
+  )}\n`;
+
+  writeFileSync(absolutePath, content, 'utf8');
+  const sha256 = await hashFile(absolutePath);
+  const size = Buffer.byteLength(content, 'utf8');
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 90,
+    stage: 'manifest',
+  });
+
+  send({
+    type: 'log',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    level: 'info',
+    message: 'Манифест кадра подготовлен',
+  });
+
+  send({
+    type: 'completed',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    output: [{ path: fileName, sha256, size }],
+  });
+}
+
+/** Отправляет подтверждение отмены. */
+function sendCancelled(context: TaskContext, reason: string): void {
+  const { run, send } = context;
+  send({
+    type: 'cancelled',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    reason,
+  });
+}
+
+/** Создаёт каталог попытки, если он ещё не создан. */
+export function ensureAttemptDirectory(path: string): void {
+  mkdirSync(path, { recursive: true });
+}
+
+/** Читает строковое поле полезной нагрузки. */
+function readPayloadString(payload: Record<string, unknown>, key: string): string | null {
+  const value = payload[key];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/** Читает объект из значения неизвестного типа. */
+function readRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}

@@ -28,7 +28,25 @@ import {
   type EpisodeService,
   type SceneService,
 } from '../modules/episodes/index.js';
-import { createJobDependencyRepository } from '../modules/jobs/index.js';
+import {
+  createMediaWorkerDescriptor,
+  createWorkerRegistry,
+  type WorkerRegistry,
+} from '../modules/integrations/index.js';
+import {
+  createJobAttemptRepository,
+  createJobDependencyRepository,
+  createJobLayout,
+  createJobLogRepository,
+  createJobManager,
+  createJobRepository,
+  createJobService,
+  type JobLayout,
+  type JobManager,
+  type JobManagerTimeouts,
+  type JobService,
+  type ResourceGuardOptions,
+} from '../modules/jobs/index.js';
 import {
   collectOutputProfileDiagnostics,
   createBibleRepository,
@@ -52,6 +70,18 @@ export interface BackendCompositionOptions {
   readonly clock: Clock;
   /** Корень каталогов storage: раскладка каталогов проектов и эпизодов. */
   readonly storageRoot: string;
+  /**
+   * Registry worker-процессов.
+   *
+   * По умолчанию создаётся registry со встроенным исполнителем. Подмена
+   * registry позволяет тестам использовать fixture-worker'ов, не меняя
+   * production-код.
+   */
+  readonly workers?: WorkerRegistry;
+  /** Таймауты Job Manager; значения по умолчанию — из документации. */
+  readonly jobTimeouts?: Partial<JobManagerTimeouts>;
+  /** Пороги resource guard; значения по умолчанию — из документации. */
+  readonly resourceGuard?: Partial<ResourceGuardOptions>;
 }
 
 /** Собранные сервисы доменного ядра. */
@@ -65,6 +95,14 @@ export interface BackendComposition {
   readonly episodes: EpisodeService;
   readonly scenes: SceneService;
   readonly characters: CharacterService;
+  /** Доменный сервис задач: постановка, чтение, попытки, журнал. */
+  readonly jobs: JobService;
+  /** Job Manager: планировщик, worker-сессии, retry, отмена. */
+  readonly jobManager: JobManager;
+  /** Registry worker-процессов. */
+  readonly workers: WorkerRegistry;
+  /** Раскладка каталогов задач. */
+  readonly jobLayout: JobLayout;
   /** Собирает диагностику master-профилей для стартового отчёта. */
   collectOutputProfileDiagnostics(): OutputProfileDiagnostic[];
 }
@@ -80,23 +118,62 @@ export function createBackendComposition(
   const bibleRepository = createBibleRepository();
   const productionSettingsRepository = createProductionSettingsRepository();
   const outputProfileRepository = createOutputProfileRepository();
-  const jobRepository = createJobDependencyRepository();
+  const jobDependencyRepository = createJobDependencyRepository();
   const episodeRepository = createEpisodeRepository();
   const episodeAssetRepository = createEpisodeAssetReferenceRepository();
   const sceneRepository = createSceneRepository();
   const sceneCharacterRepository = createSceneCharacterRepository();
   const characterRepository = createCharacterRepository();
 
+  const jobRepository = createJobRepository();
+  const jobAttemptRepository = createJobAttemptRepository();
+  const jobLogRepository = createJobLogRepository();
+  const jobLayout = createJobLayout(options.storageRoot);
+  const workers = options.workers ?? createDefaultWorkerRegistry();
+
+  const jobService = createJobService({
+    client: options.client,
+    jobs: jobRepository,
+    attempts: jobAttemptRepository,
+    logs: jobLogRepository,
+    projects: projectRepository,
+    outputProfiles: outputProfileRepository,
+    episodes: episodeRepository,
+    scenes: sceneRepository,
+    workers,
+    audit,
+    clock: options.clock,
+  });
+
+  const jobManager = createJobManager({
+    client: options.client,
+    jobs: jobRepository,
+    attempts: jobAttemptRepository,
+    logs: jobLogRepository,
+    layout: jobLayout,
+    storageRoot: options.storageRoot,
+    clock: options.clock,
+    audit,
+    workers,
+    service: jobService,
+    ...(options.jobTimeouts === undefined ? {} : { timeouts: options.jobTimeouts }),
+    ...(options.resourceGuard === undefined ? {} : { resourceGuard: options.resourceGuard }),
+  });
+
   return {
     audit,
     storage,
+    workers,
+    jobLayout,
+    jobs: jobService,
+    jobManager,
     projects: createProjectService({
       client: options.client,
       projects: projectRepository,
       bible: bibleRepository,
       productionSettings: productionSettingsRepository,
       outputProfiles: outputProfileRepository,
-      jobs: jobRepository,
+      jobs: jobDependencyRepository,
       audit,
       clock: options.clock,
       storage,
@@ -128,7 +205,7 @@ export function createBackendComposition(
       episodes: episodeRepository,
       episodeAssets: episodeAssetRepository,
       outputProfiles: outputProfileRepository,
-      jobs: jobRepository,
+      jobs: jobDependencyRepository,
       projects: projectRepository,
       audit,
       clock: options.clock,
@@ -140,7 +217,7 @@ export function createBackendComposition(
       sceneCharacters: sceneCharacterRepository,
       episodes: episodeRepository,
       characters: characterRepository,
-      jobs: jobRepository,
+      jobs: jobDependencyRepository,
       projects: projectRepository,
       audit,
       clock: options.clock,
@@ -160,4 +237,16 @@ export function createBackendComposition(
       );
     },
   };
+}
+
+/**
+ * Создаёт registry со встроенным исполнителем.
+ *
+ * Исполнитель описывается лениво: отсутствие собранного worker'а не должно
+ * превращаться в невозможность открыть студию (§10.6).
+ */
+function createDefaultWorkerRegistry(): WorkerRegistry {
+  const registry = createWorkerRegistry();
+  registry.register(createMediaWorkerDescriptor());
+  return registry;
 }

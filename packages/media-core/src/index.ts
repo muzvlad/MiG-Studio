@@ -6,17 +6,24 @@
  * результатов. Пакет не зависит от HTTP-фреймворка и Vue и не знает про
  * доменные таблицы БД.
  *
- * На этапе 1 зафиксирован только тип пути: реализация `hashFile`, `hashStream`,
- * `resolveStoragePath`, `canonicalizeRelativePath`, `buildDeletionManifest`,
- * `atomicMove` и `assertNoFollow` появляется вместе с Asset Manager и
- * безопасным удалением (этапы 7–8).
+ * Реализованы примитивы, необходимые публикации результата задачи (этап 5):
+ * `hashFile`, `hashStream`, `resolveStoragePath`, `canonicalizeRelativePath`,
+ * `atomicMove` и `assertNoFollow`. Построение манифеста удаления
+ * (`buildDeletionManifest`) остаётся за этапом 7.
  */
-import type { Brand } from '@mig-studio/shared';
+export type { StorageRelativePath } from './storage-path.js';
 
-/**
- * Относительный путь внутри storage root.
- *
- * Абсолютные пути и выход за пределы storage root недопустимы: это отражает
- * тип, а не runtime-проверку, которая появится вместе с `resolveStoragePath`.
- */
-export type StorageRelativePath = Brand<string, 'StorageRelativePath'>;
+export {
+  hashFile,
+  hashStream,
+} from './hashing.js';
+
+export {
+  InvalidStoragePathError,
+  assertNoFollow,
+  canonicalizeRelativePath,
+  resolveStoragePath,
+  toStorageRelativePath,
+} from './paths.js';
+
+export { FileOperationError, atomicMove, removeDirectory } from './filesystem.js';

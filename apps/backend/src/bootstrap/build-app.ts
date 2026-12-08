@@ -17,6 +17,7 @@ import {
   registerEpisodeRoutes,
   registerSceneRoutes,
 } from '../modules/episodes/index.js';
+import { registerJobRoutes } from '../modules/jobs/index.js';
 import { registerProjectRoutes } from '../modules/projects/index.js';
 import {
   generateRequestId,
@@ -92,6 +93,7 @@ export function buildApp(options: BuildAppOptions): BackendApp {
   registerEpisodeRoutes(app, { episodes: composition.episodes });
   registerSceneRoutes(app, { scenes: composition.scenes });
   registerCharacterRoutes(app, { characters: composition.characters });
+  registerJobRoutes(app, { jobs: composition.jobs, manager: composition.jobManager });
 
   return app;
 }

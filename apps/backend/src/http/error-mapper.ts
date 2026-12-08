@@ -52,6 +52,16 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   OUTPUT_PROFILE_WRITE_FAILED: 'Не удалось записать профиль выдачи.',
   MASTER_FORMAT_IMMUTABLE: 'Master-формат проекта не настраивается.',
   MASTER_ASPECT_RATIO_NOT_ALLOWED: 'Master-профиль поддерживает только соотношение 16:9.',
+  STALE_ATTEMPT_REJECTED: 'Сообщение устаревшей попытки отклонено.',
+  ATTEMPT_FENCING_VIOLATION: 'Токен попытки в сообщении не совпадает с текущим.',
+  ATTEMPT_NOT_PUBLISHABLE: 'Результат нельзя опубликовать в текущем состоянии задачи.',
+  ATTEMPT_NOT_STARTED: 'У попытки не выделен рабочий каталог.',
+  ADAPTATION_CHECK_FAILED: 'Кадр не прошёл проверку композиции адаптированного профиля.',
+  WORKER_PROTOCOL_MISMATCH: 'Worker несовместим с протоколом backend.',
+  WORKER_LOST: 'Worker перестал отвечать.',
+  RETRY_LIMIT_EXCEEDED: 'Исчерпан лимит попыток задачи.',
+  RENDER_ADAPTER_UNAVAILABLE: 'Для этого типа задачи нет доступного исполнителя.',
+  RESOURCE_GUARD_FAILED: 'Недостаточно ресурсов для запуска задачи.',
 };
 
 /**

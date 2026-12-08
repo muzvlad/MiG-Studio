@@ -124,6 +124,26 @@ export const JOB_LOG_LEVEL_VALUES = ['debug', 'info', 'warn', 'error'] as const;
 export type JobLogLevel = (typeof JOB_LOG_LEVEL_VALUES)[number];
 
 /**
+ * Тип задачи: `jobs.type` (§4.12).
+ *
+ * `jobs.type` НЕ ограничивается CHECK-constraint'ом: новые worker types должны
+ * добавляться без изменения базовой таблицы, валидный тип проверяется registry
+ * при enqueue. Перечень нужен контрактам (тело `POST /jobs`) и реестру типов
+ * модуля `jobs`: расхождение между перечнем и registry проверяется тестом.
+ */
+export const JOB_TYPE_VALUES = [
+  'generate_image',
+  'generate_audio',
+  'prepare_animation',
+  'render_scene',
+  'assemble_episode',
+  'export_video',
+  'quality_check',
+  'diagnostic.demo',
+] as const;
+export type JobType = (typeof JOB_TYPE_VALUES)[number];
+
+/**
  * Статус попытки выполнения задачи: `job_attempts.status` (§4.21).
  *
  * `publishing` — попытка захватила право на публикацию (ADR-047).

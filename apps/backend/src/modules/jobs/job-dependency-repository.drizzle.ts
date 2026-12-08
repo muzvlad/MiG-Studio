@@ -6,7 +6,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { jobs, type TransactionClient } from '@mig-studio/database';
 import type { JobStatus } from '@mig-studio/shared';
 
-import type { JobDependencyRepository, JobRecord } from './job-dependency-repository.js';
+import type { JobDependencyRecord, JobDependencyRepository } from './job-dependency-repository.js';
 
 /** Создаёт repository зависимостей домена от задач. */
 export function createJobDependencyRepository(): JobDependencyRepository {
@@ -15,7 +15,7 @@ export function createJobDependencyRepository(): JobDependencyRepository {
       executor: TransactionClient,
       projectId: string,
       statuses: readonly JobStatus[],
-    ): JobRecord[] {
+    ): JobDependencyRecord[] {
       if (statuses.length === 0) {
         return [];
       }
@@ -30,7 +30,7 @@ export function createJobDependencyRepository(): JobDependencyRepository {
       executor: TransactionClient,
       sceneId: string,
       statuses: readonly JobStatus[],
-    ): JobRecord[] {
+    ): JobDependencyRecord[] {
       if (statuses.length === 0) {
         return [];
       }
@@ -45,7 +45,7 @@ export function createJobDependencyRepository(): JobDependencyRepository {
       executor: TransactionClient,
       episodeId: string,
       statuses: readonly JobStatus[],
-    ): JobRecord[] {
+    ): JobDependencyRecord[] {
       if (statuses.length === 0) {
         return [];
       }
@@ -60,7 +60,7 @@ export function createJobDependencyRepository(): JobDependencyRepository {
       executor: TransactionClient,
       projectId: string,
       cancelledAt: number,
-    ): JobRecord[] {
+    ): JobDependencyRecord[] {
       const queued = executor
         .select()
         .from(jobs)

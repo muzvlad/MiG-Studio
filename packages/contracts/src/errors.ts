@@ -44,6 +44,16 @@ export const API_ERROR_CODE_VALUES = [
   'OUTPUT_PROFILE_WRITE_FAILED',
   'MASTER_FORMAT_IMMUTABLE',
   'MASTER_ASPECT_RATIO_NOT_ALLOWED',
+  'STALE_ATTEMPT_REJECTED',
+  'ATTEMPT_FENCING_VIOLATION',
+  'ATTEMPT_NOT_PUBLISHABLE',
+  'ATTEMPT_NOT_STARTED',
+  'ADAPTATION_CHECK_FAILED',
+  'WORKER_PROTOCOL_MISMATCH',
+  'WORKER_LOST',
+  'RETRY_LIMIT_EXCEEDED',
+  'RENDER_ADAPTER_UNAVAILABLE',
+  'RESOURCE_GUARD_FAILED',
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
@@ -57,6 +67,9 @@ export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
  *
  * Доменные коды этапа 4 (проекты, Bible, Production Settings, Output Profiles,
  * эпизоды, сцены, персонажи) добавлены вместе с модулями, которые их вводят.
+ * Коды этапа 5 (Job Manager, Worker Protocol, публикация результата) — это
+ * одновременно коды отказа API и машинные коды в `jobs.error_code`: реестр
+ * остаётся единственным списком известных кодов.
  */
 export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   REMOTE_ADDRESS_NOT_ALLOWED: 403,
@@ -91,6 +104,16 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   OUTPUT_PROFILE_WRITE_FAILED: 500,
   MASTER_FORMAT_IMMUTABLE: 409,
   MASTER_ASPECT_RATIO_NOT_ALLOWED: 409,
+  STALE_ATTEMPT_REJECTED: 409,
+  ATTEMPT_FENCING_VIOLATION: 409,
+  ATTEMPT_NOT_PUBLISHABLE: 409,
+  ATTEMPT_NOT_STARTED: 409,
+  ADAPTATION_CHECK_FAILED: 422,
+  WORKER_PROTOCOL_MISMATCH: 409,
+  WORKER_LOST: 409,
+  RETRY_LIMIT_EXCEEDED: 409,
+  RENDER_ADAPTER_UNAVAILABLE: 409,
+  RESOURCE_GUARD_FAILED: 409,
 };
 
 /**

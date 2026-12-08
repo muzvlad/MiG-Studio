@@ -1,0 +1,109 @@
+/**
+ * REST-маршруты домена задач.
+ *
+ * Группа `/jobs` из `docs/ARCHITECTURE.md` §6.2. Маршрут только разбирает вход
+ * и вызывает один use case: доменные правила живут в сервисе модуля, а
+ * выполнением задачи управляет Job Manager.
+ */
+import { jobCreateRequestSchema } from '@mig-studio/contracts';
+import { JOB_STATUS_VALUES, JOB_TYPE_VALUES } from '@mig-studio/shared';
+
+import type { BackendApp } from '../../backend-app.js';
+import { parseDomainBody, parseIdParam } from '../../http/domain-input.js';
+import { DomainError } from '../domain-error.js';
+import type { JobManager } from './job-manager.js';
+import type { JobListFilter } from './job-repository.js';
+import type { JobService } from './job-service.js';
+
+/** Зависимости маршрутов домена задач. */
+export interface JobRoutesOptions {
+  readonly jobs: JobService;
+  readonly manager: JobManager;
+}
+
+/** Регистрирует маршруты домена задач. */
+export function registerJobRoutes(app: BackendApp, options: JobRoutesOptions): void {
+  app.post('/api/v1/jobs', async (request, reply) => {
+    const input = parseDomainBody(jobCreateRequestSchema, request.body);
+    const result = options.jobs.enqueue(input);
+    return reply.status(result.created ? 201 : 200).send(result.job);
+  });
+
+  app.get('/api/v1/jobs', async (request) => {
+    const filter = parseJobListFilter(request.query);
+    return { items: options.jobs.list(filter) };
+  });
+
+  app.get('/api/v1/jobs/:jobId', async (request) => {
+    const jobId = parseIdParam(request.params, 'jobId');
+    return options.jobs.get(jobId);
+  });
+
+  app.get('/api/v1/jobs/:jobId/logs', async (request) => {
+    const jobId = parseIdParam(request.params, 'jobId');
+    return { items: options.jobs.listLogs(jobId) };
+  });
+
+  app.get('/api/v1/jobs/:jobId/attempts', async (request) => {
+    const jobId = parseIdParam(request.params, 'jobId');
+    return { items: options.jobs.listAttempts(jobId) };
+  });
+
+  app.post('/api/v1/jobs/:jobId/cancel', async (request) => {
+    const jobId = parseIdParam(request.params, 'jobId');
+    return options.manager.cancel(jobId);
+  });
+}
+
+/** Разбирает фильтр списка задач из query-параметров. */
+function parseJobListFilter(query: unknown): JobListFilter {
+  if (typeof query !== 'object' || query === null) {
+    return {};
+  }
+
+  const values = query as Record<string, unknown>;
+  const filter: {
+    projectId?: string;
+    status?: (typeof JOB_STATUS_VALUES)[number];
+    type?: (typeof JOB_TYPE_VALUES)[number];
+    limit?: number;
+  } = {};
+
+  const projectId = values['projectId'];
+  if (typeof projectId === 'string' && projectId !== '') {
+    filter.projectId = projectId;
+  }
+
+  const status = values['status'];
+  if (typeof status === 'string' && status !== '') {
+    if (!(JOB_STATUS_VALUES as readonly string[]).includes(status)) {
+      throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+        details: { issues: [{ path: 'status', message: 'Неизвестный статус задачи.' }] },
+      });
+    }
+    filter.status = status as (typeof JOB_STATUS_VALUES)[number];
+  }
+
+  const type = values['type'];
+  if (typeof type === 'string' && type !== '') {
+    if (!(JOB_TYPE_VALUES as readonly string[]).includes(type)) {
+      throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+        details: { issues: [{ path: 'type', message: 'Неизвестный тип задачи.' }] },
+      });
+    }
+    filter.type = type as (typeof JOB_TYPE_VALUES)[number];
+  }
+
+  const limit = values['limit'];
+  if (typeof limit === 'string' && limit !== '') {
+    const parsed = Number(limit);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
+      throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+        details: { issues: [{ path: 'limit', message: 'Предел должен быть целым от 1 до 500.' }] },
+      });
+    }
+    filter.limit = parsed;
+  }
+
+  return filter;
+}

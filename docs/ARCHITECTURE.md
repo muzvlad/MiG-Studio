@@ -479,6 +479,21 @@ PATCH  /voices/:voiceId
 
 `MASTER_FORMAT_IMMUTABLE`, `MASTER_ASPECT_RATIO_NOT_ALLOWED` и `OUTPUT_PROFILE_ASPECT_MISMATCH` входят в доменное ядро этапа 4 и перечислены выше вместе с решениями ADR-041…ADR-046.
 
+Коды Job Manager и Worker Protocol (этап 5) добавлены в реестр `packages/contracts/src/errors.ts` вместе с модулем `jobs`. Часть из них уже была описана в разделах 10.5.4 и 10.5.8 (`STALE_ATTEMPT_REJECTED`, `ATTEMPT_FENCING_VIOLATION`, `ATTEMPT_NOT_PUBLISHABLE`, `ATTEMPT_NOT_STARTED`, `ADAPTATION_CHECK_FAILED`), часть введена вместе с реализацией этапа. Эти коды — одновременно коды ответа API и машинные значения в `jobs.error_code`: реестр остаётся единственным списком известных кодов.
+
+| Код | HTTP | Источник |
+|---|---:|---|
+| `STALE_ATTEMPT_REJECTED` | 409 | сообщение устаревшей попытки (раздел 10.5.8, ADR-043) |
+| `ATTEMPT_FENCING_VIOLATION` | 409 | подмена fencing token в протоколе (раздел 10.5.8, ADR-043) |
+| `ATTEMPT_NOT_PUBLISHABLE` | 409 | попытка или job не в состоянии `running` (раздел 10.5.8, ADR-047) |
+| `ATTEMPT_NOT_STARTED` | 409 | у попытки не выделен temp-каталог (раздел 10.5.8, ADR-047) |
+| `ADAPTATION_CHECK_FAILED` | 422 | проверка композиции адаптированного кадра (раздел 7.6.1, ADR-044) |
+| `WORKER_PROTOCOL_MISMATCH` | 409 | нарушение протокола worker'а: несовпадение версии в handshake, неизвестный тип сообщения или нарушение схемы (раздел 10.5.1, 10.5.3, ADR-034) |
+| `WORKER_LOST` | 409 | worker не подтвердил heartbeat и исчез (раздел 10.5.4, ADR-034) |
+| `RETRY_LIMIT_EXCEEDED` | 409 | исчерпан лимит попыток повторяемой задачи (раздел 10.5.4, ADR-034) |
+| `RENDER_ADAPTER_UNAVAILABLE` | 409 | для типа задачи нет доступного исполнителя (раздел 10.2, ADR-034) |
+| `RESOURCE_GUARD_FAILED` | 409 | не пройден preflight ресурсов перед тяжёлой задачей (раздел 10.4) |
+
 ### 6.4. Runtime и порты
 
 | Режим | Процесс | Значение по умолчанию |

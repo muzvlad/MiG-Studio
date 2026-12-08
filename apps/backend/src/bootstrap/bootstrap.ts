@@ -93,6 +93,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
       shuttingDown = true;
 
       try {
+        await composition.jobManager.stop();
         await app.close();
       } finally {
         connection.close();
@@ -101,6 +102,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
     };
 
     try {
+      await composition.jobManager.start();
       await app.listen({ host: config.host, port: config.port });
     } catch (error: unknown) {
       await shutdown();
