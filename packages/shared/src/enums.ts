@@ -140,6 +140,7 @@ export const JOB_TYPE_VALUES = [
   'export_video',
   'quality_check',
   'diagnostic.demo',
+  'diagnostic.publish',
 ] as const;
 export type JobType = (typeof JOB_TYPE_VALUES)[number];
 

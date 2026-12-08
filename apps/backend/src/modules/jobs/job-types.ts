@@ -26,6 +26,7 @@ export interface JobTypeDefinition {
 /** Реестр типов задач. */
 export const JOB_TYPE_DEFINITIONS: Readonly<Record<JobType, JobTypeDefinition>> = {
   'diagnostic.demo': { type: 'diagnostic.demo', heavy: false, profileRole: null },
+  'diagnostic.publish': { type: 'diagnostic.publish', heavy: false, profileRole: null },
   render_scene: { type: 'render_scene', heavy: true, profileRole: 'master' },
   assemble_episode: { type: 'assemble_episode', heavy: true, profileRole: 'master' },
   export_video: { type: 'export_video', heavy: true, profileRole: 'master' },

@@ -80,6 +80,26 @@ export const diagnosticDemoPayloadSchema = z
 export type DiagnosticDemoPayload = z.infer<typeof diagnosticDemoPayloadSchema>;
 
 /**
+ * Полезная нагрузка инфраструктурной задачи среза.
+ *
+ * `diagnostic.publish` проверяет инфраструктуру публикации: worker записывает
+ * в temp-каталог попытки детерминированный отчёт с перечнем созданных файлов,
+ * их размерами, SHA-256 каждого файла и контрольной суммой payload. Задача не
+ * генерирует медиа и не обращается к сети (`docs/IMPLEMENTATION_PLAN.md` §8.3).
+ */
+export const diagnosticPublishPayloadSchema = z
+  .object({
+    /** Метка проверки: попадает в отчёт worker'а. */
+    label: z.string().trim().min(1).max(200).optional(),
+    /** Идентификатор объекта производства, ради которого выполняется проверка. */
+    subjectId: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+
+/** Полезная нагрузка инфраструктурной задачи среза. */
+export type DiagnosticPublishPayload = z.infer<typeof diagnosticPublishPayloadSchema>;
+
+/**
  * Ключевой объект композиции кадра.
  *
  * Координаты нормализованы: `0` — левый/верхний край кадра, `1` — правый/нижний.
@@ -124,6 +144,7 @@ export type RenderScenePayload = z.infer<typeof renderScenePayloadSchema>;
  */
 export const jobPayloadSchemas = {
   'diagnostic.demo': diagnosticDemoPayloadSchema,
+  'diagnostic.publish': diagnosticPublishPayloadSchema,
   render_scene: renderScenePayloadSchema,
   generate_image: z.record(z.string(), z.unknown()),
   generate_audio: z.record(z.string(), z.unknown()),

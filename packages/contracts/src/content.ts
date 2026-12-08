@@ -71,6 +71,12 @@ export const characterResponseSchema = z.object({
 /** Персонаж в ответе API. */
 export type CharacterResponse = z.infer<typeof characterResponseSchema>;
 
+/** Ответ на `GET /projects/:projectId/characters`: список персонажей. */
+export const characterListResponseSchema = z.array(characterResponseSchema);
+
+/** Ответ на `GET /projects/:projectId/characters`: список персонажей. */
+export type CharacterListResponse = z.infer<typeof characterListResponseSchema>;
+
 /** Тело создания эпизода. */
 export const episodeCreateRequestSchema = z.object({
   episodeNumber: z.number().int().positive(),
@@ -120,6 +126,12 @@ export const episodeResponseSchema = z.object({
 
 /** Эпизод в ответе API. */
 export type EpisodeResponse = z.infer<typeof episodeResponseSchema>;
+
+/** Ответ на `GET /projects/:projectId/episodes`: список эпизодов. */
+export const episodeListResponseSchema = z.array(episodeResponseSchema);
+
+/** Ответ на `GET /projects/:projectId/episodes`: список эпизодов. */
+export type EpisodeListResponse = z.infer<typeof episodeListResponseSchema>;
 
 /** Тело создания сцены. */
 export const sceneCreateRequestSchema = z.object({
@@ -174,6 +186,12 @@ export const sceneResponseSchema = z.object({
 
 /** Сцена в ответе API. */
 export type SceneResponse = z.infer<typeof sceneResponseSchema>;
+
+/** Ответ на `GET /episodes/:episodeId/scenes`: список сцен. */
+export const sceneListResponseSchema = z.array(sceneResponseSchema);
+
+/** Ответ на `GET /episodes/:episodeId/scenes`: список сцен. */
+export type SceneListResponse = z.infer<typeof sceneListResponseSchema>;
 
 /** Тело связывания персонажа со сценой. */
 export const sceneCharacterLinkRequestSchema = z.object({

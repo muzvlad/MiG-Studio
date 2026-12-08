@@ -64,6 +64,12 @@ export const projectResponseSchema = z.object({
 /** Проект в ответе API. */
 export type ProjectResponse = z.infer<typeof projectResponseSchema>;
 
+/** Ответ на `GET /projects`: список проектов. */
+export const projectListResponseSchema = z.array(projectResponseSchema);
+
+/** Ответ на `GET /projects`: список проектов. */
+export type ProjectListResponse = z.infer<typeof projectListResponseSchema>;
+
 /**
  * Тело обновления Production Settings.
  *
@@ -220,3 +226,9 @@ export const outputProfileResponseSchema = z.object({
 
 /** Профиль выдачи в ответе API. */
 export type OutputProfileResponse = z.infer<typeof outputProfileResponseSchema>;
+
+/** Ответ на `GET /projects/:projectId/output-profiles`: список профилей. */
+export const outputProfileListResponseSchema = z.array(outputProfileResponseSchema);
+
+/** Ответ на `GET /projects/:projectId/output-profiles`: список профилей. */
+export type OutputProfileListResponse = z.infer<typeof outputProfileListResponseSchema>;

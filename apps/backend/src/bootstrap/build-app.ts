@@ -23,7 +23,9 @@ import {
   generateRequestId,
   registerErrorHandling,
   registerPerimeter,
+  registerRenderAssets,
   registerRequestLogging,
+  registerStaticAssets,
 } from '../http/index.js';
 import type { Clock } from '../infrastructure/clock.js';
 import {
@@ -94,6 +96,11 @@ export function buildApp(options: BuildAppOptions): BackendApp {
   registerSceneRoutes(app, { scenes: composition.scenes });
   registerCharacterRoutes(app, { characters: composition.characters });
   registerJobRoutes(app, { jobs: composition.jobs, manager: composition.jobManager });
+
+  // Production-сборка студии: один сервер отдаёт API, собранный frontend и
+  // опубликованные результаты задач.
+  registerStaticAssets(app, options.config.frontendDist);
+  registerRenderAssets(app, options.config.storageRoot);
 
   return app;
 }

@@ -24,6 +24,7 @@ import {
   MUTATION_HEADERS,
   selectRow,
   selectRows,
+  waitForJobLog,
   waitForJobStatus,
 } from './lib/backend-harness.mjs';
 import { createFixtureRegistry, FAST_JOB_TIMEOUTS } from './lib/worker-fixtures.mjs';
@@ -205,8 +206,7 @@ test('TC-14-04: результат вне temp-каталога попытки �
 
   await waitForJobStatus(harness, job.id, 'running');
 
-  const entries = await logs(harness, job.id);
-  const rejection = entries.find((entry) => entry.data?.code === 'ATTEMPT_NOT_PUBLISHABLE');
+  const rejection = await waitForJobLog(harness, job.id, 'ATTEMPT_NOT_PUBLISHABLE');
   assert.ok(rejection, 'в журнале нет записи об отклонении результата');
 
   const row = selectRow(harness, 'SELECT * FROM jobs WHERE id = ?', job.id);
@@ -233,8 +233,7 @@ test('TC-14-05: позднее сообщение от устаревшей по
 
   await waitForJobStatus(harness, jobId, 'running');
 
-  const entries = await logs(harness, jobId);
-  const rejection = entries.find((entry) => entry.data?.code === 'STALE_ATTEMPT_REJECTED');
+  const rejection = await waitForJobLog(harness, jobId, 'STALE_ATTEMPT_REJECTED');
   assert.ok(rejection, 'в журнале нет записи об отклонении устаревшего сообщения');
 
   const row = selectRow(harness, 'SELECT * FROM jobs WHERE id = ?', jobId);
@@ -259,10 +258,7 @@ test('TC-14-05: сообщение с fencing token впереди текуще�
 
   await waitForJobStatus(harness, jobId, 'running');
 
-  const entries = await logs(harness, jobId);
-  const rejection = entries.find(
-    (entry) => entry.data?.code === 'ATTEMPT_FENCING_VIOLATION',
-  );
+  const rejection = await waitForJobLog(harness, jobId, 'ATTEMPT_FENCING_VIOLATION');
   assert.ok(rejection, 'в журнале нет записи о нарушении fencing token');
 
   const row = selectRow(harness, 'SELECT * FROM jobs WHERE id = ?', jobId);
@@ -276,8 +272,7 @@ test('TC-14-06: сообщение с несуществующим attempt id о
 
   await waitForJobStatus(harness, job.id, 'running');
 
-  const entries = await logs(harness, job.id);
-  const rejection = entries.find((entry) => entry.data?.code === 'STALE_ATTEMPT_REJECTED');
+  const rejection = await waitForJobLog(harness, job.id, 'STALE_ATTEMPT_REJECTED');
   assert.ok(rejection, 'в журнале нет записи об отклонении сообщения');
 
   const row = selectRow(harness, 'SELECT * FROM jobs WHERE id = ?', job.id);

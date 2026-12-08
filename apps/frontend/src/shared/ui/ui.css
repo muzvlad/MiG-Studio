@@ -1,0 +1,239 @@
+/* Общие примитивы оформления студии.
+   Здесь собраны поверхности, кнопки, поля ввода и «монтажный лист» — те
+   элементы, которые повторяются во всех разделах. Feature-модули используют
+   эти классы и не дублируют оформление (§5.2). */
+
+.studio-panel {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+}
+
+.studio-panel__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--color-line);
+}
+
+.studio-panel__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.studio-panel__note {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+}
+
+.studio-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+
+.studio-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  min-height: 2.25rem;
+  background: transparent;
+  color: var(--color-text);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.studio-button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  background: var(--color-panel-raised);
+}
+
+.studio-button:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.studio-button--primary {
+  border-color: var(--color-accent);
+  color: var(--color-ink);
+  background: var(--color-accent);
+  font-weight: 600;
+}
+
+.studio-button--primary:hover:not(:disabled) {
+  background: #e2b06d;
+  border-color: #e2b06d;
+}
+
+.studio-button--danger:hover:not(:disabled) {
+  border-color: var(--color-fail);
+  color: var(--color-fail);
+}
+
+.studio-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.studio-field__label {
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+}
+
+.studio-field__control {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-ink);
+  color: var(--color-text);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  min-height: 2.25rem;
+}
+
+.studio-field__control:focus-visible {
+  border-color: var(--color-accent);
+}
+
+.studio-field__control:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+textarea.studio-field__control {
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.studio-field__hint {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+/* Монтажный лист: строки производства с номером и метаданными. */
+.studio-sheet {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-sheet__row {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-sheet__row:first-child {
+  border-top: none;
+}
+
+.studio-sheet__index {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.studio-sheet__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.studio-sheet__meta {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+  text-align: right;
+}
+
+.studio-sheet__row--active {
+  background: rgba(216, 163, 93, 0.08);
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+/* Лента производственного состояния: проект → эпизод → сцена → задача → результат. */
+.studio-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: stretch;
+}
+
+.studio-strip__step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 9rem;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-panel-raised);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
+
+.studio-strip__step[data-state='active'] {
+  border-color: var(--color-accent);
+}
+
+.studio-strip__step[data-state='done'] {
+  border-color: rgba(95, 174, 122, 0.45);
+}
+
+.studio-strip__caption {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.studio-strip__value {
+  font-family: var(--font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.studio-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-muted {
+  color: var(--color-text-muted);
+}
+
+.studio-error {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-fail);
+  background: rgba(211, 106, 106, 0.08);
+  border-left: 2px solid var(--color-fail);
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.studio-error__code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}

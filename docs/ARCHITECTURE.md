@@ -504,6 +504,16 @@ PATCH  /voices/:voiceId
 
 Порт backend переопределяется `MIG_BACKEND_PORT`, storage root — `MIG_STORAGE_ROOT`. Storage root по умолчанию располагается вне каталога установки приложения: пользовательские данные не смешиваются с исполняемыми файлами и переживают переустановку. Defaults хранятся в backend configuration module, а не дублируются во frontend. Root command `npm run dev` поднимает оба development-процесса; `npm run build && npm start` — один production server.
 
+Production-сервер отдаёт три группы ресурсов с одного origin:
+
+| Ресурс | Путь | Источник |
+|---|---|---|
+| REST API | `/api/v1/*` | backend |
+| Собранный SPA | `/`, `/assets/*`, fallback на `index.html` | каталог `apps/frontend/dist` |
+| Опубликованные результаты задач | `/renders/*` | `<storageRoot>/renders` |
+
+Каталог собранного frontend переопределяется `MIG_FRONTEND_DIST`; пустое значение отключает раздачу SPA, и backend остаётся API-сервером. Пути внутри обоих каталогов нормализуются, выход за пределы каталога запрещён. Раздача реализована на `node:fs` без новых зависимостей.
+
 ## 7. Управление проектами, библией и эпизодами
 
 ### 7.1. Project
@@ -945,9 +955,11 @@ interface JobManager {
 
 Очередь должна переживать restart: `running` jobs, чей worker исчез, после heartbeat timeout переводятся в `failed` с понятным сообщением либо, для повторяемых render jobs, возвращаются в `queued` согласно retry policy.
 
-### 10.3. Демонстрационная задача
+### 10.3. Демонстрационные задачи
 
 Доступна задача `diagnostic.demo`, которая записывает несколько сообщений в job log и завершается. Она не генерирует медиа и не имитирует работу ComfyUI, Piper или Remotion.
+
+На этапе 6 добавлена задача `diagnostic.publish` — лёгкая задача среза, которая публикует реальный файл результата. Исполнитель `media-worker` создаёт во временном каталоге попытки файл `publish-payload.json` и детерминированный отчёт `infrastructure-report.json`: перечень созданных файлов, размер каждого, SHA-256 каждого файла и контрольная сумма payload. Профиль выдачи не требуется. Финальный путь `storage/renders/<job-id>/<basename>` вычисляет backend (ADR-043, ADR-047), наружу отдаётся относительный путь и SHA-256.
 
 ### 10.4. Resource guard
 

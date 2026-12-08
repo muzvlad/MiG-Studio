@@ -1,21 +1,24 @@
 /* Базовые токены оформления M&G Studio.
    Тёмная «монтажная» палитра: инструмент должен читаться на проекторе и в
    монтажке, а не выглядеть как визитка. Акцент один — цвет маркера на
-   монтажном листе, статусные цвета отдельны и не подменяют его. */
+   монтажном листе, статусные цвета отдельны и не подменяют его.
+   Значения палитры зафиксированы в `docs/ARCHITECTURE.md` §5.5. */
 
 :root {
   color-scheme: dark;
 
-  --color-ink: #10131a;
-  --color-panel: #171c25;
-  --color-panel-raised: #1e2431;
-  --color-line: #2b3342;
-  --color-text: #e9ebef;
-  --color-text-muted: #98a2b3;
+  --color-ink: #111315;
+  --color-panel: #181b1f;
+  --color-panel-raised: #20242a;
+  --color-line: #30363d;
+  --color-text: #f2f4f7;
+  --color-text-muted: #9ba3af;
 
-  --color-accent: #e8b04b;
-  --color-ok: #79cf9a;
-  --color-fail: #e58a72;
+  --color-accent: #d8a35d;
+  --color-ok: #5fae7a;
+  --color-warning: #d8a35d;
+  --color-fail: #d36a6a;
+  --color-info: #6fa8c7;
 
   --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
@@ -29,8 +32,9 @@
   --space-8: 2rem;
   --space-12: 3rem;
 
-  --radius-sm: 3px;
-  --radius-md: 6px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
 }
 
 *,
@@ -55,8 +59,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button {
+button,
+input,
+select,
+textarea {
   font: inherit;
+  color: inherit;
+}
+
+a {
   color: inherit;
 }
 

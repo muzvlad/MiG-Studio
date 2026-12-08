@@ -594,6 +594,8 @@ flowchart TB
 - **Обязательные тесты:** browser E2E-сценарий вертикального среза (Playwright), API-сценарий среза, restart persistence test, worker protocol test для инфраструктурной задачи, safe-error и perimeter-проверки на реальном UI-потоке.
 - **Риски:** R-34 (E2E может скрыть отсутствие canonical field на backend), R-30 (пользователь видит stack trace или абсолютный путь), R-17 (restart приводит к duplicate job execution), R-56 (job остаётся `running` после падения worker'а), R-10 (потеря связи между DB metadata и filesystem file). Меры: API и module-тесты остаются source of truth, E2E — дополнительный слой; мутации обновляют состояние только после успешного ответа сервера; safe error mapper и относительные labels в dashboard; проверка связи «файл — metadata» при каждом запуске сценария.
 
+**Статус на 08.12.2026:** этап выполнен в границах первого вертикального среза. Реализован интерфейс студии (`apps/frontend`: app-shell, роутер, типизированный API client на контрактах, страницы обзора, проектов, Bible, персонажей, эпизодов и сцен, задач и диагностики) с состояниями загрузки, пустого состояния, доменной ошибки и недоступности backend; серверные данные — из реальных API этапов 3—5, моков нет. Добавлен тип задачи `diagnostic.publish` (контракт, registry, исполнитель в `workers/media-worker`): worker пишет `publish-payload.json` и `infrastructure-report.json` (файлы, размеры, SHA-256, checksum payload), финальный путь `storage/renders/<job-id>/<basename>` считает backend (ADR-043, ADR-047), UI показывает относительную ссылку. Production-сервер один: backend отдаёт API, собранный SPA и опубликованные результаты (`/renders/*`) с одного origin; запуск — `npm run dev` в development и `npm run build && npm start` в build. Browser E2E на `@playwright/test`: сценарий среза целиком в Chromium, restart persistence на process-уровне, offline smoke при заблокированной внешней сети, browser-level perimeter TC-16-10, TC-16-11 и TC-16-12 закрыты. `npm test` — 232/232, `npm run typecheck` и `npm run build` — 9/9, `npm run check:deps` — 11/11, `npm run check:sqlite` — 17/17, `npm audit` — 0 уязвимостей, `npm run test:e2e` — 9/9. Отчёт: `docs/reports/STAGE_06_REPORT.md`, спецификация: `docs/specs/archives/016-stage-6-frontend-vertical-slice.md`. Статус: **READY FOR STAGE 7**.
+
 ### 7.9. Этап 7. Asset Manager, карантин, манифест и recovery (подэтапы 1.7, 1.17, 1.21, 1.24, 1.28)
 
 - **Цель:** реализовать файловый домен: потоковый импорт, дубликаты, безопасное удаление через карантин с манифестом, идемпотентный recovery.
@@ -701,7 +703,7 @@ flowchart TB
 - worker сообщает `completed` со ссылками на файлы **внутри** `attemptTempDir` и их SHA-256; финальный путь worker не задаёт;
 - backend проверяет checksum, вычисляет финальный путь из `job_id` и типа job, записывает durable-манифест, выполняет rename и фиксирует результат в БД.
 
-Тип задачи предлагается назвать `diagnostic.publish` — по аналогии с `diagnostic.demo` из `docs/ARCHITECTURE.md` §10.3. **PROPOSED:** имя типа задачи; набор проверяемых инвариантов не выходит за рамки ADR-034, ADR-043 и ADR-047.
+Тип задачи называется `diagnostic.publish` — по аналогии с `diagnostic.demo` из `docs/ARCHITECTURE.md` §10.3. **РЕШЕНО на этапе 6:** имя типа зафиксировано в `packages/shared/src/enums.ts`, контракте `packages/contracts/src/jobs.ts` и registry worker'а; набор проверяемых инвариантов не выходит за рамки ADR-034, ADR-043 и ADR-047.
 
 ### 8.4. Шаги сценария и ожидаемые состояния
 

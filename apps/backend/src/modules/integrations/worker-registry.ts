@@ -97,12 +97,12 @@ export function createWorkerRegistry(): WorkerRegistry {
 export function createMediaWorkerDescriptor(): WorkerDescriptor {
   return {
     key: MEDIA_WORKER_KEY,
-    jobTypes: ['diagnostic.demo', 'render_scene'],
+    jobTypes: ['diagnostic.demo', 'diagnostic.publish', 'render_scene'],
     launch: () => ({
       command: process.execPath,
       args: [resolveMediaWorkerEntry()],
     }),
-    capabilities: ['diagnostic.demo', 'render_scene'],
+    capabilities: ['diagnostic.demo', 'diagnostic.publish', 'render_scene'],
   };
 }
 

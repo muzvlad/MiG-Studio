@@ -10,6 +10,7 @@
  * Worker пишет только в temp-каталог своей попытки: финальный путь результата
  * вычисляет backend (ADR-043, ADR-047).
  */
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -50,6 +51,9 @@ export async function executeTask(context: TaskContext): Promise<void> {
     case 'diagnostic.demo':
       await runDiagnosticDemo(context);
       return;
+    case 'diagnostic.publish':
+      await runDiagnosticPublish(context);
+      return;
     case 'render_scene':
       await runRenderScene(context);
       return;
@@ -59,6 +63,154 @@ export async function executeTask(context: TaskContext): Promise<void> {
         `Тип задачи не поддерживается встроенным исполнителем: ${context.run.jobType}`,
       );
   }
+}
+
+/**
+ * Инфраструктурная задача среза.
+ *
+ * Задача не генерирует медиа: она проверяет инфраструктуру публикации. Worker
+ * записывает в temp-каталог попытки детерминированный отчёт: перечень созданных
+ * файлов, их размеры, SHA-256 каждого файла и контрольную сумму payload
+ * (`docs/IMPLEMENTATION_PLAN.md` §8.3). Финальный путь результата вычисляет
+ * backend (ADR-043, ADR-047).
+ */
+async function runDiagnosticPublish(context: TaskContext): Promise<void> {
+  const { run, send } = context;
+
+  send({
+    type: 'started',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    startedAt: new Date().toISOString(),
+  });
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 20,
+    stage: 'prepare',
+  });
+
+  if (context.isCancelled()) {
+    sendCancelled(context, 'Задача отменена до подготовки отчёта');
+    return;
+  }
+
+  const label = readPayloadString(run.payload, 'label') ?? 'Проверка инфраструктуры публикации';
+  const subjectId = readPayloadString(run.payload, 'subjectId');
+  const payloadChecksum = createHash('sha256').update(canonicalJson(run.payload), 'utf8').digest('hex');
+
+  const artifactName = 'publish-payload.json';
+  const artifactContent = `${JSON.stringify(
+    {
+      jobId: run.jobId,
+      attempt: run.attempt,
+      attemptId: run.attemptId,
+      fencingToken: run.fencingToken,
+      label,
+      subjectId: subjectId ?? null,
+      payload: run.payload,
+    },
+    null,
+    2,
+  )}\n`;
+
+  const artifactPath = join(context.attemptTempPath, artifactName);
+  writeFileSync(artifactPath, artifactContent, 'utf8');
+  const artifactSha256 = await hashFile(artifactPath);
+  const artifactSize = Buffer.byteLength(artifactContent, 'utf8');
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 70,
+    stage: 'report',
+  });
+
+  const reportName = 'infrastructure-report.json';
+  const reportContent = `${JSON.stringify(
+    {
+      version: 1,
+      jobId: run.jobId,
+      attempt: run.attempt,
+      attemptId: run.attemptId,
+      fencingToken: run.fencingToken,
+      label,
+      subjectId: subjectId ?? null,
+      payloadChecksum,
+      files: [
+        {
+          path: artifactName,
+          size: artifactSize,
+          sha256: artifactSha256,
+        },
+      ],
+    },
+    null,
+    2,
+  )}\n`;
+
+  const reportPath = join(context.attemptTempPath, reportName);
+  writeFileSync(reportPath, reportContent, 'utf8');
+  const reportSha256 = await hashFile(reportPath);
+  const reportSize = Buffer.byteLength(reportContent, 'utf8');
+
+  send({
+    type: 'log',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    level: 'info',
+    message: 'Отчёт о проверке инфраструктуры подготовлен',
+  });
+
+  send({
+    type: 'completed',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    output: [
+      { path: artifactName, sha256: artifactSha256, size: artifactSize },
+      { path: reportName, sha256: reportSha256, size: reportSize },
+    ],
+  });
+}
+
+/** Сериализует значение в каноническом виде: ключи объектов отсортированы. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
+}
+
+/** Возвращает копию значения с отсортированными ключами объектов. */
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => sortKeys(item));
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+
+  const source = value as Record<string, unknown>;
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(source).sort()) {
+    sorted[key] = sortKeys(source[key]);
+  }
+  return sorted;
 }
 
 /**

@@ -24,6 +24,7 @@ import {
   repoRoot,
   selectRow,
   selectRows,
+  waitForJobLog,
   waitForJobStatus,
 } from './lib/backend-harness.mjs';
 import { createFixtureRegistry, FAST_JOB_TIMEOUTS } from './lib/worker-fixtures.mjs';
@@ -137,8 +138,7 @@ test('TC-06-03: сообщение неизвестного типа игнор�
 
   await waitForJobStatus(harness, job.id, 'running');
 
-  const entries = await logs(harness, job.id);
-  const rejection = entries.find((entry) => entry.data?.code === 'WORKER_PROTOCOL_MISMATCH');
+  const rejection = await waitForJobLog(harness, job.id, 'WORKER_PROTOCOL_MISMATCH');
   assert.ok(rejection, 'в журнале нет записи об отклонённом сообщении');
   assert.match(String(rejection.data.detail), /unknown_type/);
 
@@ -162,8 +162,7 @@ test('TC-06-04: сообщение с чужим jobId игнорируется'
 
   await waitForJobStatus(harness, job.id, 'running');
 
-  const entries = await logs(harness, job.id);
-  const rejection = entries.find((entry) => entry.data?.code === 'STALE_ATTEMPT_REJECTED');
+  const rejection = await waitForJobLog(harness, job.id, 'STALE_ATTEMPT_REJECTED');
   assert.ok(rejection, 'в журнале нет записи об отклонённом сообщении');
 
   const row = selectRow(harness, 'SELECT * FROM jobs WHERE id = ?', job.id);

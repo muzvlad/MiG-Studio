@@ -1,0 +1,71 @@
+/**
+ * Маршруты студии.
+ *
+ * Разделы соответствуют рабочему пространству производства (§5.4): обзор,
+ * проекты, Bible, персонажи, эпизоды, производственная страница эпизода,
+ * задачи и диагностика. Страницы загружаются лениво: первичный экран не тянет
+ * код всех разделов.
+ */
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    name: 'dashboard',
+    component: () => import('../modules/dashboard/DashboardPage.vue'),
+  },
+  {
+    path: '/projects',
+    name: 'projects',
+    component: () => import('../modules/projects/ProjectsPage.vue'),
+  },
+  {
+    path: '/projects/:projectId/bible',
+    name: 'bible',
+    component: () => import('../modules/bible/BiblePage.vue'),
+    props: true,
+  },
+  {
+    path: '/projects/:projectId/characters',
+    name: 'characters',
+    component: () => import('../modules/characters/CharactersPage.vue'),
+    props: true,
+  },
+  {
+    path: '/projects/:projectId/episodes',
+    name: 'episodes',
+    component: () => import('../modules/episodes/EpisodesPage.vue'),
+    props: true,
+  },
+  {
+    path: '/projects/:projectId/episodes/:episodeId',
+    name: 'episode',
+    component: () => import('../modules/episodes/EpisodePage.vue'),
+    props: true,
+  },
+  {
+    path: '/jobs',
+    name: 'jobs',
+    component: () => import('../modules/jobs/JobsPage.vue'),
+  },
+  {
+    path: '/jobs/:jobId',
+    name: 'job',
+    component: () => import('../modules/jobs/JobPage.vue'),
+    props: true,
+  },
+  {
+    path: '/settings',
+    name: 'settings',
+    component: () => import('../modules/settings/SettingsPage.vue'),
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    redirect: { name: 'dashboard' },
+  },
+];
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes,
+});

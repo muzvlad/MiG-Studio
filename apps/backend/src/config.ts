@@ -28,12 +28,22 @@ export const DEFAULT_STORAGE_ROOT = join(REPOSITORY_ROOT, 'storage');
 /** Dev-origin по умолчанию: Vite dev server (§6.4). */
 export const DEFAULT_DEV_ORIGINS = ['http://127.0.0.1:5173', 'http://localhost:5173'] as const;
 
+/** Каталог собранного frontend по умолчанию: production-сборка отдаётся backend'ом. */
+export const DEFAULT_FRONTEND_DIST = join(REPOSITORY_ROOT, 'apps', 'frontend', 'dist');
+
 export interface BackendConfig {
   readonly host: typeof BACKEND_HOST;
   readonly port: number;
   readonly storageRoot: string;
   readonly devOrigins: readonly string[];
   readonly logLevel: LogLevel;
+  /**
+   * Каталог собранного frontend.
+   *
+   * Пустая строка — frontend не отдаётся: backend работает как API-сервер.
+   * Это режим тестов и development без собранного клиента.
+   */
+  readonly frontendDist: string;
 }
 
 /**
@@ -52,7 +62,27 @@ export function loadBackendConfig(
     storageRoot: resolveStorageRoot(env['MIG_STORAGE_ROOT'], cwd),
     devOrigins: parseDevOrigins(env['MIG_DEV_ORIGIN']),
     logLevel: parseLogLevel(env['MIG_LOG_LEVEL']),
+    frontendDist: resolveFrontendDist(env['MIG_FRONTEND_DIST'], cwd),
   };
+}
+
+/**
+ * Разбирает каталог собранного frontend.
+ *
+ * Пустое значение отключает раздачу: backend остаётся API-сервером. Это
+ * режим тестов и development без собранного клиента. Относительный путь
+ * разрешается от каталога запуска, как и остальные пути конфигурации.
+ */
+function resolveFrontendDist(rawDist: string | undefined, cwd: string): string {
+  if (rawDist === undefined) {
+    return resolve(DEFAULT_FRONTEND_DIST);
+  }
+
+  const trimmed = rawDist.trim();
+  if (trimmed === '') {
+    return '';
+  }
+  return isAbsolute(trimmed) ? resolve(trimmed) : resolve(cwd, trimmed);
 }
 
 /** Разбирает и проверяет порт. */

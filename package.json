@@ -27,10 +27,13 @@
     "dev:backend": "npm run dev --workspace @mig-studio/backend",
     "dev:frontend": "npm run dev --workspace @mig-studio/frontend",
     "start:backend": "npm run start --workspace @mig-studio/backend",
+    "start": "npm run start --workspace @mig-studio/backend",
     "build:frontend": "npm run build --workspace @mig-studio/frontend",
-    "preview:frontend": "npm run preview --workspace @mig-studio/frontend"
+    "preview:frontend": "npm run preview --workspace @mig-studio/frontend",
+    "test:e2e": "npm run build --workspace @mig-studio/frontend && npm run build --workspace @mig-studio/backend && playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@types/node": "24.19.4",
     "typescript": "6.0.3"
   },
