@@ -24,8 +24,11 @@ import {
 } from '../modules/assets/index.js';
 import { createAuditModule, type AuditModule } from '../modules/audit/index.js';
 import {
+  createCanonicalRepository,
+  createCanonicalService,
   createCharacterRepository,
   createCharacterService,
+  type CanonicalService,
   type CharacterService,
 } from '../modules/characters/index.js';
 import {
@@ -124,6 +127,8 @@ export interface BackendComposition {
   readonly episodes: EpisodeService;
   readonly scenes: SceneService;
   readonly characters: CharacterService;
+  /** Канонический workflow: версии, отправка на проверку, утверждение. */
+  readonly canonical: CanonicalService;
   /** Каталог материалов проекта: чтение, правка, связи со сценами. */
   readonly assets: AssetService;
   /** Потоковый импорт материалов. */
@@ -161,6 +166,7 @@ export function createBackendComposition(
   const sceneRepository = createSceneRepository();
   const sceneCharacterRepository = createSceneCharacterRepository();
   const characterRepository = createCharacterRepository();
+  const canonicalRepository = createCanonicalRepository();
 
   const jobRepository = createJobRepository();
   const jobAttemptRepository = createJobAttemptRepository();
@@ -363,6 +369,16 @@ export function createBackendComposition(
       projects: projectRepository,
       audit,
       clock: options.clock,
+    }),
+    canonical: createCanonicalService({
+      client: options.client,
+      canonical: canonicalRepository,
+      characters: characterRepository,
+      assets: assetRepository,
+      projects: projectRepository,
+      audit,
+      clock: options.clock,
+      storageRoot: options.storageRoot,
     }),
     assets: assetService,
     assetImporter,

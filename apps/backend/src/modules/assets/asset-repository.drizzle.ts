@@ -176,6 +176,38 @@ export function createAssetRepository(): AssetRepository {
         (row) => row.storedPath,
       );
     },
+
+    promoteToCanonical(
+      executor: TransactionClient,
+      assetId: string,
+      patch: {
+        readonly canonicalVersionId: string;
+        readonly storedPath: string;
+        readonly status: AssetRecord['status'];
+        readonly updatedAt: number;
+      },
+    ): void {
+      executor
+        .update(assets)
+        .set({
+          isCanonical: 1,
+          canonicalVersionId: patch.canonicalVersionId,
+          storedPath: patch.storedPath,
+          status: patch.status,
+          updatedAt: patch.updatedAt,
+        })
+        .where(and(eq(assets.id, assetId), eq(assets.isCanonical, 0)))
+        .run();
+    },
+
+    findIdByCanonicalVersion(executor: TransactionClient, versionId: string): string | null {
+      const row = executor
+        .select({ id: assets.id })
+        .from(assets)
+        .where(eq(assets.canonicalVersionId, versionId))
+        .get();
+      return row?.id ?? null;
+    },
   };
 }
 

@@ -45,6 +45,7 @@ const SECTION_TITLES: Readonly<Record<string, string>> = {
   characters: 'Персонажи',
   episodes: 'Эпизоды',
   episode: 'Производство эпизода',
+  canonical: 'Канонические материалы',
   jobs: 'Задачи',
   job: 'Задача',
   settings: 'Диагностика',

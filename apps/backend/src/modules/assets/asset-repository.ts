@@ -135,6 +135,32 @@ export interface AssetRepository {
    * `stored_path`, не имеет владельца (TC-09-10).
    */
   listStoredPaths(executor: TransactionClient): string[];
+  /**
+   * Переводит ассет в projection-строку канонической версии.
+   *
+   * Перевод выполняется один раз и только для обычного ассета: содержимое
+   * (checksum, MIME, размер) не меняется, меняется только ссылка на
+   * каноническую версию и путь файла. Повторный перевод или попытка изменить
+   * содержимое projection-строки отклоняются базой данных
+   * (`trg_canonical_projection_content_immutable`).
+   */
+  promoteToCanonical(
+    executor: TransactionClient,
+    assetId: string,
+    patch: {
+      readonly canonicalVersionId: string;
+      readonly storedPath: string;
+      readonly status: ApprovalStatus;
+      readonly updatedAt: number;
+    },
+  ): void;
+  /**
+   * Возвращает идентификатор projection-строки версии или `null`.
+   *
+   * Связь двусторонняя: строка `assets` хранит `canonical_version_id`, а версия
+   * хранит путь и checksum того же файла.
+   */
+  findIdByCanonicalVersion(executor: TransactionClient, versionId: string): string | null;
 }
 
 /** Порт связи ассетов со сценами. */

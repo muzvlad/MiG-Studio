@@ -243,6 +243,13 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
         const asset = requireAsset(tx, assetId);
         requireActiveProject(options.projects, tx, asset.projectId);
 
+        // Каноническая версия отзывается только своим workflow: обычное
+        // архивирование не должно отозвать canonical-статус материала
+        // (ADR-024).
+        if (asset.isCanonical === 1 || asset.canonicalVersionId !== null) {
+          throw new DomainError('CANONICAL_ASSET_ARCHIVE_FORBIDDEN');
+        }
+
         if (asset.status !== 'archived') {
           options.assets.update(tx, assetId, { status: 'archived', updatedAt: now });
 

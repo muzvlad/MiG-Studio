@@ -10,7 +10,7 @@
  * (ADR-048): символическая ссылка в любом компоненте делает операцию
  * небезопасной.
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, unlinkSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { assertNoFollow, canonicalizeRelativePath, resolveStoragePath } from './paths.js';
@@ -93,6 +93,33 @@ export function removeFile(path: string): void {
 /** Возвращает признак существования пути. */
 export function pathExists(path: string): boolean {
   return existsSync(path);
+}
+
+/**
+ * Копирует файл, не перезаписывая существующий.
+ *
+ * Используется при переводе материала в канонический уровень доверия: копия
+ * создаётся до фиксации metadata, поэтому исходный файл остаётся на месте, а
+ * уже существующий файл назначения никогда не затирается.
+ */
+export function copyFileExclusive(source: string, destination: string): void {
+  assertNoFollow(source);
+  assertNoFollow(destination);
+
+  if (!existsSync(source)) {
+    throw new FileOperationError('исходный файл не найден');
+  }
+  if (existsSync(destination)) {
+    throw new FileOperationError('целевой файл уже существует');
+  }
+
+  mkdirSync(dirname(destination), { recursive: true });
+
+  try {
+    copyFileSync(source, destination, constants.COPYFILE_EXCL);
+  } catch (error: unknown) {
+    throw new FileOperationError('копирование файла не выполнено', { cause: error });
+  }
 }
 
 /**

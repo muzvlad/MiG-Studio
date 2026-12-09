@@ -31,6 +31,7 @@ export {
 export {
   FileOperationError,
   atomicMove,
+  copyFileExclusive,
   freeSpaceBytes,
   listStorageFiles,
   pathExists,

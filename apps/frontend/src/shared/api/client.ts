@@ -16,6 +16,9 @@ import {
   assetListResponseSchema,
   assetResponseSchema,
   bibleResponseSchema,
+  canonicalAssetListResponseSchema,
+  canonicalAssetResponseSchema,
+  canonicalVersionActionResponseSchema,
   characterListResponseSchema,
   characterResponseSchema,
   deletionActionResponseSchema,
@@ -43,6 +46,10 @@ import {
   type AssetSceneLinkRequest,
   type AssetUpdateRequest,
   type BibleResponse,
+  type CanonicalAssetResponse,
+  type CanonicalVersionActionResponse,
+  type CanonicalVersionCreateRequest,
+  type CanonicalVersionDecisionRequest,
   type CharacterCreateRequest,
   type CharacterResponse,
   type CharacterUpdateRequest,
@@ -151,6 +158,36 @@ export interface ApiClient {
   unlinkAssetScene(assetId: string, sceneId: string): Promise<AssetResponse>;
   deleteAsset(assetId: string): Promise<void>;
   getAssetImportLimits(signal?: AbortSignal): Promise<AssetImportLimits>;
+
+  listCanonicalAssets(projectId: string, signal?: AbortSignal): Promise<CanonicalAssetResponse[]>;
+  getCanonicalAsset(canonicalAssetId: string, signal?: AbortSignal): Promise<CanonicalAssetResponse>;
+  createCanonicalVersion(
+    projectId: string,
+    characterId: string,
+    input: CanonicalVersionCreateRequest,
+  ): Promise<CanonicalAssetResponse>;
+  submitCanonicalVersion(
+    canonicalAssetId: string,
+    versionId: string,
+  ): Promise<CanonicalVersionActionResponse>;
+  approveCanonicalVersion(
+    canonicalAssetId: string,
+    versionId: string,
+    input: CanonicalVersionDecisionRequest,
+  ): Promise<CanonicalVersionActionResponse>;
+  rejectCanonicalVersion(
+    canonicalAssetId: string,
+    versionId: string,
+    input: CanonicalVersionDecisionRequest,
+  ): Promise<CanonicalVersionActionResponse>;
+  archiveCanonicalVersion(
+    canonicalAssetId: string,
+    versionId: string,
+  ): Promise<CanonicalVersionActionResponse>;
+  restoreCanonicalVersion(
+    canonicalAssetId: string,
+    versionId: string,
+  ): Promise<CanonicalVersionActionResponse>;
 
   listDeletionOperations(signal?: AbortSignal): Promise<DeletionOperationResponse[]>;
   getDeletionOperation(operationId: string, signal?: AbortSignal): Promise<DeletionOperationDetailResponse>;
@@ -409,6 +446,62 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     getAssetImportLimits: (signal) =>
       request('GET', '/api/v1/assets/limits', assetImportLimitsSchema, undefined, signal),
+
+    listCanonicalAssets: (projectId, signal) =>
+      request(
+        'GET',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/canonical-assets`,
+        canonicalAssetListResponseSchema,
+        undefined,
+        signal,
+      ),
+    getCanonicalAsset: (canonicalAssetId, signal) =>
+      request(
+        'GET',
+        `/api/v1/canonical-assets/${encodeURIComponent(canonicalAssetId)}`,
+        canonicalAssetResponseSchema,
+        undefined,
+        signal,
+      ),
+    createCanonicalVersion: (projectId, characterId, input) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/canonical-assets/${encodeURIComponent(characterId)}/versions`,
+        canonicalAssetResponseSchema,
+        input,
+      ),
+    submitCanonicalVersion: (canonicalAssetId, versionId) =>
+      request(
+        'POST',
+        `/api/v1/canonical-assets/${encodeURIComponent(canonicalAssetId)}/versions/${encodeURIComponent(versionId)}/submit`,
+        canonicalVersionActionResponseSchema,
+      ),
+    approveCanonicalVersion: (canonicalAssetId, versionId, input) =>
+      request(
+        'POST',
+        `/api/v1/canonical-assets/${encodeURIComponent(canonicalAssetId)}/versions/${encodeURIComponent(versionId)}/approve`,
+        canonicalVersionActionResponseSchema,
+        input,
+      ),
+    rejectCanonicalVersion: (canonicalAssetId, versionId, input) =>
+      request(
+        'POST',
+        `/api/v1/canonical-assets/${encodeURIComponent(canonicalAssetId)}/versions/${encodeURIComponent(versionId)}/reject`,
+        canonicalVersionActionResponseSchema,
+        input,
+      ),
+    archiveCanonicalVersion: (canonicalAssetId, versionId) =>
+      request(
+        'POST',
+        `/api/v1/canonical-assets/${encodeURIComponent(canonicalAssetId)}/versions/${encodeURIComponent(versionId)}/archive`,
+        canonicalVersionActionResponseSchema,
+      ),
+    restoreCanonicalVersion: (canonicalAssetId, versionId) =>
+      request(
+        'POST',
+        `/api/v1/canonical-assets/${encodeURIComponent(canonicalAssetId)}/versions/${encodeURIComponent(versionId)}/restore`,
+        canonicalVersionActionResponseSchema,
+      ),
 
     listDeletionOperations: async (signal) => {
       const envelope = await request(

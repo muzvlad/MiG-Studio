@@ -56,6 +56,13 @@ export function createAssetDeletionHandler(
         throw new DomainError('NOT_FOUND');
       }
 
+      // Canonical projection обычным workflow не удаляется (ADR-024, ADR-048).
+      // Проверка стоит до расчёта пути: файл канонической версии лежит вне
+      // корня ассета, и без этой проверки отказ был бы невнятным.
+      if (asset.isCanonical === 1 || asset.canonicalVersionId !== null) {
+        throw new DomainError('CANONICAL_DELETE_FORBIDDEN');
+      }
+
       return {
         projectId: asset.projectId,
         rootPath: assetRootPath(asset.projectId, asset.id),

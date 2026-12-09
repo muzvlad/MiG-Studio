@@ -202,6 +202,7 @@ modules/
 /bible            → библия проекта
 /characters       → персонажи
 /assets           → библиотека ассетов
+/canonical        → канонические материалы и утверждение версий
 /episodes         → эпизоды
 /episodes/:id     → производственная страница эпизода
 /jobs             → задачи
@@ -281,9 +282,12 @@ GET    /characters/:characterId
 PATCH  /characters/:characterId
 
 GET    /projects/:projectId/canonical-assets
+GET    /canonical-assets/:canonicalAssetId
 POST   /projects/:projectId/canonical-assets/:characterId/versions
+GET    /canonical-assets/:canonicalAssetId/versions/:versionId/content
 POST   /canonical-assets/:canonicalAssetId/versions/:versionId/submit
 POST   /canonical-assets/:canonicalAssetId/versions/:versionId/approve
+POST   /canonical-assets/:canonicalAssetId/versions/:versionId/reject
 POST   /canonical-assets/:canonicalAssetId/versions/:versionId/archive
 POST   /canonical-assets/:canonicalAssetId/versions/:versionId/restore
 
@@ -342,6 +346,8 @@ PATCH  /voices/:voiceId
 `DELETE /scenes/:sceneId` реализован с проверками зависимостей: при наличии `queued` или `running` job со ссылкой на сцену запрос отклоняется с `409 SCENE_DELETE_BLOCKED` и списком `blockingJobIds` в `details` (ADR-039). Завершённые, упавшие и отменённые jobs сохраняются: у них обнуляется `scene_id`, а результаты и audit log остаются доступными.
 
 `POST /canonical-assets/:canonicalAssetId/versions/:versionId/restore` возвращает архивированную версию в статус `approved`. Запрос отклоняется с `409 CANONICAL_VERSION_SUPERSEDED`, если другая версия уже approved: две approved version одновременно недопустимы (ADR-029).
+
+Канонические маршруты реализованы этапом 8 в модуле `modules/characters` (раздел 9). Версия создаётся из конкретного ассета проекта: ассет переводится в projection-строку каталога (`is_canonical = 1`, `canonical_version_id = <version-id>`), его файл копируется в canonical storage, а содержимое остаётся доступным по `GET /canonical-assets/:canonicalAssetId/versions/:versionId/content`. `POST /canonical-assets/:canonicalAssetId/versions/:versionId/reject` отклоняет версию, отправленную на проверку: версия переводится в `archived`, причина остаётся в `audit_logs`.
 
 `PATCH /projects/:projectId/output-profiles/:profileId` изменяет профиль и увеличивает `revision`; выполняющийся или завершённый render job не затрагивается, потому что job работает по snapshot'у профиля (ADR-032).
 
@@ -515,6 +521,22 @@ PATCH  /voices/:voiceId
 | `RETRY_LIMIT_EXCEEDED` | 409 | исчерпан лимит попыток повторяемой задачи (раздел 10.5.4, ADR-034) |
 | `RENDER_ADAPTER_UNAVAILABLE` | 409 | для типа задачи нет доступного исполнителя (раздел 10.2, ADR-034) |
 | `RESOURCE_GUARD_FAILED` | 409 | не пройден preflight ресурсов перед тяжёлой задачей (раздел 10.4) |
+
+Коды canonical workflow (этап 8) добавлены в реестр `packages/contracts/src/errors.ts` вместе с модулем `modules/characters`. Всего добавлено 16 кодов. Одиннадцать перечислены ниже; остальные пять (`CANONICAL_VERSION_SUPERSEDED`, `CANONICAL_CHECKSUM_MISMATCH`, `CANONICAL_FILE_MISSING`, `CANONICAL_VERSION_NOT_APPROVABLE`, `CANONICAL_VERSION_ALREADY_APPROVED`) описаны вместе с workflow в разделе 9. Код `CANONICAL_DELETE_FORBIDDEN` введён этапом 7 и остаётся в силе: обычное удаление не применяется к канонической версии.
+
+| Код | HTTP | Источник |
+|---|---:|---|
+| `CANONICAL_ASSET_NOT_FOUND` | 404 | канонический материал не найден (раздел 9.2) |
+| `CANONICAL_VERSION_NOT_FOUND` | 404 | версия не найдена или принадлежит другому материалу (раздел 9.2) |
+| `CANONICAL_ENTITY_CONFLICT` | 409 | материал этого вида уже создан параллельным запросом (раздел 9.3) |
+| `CANONICAL_VERSION_NOT_SUBMITTABLE` | 409 | отправить на проверку можно только черновик (раздел 9.2) |
+| `CANONICAL_VERSION_NOT_ARCHIVABLE` | 409 | версия уже архивирована (раздел 9.2) |
+| `CANONICAL_VERSION_NOT_RESTORABLE` | 409 | восстановить можно только архивированную версию (раздел 9.2) |
+| `CANONICAL_APPROVAL_CONFLICT` | 409 | состояние версии изменилось параллельной операцией (раздел 9.2, ADR-029) |
+| `CANONICAL_REPLACEMENT_REASON_REQUIRED` | 409 | утверждение замены требует непустой причины (раздел 9.3) |
+| `CANONICAL_REPLACEMENT_NOT_CONFIRMED` | 409 | замена утверждённого материала требует `confirmReplacement` (раздел 9.3) |
+| `CANONICAL_SOURCE_ASSET_INVALID` | 409 | ассет непригоден как источник версии (раздел 9.3) |
+| `CANONICAL_ASSET_ARCHIVE_FORBIDDEN` | 409 | обычное архивирование ассета не отзывает canonical-статус (раздел 9.3) |
 
 ### 6.4. Runtime и порты
 
@@ -890,8 +912,9 @@ storage/projects/<project-id>/canonical/<canonical-asset-id>/<version-id>/
 stateDiagram-v2
     [*] --> draft
     draft --> pending_approval: отправить на проверку
+    draft --> archived: отклонить или архивировать
     pending_approval --> approved: подтвердить
-    pending_approval --> draft: вернуть в работу
+    pending_approval --> archived: отклонить или архивировать
     approved --> archived: заменить утверждённой версией
     archived --> approved: восстановить (rollback)
     archived --> [*]
@@ -903,6 +926,10 @@ stateDiagram-v2
 4. Предыдущая утверждённая версия получает `archived`, но её файл и метаданные остаются.
 5. Обычный Asset Manager не имеет endpoint для записи в canonical storage.
 6. Сцена фиксирует конкретную canonical version; approval новой версии не меняет уже подготовленную сцену. Переключение выполняется только явным rebind с audit log.
+
+Реализация этапа 8 уточняет переходы таблицей `trg_canonical_version_status_transition`: `draft → pending_approval | archived`, `pending_approval → draft | approved | archived`, `approved → archived`, `archived → approved`. Отклонение версии переводит её в `archived`, а не в `draft`: возврат в `draft` оставил бы кэш статуса сущности несогласованным, а `archived` пересчитывает его триггером. Утверждение черновика выполняется как атомарная последовательность `draft → pending_approval → approved` в одной транзакции: переход `draft → approved` таблицей запрещён, а ADR-029 допускает исходный статус `draft` или `pending_approval`.
+
+Источник версии — конкретный ассет проекта, импортированный через Asset Manager. Ассет переводится в projection-строку каталога (`is_canonical = 1`, `canonical_version_id = <version-id>`), его файл копируется в canonical storage и сверяется по SHA-256. Authoritative-данные остаются в `canonical_asset_versions`, а `assets` хранит только проекцию (раздел 9.3).
 
 #### Порядок операций в approval transaction (ADR-029)
 
@@ -919,6 +946,8 @@ Partial unique index `uq_canonical_one_approved` проверяется SQLite �
 
 Если прежней approved version нет, шаг 4 пропускается: это первое утверждение сущности.
 
+Шаги 1—3 — предусловия, шаги 4—8 — запись. Файловая сверка checksum выполняется до открытия транзакции записи: `withTransaction` принимает синхронную операцию, поэтому хеширование внутри неё означало бы чтение файла уже после commit. Предусловия и наличие прежней approved version повторно проверяются внутри транзакции, поэтому параллельный запрос не может протащить две approved version.
+
 Любая ошибка на любом шаге приводит к `ROLLBACK`: прежняя approved version остаётся approved, `archived_at` не выставлен, audit logs не записаны. Частичного состояния не фиксируется.
 
 Возврат к прежней версии (`archived → approved`) допустим, только если другой approved version не существует; иначе сервис возвращает `409 CANONICAL_VERSION_SUPERSEDED` и состояние не меняет.
@@ -928,6 +957,12 @@ Partial unique index `uq_canonical_one_approved` проверяется SQLite �
 ### 9.3. Замена файла
 
 Замена не изменяет существующий файл. Создаётся новая версия с новым UUID, а предыдущая остаётся неизменной. Для уже утверждённого canonical asset endpoint создания версии требует `confirmReplacement: true` и текст причины. Причина, инициатор и связанные checksum записываются в audit log.
+
+Источником версии служит конкретный ассет проекта: ассет переводится в projection-строку каталога, его файл копируется в `projects/<project-id>/canonical/<canonical-asset-id>/<version-id>/<filename>` и сверяется по SHA-256. Authoritative-данные версии хранятся в `canonical_asset_versions`; строка `assets` — только проекция, и её содержимое защищено триггером `trg_canonical_projection_content_immutable`.
+
+Копирование файла выполняется до фиксации metadata: исходный ассет остаётся рабочим, а при откате транзакции копия удаляется. После успешной транзакции исходный файл ассета освобождается; если его удаление не удалось, файл остаётся сиротой в `assets/**` и находится обычной диагностикой хранилища.
+
+Обычное архивирование ассета не отзывает canonical-статус: projection-строку нельзя архивировать обычным `POST /assets/:assetId/archive` (`409 CANONICAL_ASSET_ARCHIVE_FORBIDDEN`) и нельзя удалить (`409 CANONICAL_DELETE_FORBIDDEN`). Отзыв canonical-статуса выполняется только canonical workflow — архивированием версии.
 
 ### 9.4. Связь со сценой и render manifest
 
@@ -942,6 +977,8 @@ Scene canonical reference удаляется вместе со сценой, н�
 - SHA-256 вычисляется при каждом импорте и повторно проверяется перед approval.
 - Файл и metadata версии неизменяемы после перехода в `approved` или `archived`.
 - Удаление canonical row запрещено обычным API; допустимо только архивирование.
+- Обычное архивирование ассета не отзывает canonical-статус: projection-строка изменяется только canonical workflow.
+- Источник версии — конкретный ассет проекта: чужой проект отклоняется с `409 CROSS_PROJECT_REFERENCE`.
 - Generator adapters не получают filesystem write permission в canonical storage.
 - Restore из backup проверяет checksums и отмечает повреждённые версии, не перезаписывая их молча.
 

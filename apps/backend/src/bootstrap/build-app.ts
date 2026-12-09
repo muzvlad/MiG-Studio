@@ -13,7 +13,7 @@ import type { ManagedConnection } from '@mig-studio/database';
 import type { BackendApp } from '../backend-app.js';
 import type { BackendConfig } from '../config.js';
 import { createHealthService, registerHealthRoutes } from '../modules/health/index.js';
-import { registerCharacterRoutes } from '../modules/characters/index.js';
+import { registerCharacterRoutes, registerCanonicalRoutes } from '../modules/characters/index.js';
 import { registerAssetRoutes } from '../modules/assets/index.js';
 import { registerDeletionRoutes, registerStorageDiagnosticsRoutes } from '../modules/deletion/index.js';
 import {
@@ -124,6 +124,10 @@ export function buildApp(options: BuildAppOptions): BackendApp {
   registerEpisodeRoutes(app, { episodes: composition.episodes });
   registerSceneRoutes(app, { scenes: composition.scenes });
   registerCharacterRoutes(app, { characters: composition.characters });
+  registerCanonicalRoutes(app, {
+    canonical: composition.canonical,
+    storageRoot: options.config.storageRoot,
+  });
   registerAssetRoutes(app, {
     assets: composition.assets,
     importer: composition.assetImporter,

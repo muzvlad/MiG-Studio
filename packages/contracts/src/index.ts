@@ -168,6 +168,21 @@ export {
 } from './diagnostics.js';
 
 export {
+  canonicalAssetListResponseSchema,
+  canonicalAssetResponseSchema,
+  canonicalVersionActionResponseSchema,
+  canonicalVersionCreateRequestSchema,
+  canonicalVersionDecisionRequestSchema,
+  canonicalVersionResponseSchema,
+  type CanonicalAssetListResponse,
+  type CanonicalAssetResponse,
+  type CanonicalVersionActionResponse,
+  type CanonicalVersionCreateRequest,
+  type CanonicalVersionDecisionRequest,
+  type CanonicalVersionResponse,
+} from './canonical.js';
+
+export {
   WORKER_PROTOCOL_VERSION,
   backendMessageSchema,
   workerCancelSchema,

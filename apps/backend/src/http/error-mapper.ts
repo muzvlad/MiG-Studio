@@ -82,6 +82,22 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   FILE_ALREADY_MISSING: 'Файл отсутствует по ожидаемому пути.',
   INSUFFICIENT_SPACE_FOR_QUARANTINE: 'Недостаточно свободного места для карантина.',
   DELETION_RECOVERY_FAILED: 'Не удалось продолжить операцию удаления после запуска.',
+  CANONICAL_ASSET_NOT_FOUND: 'Канонический материал не найден.',
+  CANONICAL_VERSION_NOT_FOUND: 'Версия канонического материала не найдена.',
+  CANONICAL_ENTITY_CONFLICT: 'Канонический материал этого вида уже создан.',
+  CANONICAL_VERSION_ALREADY_APPROVED: 'Версия канонического материала уже утверждена.',
+  CANONICAL_VERSION_NOT_APPROVABLE: 'Версию канонического материала нельзя утвердить.',
+  CANONICAL_VERSION_NOT_SUBMITTABLE: 'Отправить на проверку можно только черновик.',
+  CANONICAL_VERSION_NOT_ARCHIVABLE: 'Версию канонического материала нельзя архивировать.',
+  CANONICAL_VERSION_NOT_RESTORABLE: 'Восстановить можно только архивированную версию.',
+  CANONICAL_VERSION_SUPERSEDED: 'Версия вытеснена: активна другая утверждённая версия.',
+  CANONICAL_CHECKSUM_MISMATCH: 'Контрольная сумма файла не совпадает с зафиксированной.',
+  CANONICAL_FILE_MISSING: 'Файл канонической версии отсутствует по ожидаемому пути.',
+  CANONICAL_APPROVAL_CONFLICT: 'Состояние версии изменилось параллельной операцией.',
+  CANONICAL_REPLACEMENT_REASON_REQUIRED: 'Утверждение замены требует причины.',
+  CANONICAL_REPLACEMENT_NOT_CONFIRMED: 'Замена утверждённого материала требует подтверждения.',
+  CANONICAL_SOURCE_ASSET_INVALID: 'Материал нельзя использовать как источник канонической версии.',
+  CANONICAL_ASSET_ARCHIVE_FORBIDDEN: 'Канонический материал архивируется только своим workflow.',
 };
 
 /**
