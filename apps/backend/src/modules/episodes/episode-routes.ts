@@ -48,7 +48,7 @@ export function registerEpisodeRoutes(app: BackendApp, options: EpisodeRoutesOpt
 
   app.delete('/api/v1/episodes/:episodeId', async (request) => {
     const episodeId = parseIdParam(request.params, 'episodeId');
-    options.episodes.remove(episodeId);
+    await options.episodes.remove(episodeId);
     return { deleted: true, episodeId };
   });
 }

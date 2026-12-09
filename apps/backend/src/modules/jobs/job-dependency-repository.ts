@@ -43,4 +43,12 @@ export interface JobDependencyRepository {
   clearSceneReference(executor: TransactionClient, sceneId: string): void;
   /** Обнуляет ссылку `episode_id` у задач эпизода. */
   clearEpisodeReference(executor: TransactionClient, episodeId: string): void;
+  /** Возвращает идентификаторы задач, ссылающихся на сцену. */
+  listSceneJobIds(executor: TransactionClient, sceneId: string): string[];
+  /** Возвращает идентификаторы задач, ссылающихся на эпизод. */
+  listEpisodeJobIds(executor: TransactionClient, episodeId: string): string[];
+  /** Восстанавливает ссылку задачи на сцену. */
+  restoreSceneReference(executor: TransactionClient, jobId: string, sceneId: string): void;
+  /** Восстанавливает ссылку задачи на эпизод. */
+  restoreEpisodeReference(executor: TransactionClient, jobId: string, episodeId: string): void;
 }

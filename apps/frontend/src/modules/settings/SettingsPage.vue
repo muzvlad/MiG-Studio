@@ -8,7 +8,13 @@
  * пользователю понять, куда копать.
  */
 import { computed, onMounted, ref, watch } from 'vue';
-import type { HealthResponse, OutputProfileResponse, ProductionSettingsResponse, VersionResponse } from '@mig-studio/contracts';
+import type {
+  HealthResponse,
+  OutputProfileResponse,
+  ProductionSettingsResponse,
+  StorageDiagnosticsResponse,
+  VersionResponse,
+} from '@mig-studio/contracts';
 
 import { useStudioApi } from '../../shared/api/use-api';
 import { useResource } from '../../shared/api/use-resource';
@@ -54,6 +60,19 @@ const production = useResource<ProductionView>({
 
 const { state: productionState, error: productionError, data: productionData } = production;
 
+/**
+ * Диагностика хранилища: файлы, не описанные ни одной строкой metadata.
+ *
+ * Такой файл — orphan: никто не знает, можно ли его удалять. Файлы старше
+ * порога backend переносит в карантин при запуске, younger остаются на месте.
+ */
+const storage = useResource<StorageDiagnosticsResponse>({
+  loader: (signal) => api.getStorageDiagnostics(signal),
+  isEmpty: () => false,
+});
+
+const { state: storageState, error: storageError, data: storageData } = storage;
+
 /** Время работы backend в формате монтажного таймера. */
 const uptime = computed<string>(() => {
   const totalSeconds = diagnosticsData.value?.health.uptimeSeconds ?? 0;
@@ -95,9 +114,14 @@ function reloadProduction(): void {
   void production.reload();
 }
 
+function reloadStorage(): void {
+  void storage.reload();
+}
+
 onMounted(() => {
   void diagnostics.reload();
   reloadProduction();
+  void storage.reload();
 });
 
 watch(() => studio.selectedProjectId, reloadProduction);
@@ -244,6 +268,64 @@ watch(() => studio.selectedProjectId, reloadProduction);
         </template>
       </div>
     </div>
+
+    <div class="studio-panel">
+      <div class="studio-panel__header">
+        <h2 class="studio-panel__title">Файлы без владельца</h2>
+        <button class="studio-button" type="button" @click="reloadStorage">Обновить</button>
+      </div>
+
+      <div class="studio-panel__body">
+        <StateMessage
+          v-if="storageState === 'loading'"
+          state="loading"
+          title="Проверяю хранилище"
+          detail="Сверяю файлы на диске с метаданными студии."
+        />
+        <StateMessage
+          v-else-if="storageState === 'offline'"
+          state="offline"
+          title="Backend недоступен"
+          detail="Запустите студию командой npm run dev и повторите попытку."
+          :error="storageError"
+        />
+        <StateMessage
+          v-else-if="storageState === 'error'"
+          state="error"
+          title="Не удалось проверить хранилище"
+          :detail="storageError?.message ?? ''"
+          :error="storageError"
+        />
+        <StateMessage
+          v-else-if="storageData !== null && storageData.orphans.length === 0"
+          state="empty"
+          title="Файлов без владельца нет"
+          detail="Все файлы хранилища описаны материалами, сценами или эпизодами."
+        />
+
+        <template v-else-if="storageData !== null">
+          <p class="settings__lead">
+            Файлы старше {{ storageData.orphanMaxAgeHours }} ч backend переносит в карантин при
+            запуске: байты не уничтожаются, файл можно вернуть из раздела «Карантин».
+          </p>
+          <ul class="studio-sheet">
+            <li
+              v-for="orphan in storageData.orphans"
+              :key="orphan.relativePath"
+              class="studio-sheet__row"
+            >
+              <span class="studio-sheet__index">?</span>
+              <div>
+                <p class="studio-sheet__title settings__path">{{ orphan.relativePath }}</p>
+                <p class="studio-sheet__meta">
+                  {{ orphan.sizeBytes }} Б · возраст {{ orphan.ageHours }} ч
+                </p>
+              </div>
+            </li>
+          </ul>
+        </template>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -303,5 +385,11 @@ watch(() => studio.selectedProjectId, reloadProduction);
   font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 600;
+}
+
+.settings__path {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
 }
 </style>

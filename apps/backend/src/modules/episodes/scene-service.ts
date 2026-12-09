@@ -31,6 +31,17 @@ import type { EpisodeRepository } from './episode-repository.js';
 import type { SceneCharacterRepository } from './scene-character-repository.js';
 import type { SceneRecord, SceneRepository } from './scene-repository.js';
 
+/** Порт удаления содержимого сцены через workflow карантина. */
+export interface SceneDeletionPort {
+  /**
+   * Удаляет сцену.
+   *
+   * Файлы сцены переносятся в карантин, metadata снимается в отдельной
+   * транзакции: содержимое можно вернуть до окончательной очистки (TC-11-08).
+   */
+  deleteScene(sceneId: string): Promise<void>;
+}
+
 /** Зависимости сервиса сцен. */
 export interface SceneServiceOptions {
   readonly client: DatabaseClient;
@@ -42,6 +53,8 @@ export interface SceneServiceOptions {
   readonly projects: ProjectStatusReader;
   readonly audit: AuditModule;
   readonly clock: Clock;
+  /** Удаление содержимого сцены через workflow карантина. */
+  readonly deletion: SceneDeletionPort;
   /** Подменяемый генератор идентификатора для детерминированных тестов. */
   readonly generateId?: () => string;
 }
@@ -56,8 +69,13 @@ export interface SceneService {
   create(episodeId: string, input: SceneCreateRequest): SceneResponse;
   /** Обновляет сцену. */
   update(sceneId: string, input: SceneUpdateRequest): SceneResponse;
-  /** Удаляет сцену вместе с её связями. */
-  remove(sceneId: string): void;
+  /**
+   * Удаляет сцену вместе с её связями.
+   *
+   * Файлы сцены переносятся в карантин, а не стираются: удаление остаётся
+   * обратимым до очистки карантина (TC-11-08).
+   */
+  remove(sceneId: string): Promise<void>;
   /** Связывает персонажа со сценой. */
   linkCharacter(sceneId: string, characterId: string): void;
 }
@@ -215,46 +233,9 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
       });
     },
 
-    remove(sceneId: string): void {
-      const blocking = withTransaction(options.client, (tx) =>
-        options.jobs.findBySceneAndStatuses(tx, sceneId, ['queued', 'running']),
-      );
-      if (blocking.length > 0) {
-        throw new DomainError('SCENE_DELETE_BLOCKED', {
-          details: { blockingJobIds: blocking.map((job) => job.id) },
-        });
-      }
-
+    async remove(sceneId: string): Promise<void> {
       try {
-        withTransaction(options.client, (tx) => {
-          const scene = requireScene(options.scenes, tx, sceneId);
-          requireActiveProject(options.projects, tx, scene.projectId);
-
-          const running = options.jobs.findBySceneAndStatuses(tx, sceneId, [
-            'queued',
-            'running',
-          ]);
-          if (running.length > 0) {
-            throw new DomainError('SCENE_DELETE_BLOCKED', {
-              details: { blockingJobIds: running.map((job) => job.id) },
-            });
-          }
-
-          options.jobs.clearSceneReference(tx, sceneId);
-          options.scenes.delete(tx, sceneId);
-
-          options.audit.record(
-            {
-              projectId: scene.projectId,
-              actor: 'local_user',
-              action: 'scene.deleted',
-              entityType: 'scene',
-              entityId: sceneId,
-              summary: 'Сцена удалена',
-            },
-            tx,
-          );
-        });
+        await options.deletion.deleteScene(sceneId);
       } catch (error: unknown) {
         if (error instanceof DomainError) {
           throw error;

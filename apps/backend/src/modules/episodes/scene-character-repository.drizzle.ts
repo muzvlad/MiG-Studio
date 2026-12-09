@@ -35,5 +35,13 @@ export function createSceneCharacterRepository(): SceneCharacterRepository {
     insert(executor: TransactionClient, link: NewSceneCharacterLink): void {
       executor.insert(sceneCharacters).values(link).run();
     },
+
+    listByScene(executor: TransactionClient, sceneId: string): SceneCharacterLink[] {
+      return executor.select().from(sceneCharacters).where(eq(sceneCharacters.sceneId, sceneId)).all();
+    },
+
+    deleteByScene(executor: TransactionClient, sceneId: string): void {
+      executor.delete(sceneCharacters).where(eq(sceneCharacters.sceneId, sceneId)).run();
+    },
   };
 }

@@ -6,6 +6,7 @@
  * поэтому тесты используют тот же код, что и production-запуск.
  */
 import Fastify, { LogController } from 'fastify';
+import multipart from '@fastify/multipart';
 import type pino from 'pino';
 import type { ManagedConnection } from '@mig-studio/database';
 
@@ -13,6 +14,8 @@ import type { BackendApp } from '../backend-app.js';
 import type { BackendConfig } from '../config.js';
 import { createHealthService, registerHealthRoutes } from '../modules/health/index.js';
 import { registerCharacterRoutes } from '../modules/characters/index.js';
+import { registerAssetRoutes } from '../modules/assets/index.js';
+import { registerDeletionRoutes, registerStorageDiagnosticsRoutes } from '../modules/deletion/index.js';
 import {
   registerEpisodeRoutes,
   registerSceneRoutes,
@@ -35,6 +38,21 @@ import {
 
 /** Предел тела JSON-запроса: тело больше лимита даёт `413 PAYLOAD_TOO_LARGE`. */
 export const DEFAULT_JSON_BODY_LIMIT = 1024 * 1024;
+
+/**
+ * Жёсткий предел размера одного файла multipart-запроса.
+ *
+ * Бизнес-лимит импорта задаётся в `app_settings.import_limits` и проверяется
+ * доменным сервисом по ходу потока. Значение ниже — только защита диска от
+ * запроса, который больше не обслуживается доменным правилом.
+ */
+export const MULTIPART_HARD_FILE_LIMIT = 8 * 1024 * 1024 * 1024;
+
+/** Предел числа файлов в одном multipart-запросе. */
+export const MULTIPART_MAX_FILES = 64;
+
+/** Предел числа полей в одном multipart-запросе. */
+export const MULTIPART_MAX_FIELDS = 16;
 
 export interface BuildAppOptions {
   readonly config: BackendConfig;
@@ -70,6 +88,17 @@ export function buildApp(options: BuildAppOptions): BackendApp {
   registerPerimeter(app, options.config);
   registerErrorHandling(app);
 
+  // Multipart-парсер: тело импорта читается потоком, а не целиком.
+  app.register(multipart, {
+    limits: {
+      fileSize: MULTIPART_HARD_FILE_LIMIT,
+      files: MULTIPART_MAX_FILES,
+      fields: MULTIPART_MAX_FIELDS,
+      parts: MULTIPART_MAX_FILES + MULTIPART_MAX_FIELDS,
+    },
+    throwFileSizeLimit: true,
+  });
+
   const healthService = createHealthService({
     connection: options.connection,
     clock: options.clock,
@@ -95,6 +124,13 @@ export function buildApp(options: BuildAppOptions): BackendApp {
   registerEpisodeRoutes(app, { episodes: composition.episodes });
   registerSceneRoutes(app, { scenes: composition.scenes });
   registerCharacterRoutes(app, { characters: composition.characters });
+  registerAssetRoutes(app, {
+    assets: composition.assets,
+    importer: composition.assetImporter,
+    storageRoot: options.config.storageRoot,
+  });
+  registerDeletionRoutes(app, { deletion: composition.deletion });
+  registerStorageDiagnosticsRoutes(app, { diagnostics: composition.storageDiagnostics });
   registerJobRoutes(app, { jobs: composition.jobs, manager: composition.jobManager });
 
   // Production-сборка студии: один сервер отдаёт API, собранный frontend и

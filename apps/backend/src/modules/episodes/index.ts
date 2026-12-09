@@ -9,9 +9,21 @@ export type {
 } from './episode-repository.js';
 export {
   createEpisodeService,
+  type EpisodeDeletionPort,
   type EpisodeService,
   type EpisodeServiceOptions,
 } from './episode-service.js';
+
+export {
+  createAssetScopeReader,
+  type AssetScopeReaderOptions,
+} from './asset-scope-reader.js';
+
+export {
+  createEpisodeDeletionHandler,
+  createSceneDeletionHandler,
+  type ContentDeletionHandlerOptions,
+} from './content-deletion-handlers.js';
 
 export { createSceneCharacterRepository } from './scene-character-repository.drizzle.js';
 export type {
@@ -28,6 +40,7 @@ export type {
 } from './scene-repository.js';
 export {
   createSceneService,
+  type SceneDeletionPort,
   type SceneService,
   type SceneServiceOptions,
 } from './scene-service.js';

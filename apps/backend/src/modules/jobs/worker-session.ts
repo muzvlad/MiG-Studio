@@ -134,6 +134,17 @@ export function createWorkerSession(options: WorkerSessionOptions): WorkerSessio
         options.onFailure(error);
       });
 
+      // Ошибка записи в stdin закрытого worker'а (EPIPE) приходит отдельным
+      // событием потока и без обработчика завершает процесс backend'а.
+      // Канал закрылся, потому что worker уже завершился: его состояние
+      // разберут обработчик выхода и проверка потерянных worker'ов.
+      process.stdin.on('error', (error: NodeJS.ErrnoException) => {
+        if (error.code === 'EPIPE' || error.code === 'ERR_STREAM_DESTROYED') {
+          return;
+        }
+        options.onFailure(error);
+      });
+
       process.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
         if (pending.trim() !== '') {
           options.onLine(pending);
@@ -147,7 +158,12 @@ export function createWorkerSession(options: WorkerSessionOptions): WorkerSessio
       if (child === null || child.stdin.destroyed) {
         return;
       }
-      child.stdin.write(`${JSON.stringify(message)}\n`);
+      try {
+        child.stdin.write(`${JSON.stringify(message)}\n`);
+      } catch {
+        // Канал worker'а закрылся между проверкой и записью: состояние
+        // worker'а разберёт обработчик выхода и проверка потерянных worker'ов.
+      }
     },
 
     terminate(): void {

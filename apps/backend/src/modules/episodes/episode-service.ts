@@ -30,6 +30,17 @@ import type { ProjectStatusReader } from '../projects/project-repository.js';
 import type { EpisodeAssetReferenceRepository } from './episode-asset-repository.js';
 import type { EpisodeRecord, EpisodeRepository } from './episode-repository.js';
 
+/** Порт удаления содержимого эпизода через workflow карантина. */
+export interface EpisodeDeletionPort {
+  /**
+   * Удаляет эпизод.
+   *
+   * Файлы эпизода переносятся в карантин, metadata снимается в отдельной
+   * транзакции: содержимое можно вернуть до окончательной очистки.
+   */
+  deleteEpisode(episodeId: string): Promise<void>;
+}
+
 /** Зависимости сервиса эпизодов. */
 export interface EpisodeServiceOptions {
   readonly client: DatabaseClient;
@@ -41,6 +52,8 @@ export interface EpisodeServiceOptions {
   readonly audit: AuditModule;
   readonly clock: Clock;
   readonly storage: StorageLayout;
+  /** Удаление содержимого эпизода через workflow карантина. */
+  readonly deletion: EpisodeDeletionPort;
   /** Подменяемый генератор идентификатора для детерминированных тестов. */
   readonly generateId?: () => string;
 }
@@ -57,8 +70,13 @@ export interface EpisodeService {
   update(episodeId: string, input: EpisodeUpdateRequest): EpisodeResponse;
   /** Архивирует эпизод. */
   archive(episodeId: string): EpisodeResponse;
-  /** Удаляет эпизод в статусе `idea`. */
-  remove(episodeId: string): void;
+  /**
+   * Удаляет эпизод в статусе `idea`.
+   *
+   * Файлы эпизода переносятся в карантин, а не стираются: удаление остаётся
+   * обратимым до очистки карантина.
+   */
+  remove(episodeId: string): Promise<void>;
 }
 
 /** Создаёт сервис эпизодов. */
@@ -267,63 +285,14 @@ export function createEpisodeService(options: EpisodeServiceOptions): EpisodeSer
       });
     },
 
-    remove(episodeId: string): void {
-      const blocking = withTransaction(options.client, (tx) =>
-        options.jobs.findByEpisodeAndStatuses(tx, episodeId, ['queued', 'running']),
-      );
-      if (blocking.length > 0) {
-        throw new DomainError('EPISODE_DELETE_BLOCKED', {
-          details: { blockingJobIds: blocking.map((job) => job.id) },
-        });
-      }
-
-      let projectId: string | null = null;
-
+    async remove(episodeId: string): Promise<void> {
       try {
-        withTransaction(options.client, (tx) => {
-          const episode = requireEpisode(options.episodes, tx, episodeId);
-          projectId = episode.projectId;
-          requireActiveProject(options.projects, tx, episode.projectId);
-
-          if (episode.status !== 'idea') {
-            throw new DomainError('EPISODE_DELETE_NOT_ALLOWED');
-          }
-
-          const running = options.jobs.findByEpisodeAndStatuses(tx, episodeId, [
-            'queued',
-            'running',
-          ]);
-          if (running.length > 0) {
-            throw new DomainError('EPISODE_DELETE_BLOCKED', {
-              details: { blockingJobIds: running.map((job) => job.id) },
-            });
-          }
-
-          options.jobs.clearEpisodeReference(tx, episodeId);
-          options.episodeAssets.clearEpisodeReference(tx, episodeId);
-          options.episodes.delete(tx, episodeId);
-
-          options.audit.record(
-            {
-              projectId: episode.projectId,
-              actor: 'local_user',
-              action: 'episode.deleted',
-              entityType: 'episode',
-              entityId: episodeId,
-              summary: 'Эпизод удалён',
-            },
-            tx,
-          );
-        });
+        await options.deletion.deleteEpisode(episodeId);
       } catch (error: unknown) {
         if (error instanceof DomainError) {
           throw error;
         }
         throw new DomainError('EPISODE_DELETE_FAILED', { cause: error });
-      }
-
-      if (projectId !== null) {
-        options.storage.removeEpisodeDirectory(projectId, episodeId);
       }
     },
   };

@@ -13,6 +13,7 @@
     "dev": "npm run build && node --watch dist/index.js"
   },
   "dependencies": {
+    "@fastify/multipart": "9.4.0",
     "@mig-studio/contracts": "0.1.0",
     "@mig-studio/database": "0.1.0",
     "@mig-studio/media-core": "0.1.0",

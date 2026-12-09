@@ -76,6 +76,12 @@ export interface JobManagerLogger {
   error(bindings: Record<string, unknown>, message?: string): void;
 }
 
+/** Задержка между попытками удаления temp-каталога попытки. */
+const TEMP_CLEANUP_RETRY_MS = 100;
+
+/** Предел повторов удаления temp-каталога попытки. */
+const TEMP_CLEANUP_MAX_ATTEMPTS = 20;
+
 /** Зависимости Job Manager. */
 export interface JobManagerOptions {
   readonly client: DatabaseClient;
@@ -255,6 +261,19 @@ class JobManagerImpl implements JobManager {
     await Promise.all(
       sessions.map((session) => this.waitForSettlement(session, this.timeouts.cancelWindowMs)),
     );
+
+    // Worker, не завершившийся в окно ожидания, больше не управляется
+    // планировщиком: его состояние разберёт startup-recovery после следующего
+    // запуска backend'а. Без этого позднее событие выхода изменило бы
+    // состояние задачи уже после остановки.
+    for (const session of sessions) {
+      if (session.settled) {
+        continue;
+      }
+      session.settled = true;
+      session.terminal.resolve();
+      this.releaseSession(session);
+    }
   }
 
   async cancel(jobId: string): Promise<JobResponse> {
@@ -282,6 +301,9 @@ class JobManagerImpl implements JobManager {
     if (!settled) {
       session.session.terminate();
       this.cancelWithoutWorker(jobId);
+      // Сессия закрыта вместе с задачей: позднее событие выхода worker'а не
+      // должно трогать состояние уже завершённой задачи.
+      this.finishSession(session);
     }
 
     return this.options.service.get(jobId);
@@ -1159,24 +1181,55 @@ class JobManagerImpl implements JobManager {
     });
   }
 
-  /** Удаляет temp-каталог попытки. */
+  /**
+   * Удаляет temp-каталог попытки.
+   *
+   * На Windows рабочий каталог занят до выхода процесса worker'а, поэтому
+   * первая попытка удаления может отказать. В этом случае удаление
+   * повторяется с задержкой: каталог освобождается сразу после выхода
+   * процесса. Неудача после всех попыток фиксируется в журнале — temp-каталог
+   * уберёт temp-cleanup policy при следующем запуске backend'а.
+   */
   private cleanupTempDir(attemptId: string): void {
-    const attempt = this.readAttempt(attemptId);
-    if (attempt === null || attempt.tempDir === null) {
+    const attemptRow = this.readAttempt(attemptId);
+    if (attemptRow === null || attemptRow.tempDir === null) {
       return;
     }
 
+    const absolute = this.options.layout.attemptTempPath(
+      attemptRow.jobId,
+      attemptRow.attemptNumber,
+      attemptRow.id,
+    );
+    this.removeTempDirWithRetry(absolute, attemptId, 0);
+  }
+
+  /**
+   * Удаляет temp-каталог с повтором при занятом рабочем каталоге.
+   *
+   * Повтор работает только с файловой системой: путь вычислен заранее, поэтому
+   * остановка backend'а не оставляет фоновых обращений к базе.
+   */
+  private removeTempDirWithRetry(absolute: string, attemptId: string, attempt: number): void {
     try {
-      const absolute = this.options.layout.attemptTempPath(
-        attempt.jobId,
-        attempt.attemptNumber,
-        attempt.id,
-      );
       removeDirectory(absolute);
+      return;
     } catch {
-      // Недоступный temp-каталог не должен ломать завершение задачи: файлы
-      // убираются по temp-cleanup policy при следующем запуске.
+      // Каталог ещё занят процессом worker'а: удаление повторяется с задержкой.
     }
+
+    if (attempt >= TEMP_CLEANUP_MAX_ATTEMPTS) {
+      this.logWarn(
+        { event: 'job_manager.temp_cleanup_failed', attemptId },
+        'temp-каталог попытки не удалён',
+      );
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      this.removeTempDirWithRetry(absolute, attemptId, attempt + 1);
+    }, TEMP_CLEANUP_RETRY_MS);
+    timer.unref();
   }
 
   /** Читает задачу из БД. */

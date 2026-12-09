@@ -103,6 +103,8 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
 
     try {
       await composition.jobManager.start();
+      await runDeletionRecovery(logger, composition);
+      await quarantineOrphanFiles(logger, composition);
       await app.listen({ host: config.host, port: config.port });
     } catch (error: unknown) {
       await shutdown();
@@ -119,6 +121,95 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
 /** Останавливает runtime. Отдельная функция — публичная граница lifecycle. */
 export async function shutdown(runtime: BackendRuntime): Promise<void> {
   await runtime.shutdown();
+}
+
+/**
+ * Продолжает незавершённые операции карантина после запуска backend.
+ *
+ * Операция, прерванная аварией между перемещением файла и коммитом транзакции,
+ * доводится до терминального состояния: файлы либо возвращаются на место, либо
+ * операция остаётся в карантине до решения пользователя (ADR-037, ADR-048).
+ */
+async function runDeletionRecovery(
+  logger: pino.Logger,
+  composition: BackendComposition,
+): Promise<void> {
+  const report = await composition.deletion.runRecovery();
+
+  if (
+    report.completedOperationIds.length === 0 &&
+    report.abortedOperationIds.length === 0 &&
+    report.pendingOperationIds.length === 0
+  ) {
+    return;
+  }
+
+  logger.warn(
+    {
+      event: 'deletion.recovery',
+      completedOperationIds: report.completedOperationIds,
+      abortedOperationIds: report.abortedOperationIds,
+      pendingOperationIds: report.pendingOperationIds,
+    },
+    'операции карантина продолжены после запуска',
+  );
+}
+
+/**
+ * Переносит файлы storage без владельца в карантин.
+ *
+ * Файл, не описанный ни одной строкой metadata, — orphan: его судьбу решает
+ * оператор. Старые файлы (старше порога диагностики) переносятся в карантин
+ * через обычную операцию удаления: байты не уничтожаются, операция остаётся в
+ * журнале, файл можно вернуть (TC-09-10).
+ *
+ * Сбой переноса не мешает старту: данные принадлежат пользователю, а файл без
+ * владельца не должен превращать студию в неработоспособное состояние.
+ */
+async function quarantineOrphanFiles(
+  logger: pino.Logger,
+  composition: BackendComposition,
+): Promise<void> {
+  const report = composition.storageDiagnostics.scan();
+  const thresholdMs = report.orphanMaxAgeHours * 60 * 60 * 1000;
+
+  const stale = report.orphans.filter((orphan) => {
+    const modifiedAt = Date.parse(orphan.modifiedAt);
+    return Number.isFinite(modifiedAt) && report.checkedAt - modifiedAt >= thresholdMs;
+  });
+
+  if (stale.length === 0) {
+    if (report.orphans.length > 0) {
+      logger.warn(
+        {
+          event: 'storage.orphans_detected',
+          count: report.orphans.length,
+          orphanMaxAgeHours: report.orphanMaxAgeHours,
+        },
+        'в хранилище найдены файлы без владельца',
+      );
+    }
+    return;
+  }
+
+  try {
+    const operations = await composition.deletion.quarantineOrphanFiles(
+      stale.map((orphan) => ({ relativePath: orphan.relativePath })),
+    );
+    logger.warn(
+      {
+        event: 'storage.orphans_quarantined',
+        operationIds: operations.map((operation) => operation.id),
+        count: operations.length,
+      },
+      'файлы без владельца перенесены в карантин',
+    );
+  } catch (error: unknown) {
+    logger.warn(
+      { event: 'storage.orphans_quarantine_failed', error },
+      'перенос файлов без владельца в карантин не выполнен',
+    );
+  }
 }
 
 /**

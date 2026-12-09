@@ -101,5 +101,9 @@ export function createSceneRepository(): SceneRepository {
     delete(executor: TransactionClient, sceneId: string): void {
       executor.delete(scenes).where(eq(scenes.id, sceneId)).run();
     },
+
+    listIds(executor: TransactionClient): string[] {
+      return executor.select({ id: scenes.id }).from(scenes).all().map((row) => row.id);
+    },
   };
 }

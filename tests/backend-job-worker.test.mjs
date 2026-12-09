@@ -16,6 +16,7 @@ import { test } from 'node:test';
 
 import {
   createHarness,
+  delay,
   inject,
   insertAttemptFixture,
   insertJobFixture,
@@ -81,18 +82,31 @@ async function attempts(harness, jobId) {
   return response.json().items;
 }
 
-/** Проверяет, что temp-каталоги попыток задачи удалены. */
-function assertNoAttemptTempDirs(harness, jobId) {
+/**
+ * Проверяет, что temp-каталоги попыток задачи удалены.
+ *
+ * Проверка опрашивает каталог: рабочий каталог worker'а на Windows занят до
+ * выхода процесса, поэтому удаление temp-каталога завершается с задержкой.
+ */
+async function assertNoAttemptTempDirs(harness, jobId) {
   const tempRoot = join(harness.temporary.storageRoot, 'temp', 'jobs', jobId);
-  if (!existsSync(tempRoot)) {
-    return;
+  const deadline = Date.now() + 5_000;
+
+  const entries = () => {
+    if (!existsSync(tempRoot)) {
+      return [];
+    }
+    return readdirSync(tempRoot).filter((entry) => entry.startsWith('attempt-'));
+  };
+
+  while (Date.now() < deadline) {
+    if (entries().length === 0) {
+      return;
+    }
+    await delay(50);
   }
-  const entries = readdirSync(tempRoot);
-  assert.deepEqual(
-    entries.filter((entry) => entry.startsWith('attempt-')),
-    [],
-    'temp-каталог попытки не удалён',
-  );
+
+  assert.deepEqual(entries(), [], 'temp-каталог попытки не удалён');
 }
 
 test('TC-06-01: успешный handshake фиксирует worker и версию протокола', async (t) => {
@@ -291,7 +305,7 @@ test('TC-06-09: повторная попытка не создаёт дубли
 
   // Незавершённый файл первой попытки не переиспользуется: его temp-каталог
   // удалён при переочередивании.
-  assertNoAttemptTempDirs(harness, job.id);
+  await assertNoAttemptTempDirs(harness, job.id);
 });
 
 test('TC-06-10: worker не имеет доступа к API repository backend\'а', async (t) => {
@@ -381,7 +395,7 @@ test('TC-06-12: ошибка worker\'а после записи результа
   const attemptRows = await attempts(harness, job.id);
   assert.equal(attemptRows[0].status, 'failed');
 
-  assertNoAttemptTempDirs(harness, job.id);
+  await assertNoAttemptTempDirs(harness, job.id);
 });
 
 test('встроенный worker публикует результат демонстрационной задачи', async (t) => {

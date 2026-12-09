@@ -112,6 +112,9 @@ export async function createHarness(options = {}) {
     ...(options.workers === undefined ? {} : { workers: options.workers }),
     ...(options.jobTimeouts === undefined ? {} : { jobTimeouts: options.jobTimeouts }),
     ...(options.resourceGuard === undefined ? {} : { resourceGuard: options.resourceGuard }),
+    ...(options.freeSpaceReader === undefined
+      ? {}
+      : { freeSpaceReader: options.freeSpaceReader }),
   };
 
   let composition = modules.bootstrap.createBackendComposition(compositionOptions);

@@ -12,4 +12,12 @@ import type { TransactionClient } from '@mig-studio/database';
 export interface EpisodeAssetReferenceRepository {
   /** Обнуляет `episode_id` у ассетов эпизода. */
   clearEpisodeReference(executor: TransactionClient, episodeId: string): void;
+  /** Возвращает идентификаторы ассетов, связанных с эпизодом. */
+  listEpisodeAssetIds(executor: TransactionClient, episodeId: string): string[];
+  /** Восстанавливает ссылку ассета на эпизод. */
+  restoreEpisodeReference(
+    executor: TransactionClient,
+    assetId: string,
+    episodeId: string,
+  ): void;
 }

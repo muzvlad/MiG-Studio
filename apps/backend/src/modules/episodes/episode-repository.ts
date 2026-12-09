@@ -41,4 +41,11 @@ export interface EpisodeRepository {
   ): void;
   /** Удаляет эпизод; сцены эпизода удаляются каскадом. */
   delete(executor: TransactionClient, episodeId: string): void;
+  /**
+   * Возвращает идентификаторы всех эпизодов студии.
+   *
+   * Используется диагностикой хранилища: каталог эпизода без строки
+   * `episodes` не имеет владельца (TC-09-10).
+   */
+  listIds(executor: TransactionClient): string[];
 }

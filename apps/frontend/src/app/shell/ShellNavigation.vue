@@ -2,9 +2,9 @@
 /**
  * Навигация студии.
  *
- * Разделы разделены на постоянные (обзор, проекты, задачи, диагностика) и
- * контекстные (Bible, персонажи, эпизоды выбранного проекта). Контекстные
- * пункты появляются только при выбранном проекте.
+ * Разделы разделены на постоянные (обзор, проекты, карантин, задачи,
+ * диагностика) и контекстные (Bible, персонажи, эпизоды, материалы выбранного
+ * проекта). Контекстные пункты появляются только при выбранном проекте.
  */
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
@@ -27,6 +27,9 @@ const projectName = computed<string>(() => studio.selectedProject?.name ?? 'Пр
         <RouterLink class="nav__link" to="/projects">Проекты</RouterLink>
       </li>
       <li>
+        <RouterLink class="nav__link" to="/quarantine">Карантин</RouterLink>
+      </li>
+      <li>
         <RouterLink class="nav__link" to="/jobs">Задачи</RouterLink>
       </li>
       <li>
@@ -45,6 +48,9 @@ const projectName = computed<string>(() => studio.selectedProject?.name ?? 'Пр
       </li>
       <li>
         <RouterLink class="nav__link" :to="`/projects/${projectId}/episodes`">Эпизоды</RouterLink>
+      </li>
+      <li>
+        <RouterLink class="nav__link" :to="`/projects/${projectId}/assets`">Материалы</RouterLink>
       </li>
     </ul>
 

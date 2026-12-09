@@ -12,6 +12,16 @@ import type { DatabaseClient } from '@mig-studio/database';
 
 import type { Clock } from '../infrastructure/clock.js';
 import { createStorageLayout, type StorageLayout } from '../infrastructure/storage-layout.js';
+import {
+  createAssetDeletionHandler,
+  createAssetImportService,
+  createAssetRepository,
+  createAssetSceneLinkRepository,
+  createAssetService,
+  createImportLimitsRepository,
+  type AssetImportService,
+  type AssetService,
+} from '../modules/assets/index.js';
 import { createAuditModule, type AuditModule } from '../modules/audit/index.js';
 import {
   createCharacterRepository,
@@ -19,10 +29,22 @@ import {
   type CharacterService,
 } from '../modules/characters/index.js';
 import {
+  createDeletionRepository,
+  createDeletionService,
+  createQuarantinePolicyRepository,
+  createStorageDiagnosticsService,
+  type DeletionService,
+  type StorageDiagnosticsService,
+  type StoredPathUsageReader,
+} from '../modules/deletion/index.js';
+import {
+  createAssetScopeReader,
   createEpisodeAssetReferenceRepository,
+  createEpisodeDeletionHandler,
   createEpisodeRepository,
   createEpisodeService,
   createSceneCharacterRepository,
+  createSceneDeletionHandler,
   createSceneRepository,
   createSceneService,
   type EpisodeService,
@@ -82,6 +104,13 @@ export interface BackendCompositionOptions {
   readonly jobTimeouts?: Partial<JobManagerTimeouts>;
   /** Пороги resource guard; значения по умолчанию — из документации. */
   readonly resourceGuard?: Partial<ResourceGuardOptions>;
+  /**
+   * Подменяемый источник сведений о свободном месте.
+   *
+   * Используется preflight карантина: тест воспроизводит нехватку места без
+   * заполнения диска (TC-17-05).
+   */
+  readonly freeSpaceReader?: (storageRoot: string) => number;
 }
 
 /** Собранные сервисы доменного ядра. */
@@ -95,6 +124,14 @@ export interface BackendComposition {
   readonly episodes: EpisodeService;
   readonly scenes: SceneService;
   readonly characters: CharacterService;
+  /** Каталог материалов проекта: чтение, правка, связи со сценами. */
+  readonly assets: AssetService;
+  /** Потоковый импорт материалов. */
+  readonly assetImporter: AssetImportService;
+  /** Журнал восстанавливаемого удаления (карантин). */
+  readonly deletion: DeletionService;
+  /** Диагностика файлов storage: поиск файлов без владельца. */
+  readonly storageDiagnostics: StorageDiagnosticsService;
   /** Доменный сервис задач: постановка, чтение, попытки, журнал. */
   readonly jobs: JobService;
   /** Job Manager: планировщик, worker-сессии, retry, отмена. */
@@ -130,6 +167,94 @@ export function createBackendComposition(
   const jobLogRepository = createJobLogRepository();
   const jobLayout = createJobLayout(options.storageRoot);
   const workers = options.workers ?? createDefaultWorkerRegistry();
+
+  const assetRepository = createAssetRepository();
+  const assetSceneLinkRepository = createAssetSceneLinkRepository();
+  const importLimitsRepository = createImportLimitsRepository();
+  const deletionRepository = createDeletionRepository();
+  const quarantinePolicyRepository = createQuarantinePolicyRepository();
+
+  // Обработчики удаления владеют содержательной частью: они определяют корень
+  // удаляемого содержимого и снимают/восстанавливают metadata сущности.
+  const assetDeletionHandler = createAssetDeletionHandler({
+    assets: assetRepository,
+    sceneLinks: assetSceneLinkRepository,
+    audit,
+  });
+  const contentDeletionOptions = {
+    episodes: episodeRepository,
+    scenes: sceneRepository,
+    sceneCharacters: sceneCharacterRepository,
+    episodeAssets: episodeAssetRepository,
+    jobs: jobDependencyRepository,
+    projects: projectRepository,
+    audit,
+  };
+  const sceneDeletionHandler = createSceneDeletionHandler(contentDeletionOptions);
+  const episodeDeletionHandler = createEpisodeDeletionHandler(contentDeletionOptions);
+
+  // Использование файла проверяется по `assets.stored_path`: файл, на который
+  // ссылается другая живая сущность, удалять нельзя (ADR-042).
+  const storedPathUsage: StoredPathUsageReader = {
+    findAssetIdsByStoredPaths: (executor, storedPaths, excludedAssetId) =>
+      assetRepository.findIdsByStoredPaths(executor, storedPaths, excludedAssetId),
+  };
+
+  const deletionService = createDeletionService({
+    client: options.client,
+    operations: deletionRepository,
+    policy: quarantinePolicyRepository,
+    usage: storedPathUsage,
+    audit,
+    clock: options.clock,
+    storageRoot: options.storageRoot,
+    ...(options.freeSpaceReader === undefined
+      ? {}
+      : { freeSpaceReader: options.freeSpaceReader }),
+    handlers: {
+      asset: assetDeletionHandler,
+      scene: sceneDeletionHandler,
+      episode: episodeDeletionHandler,
+    },
+  });
+
+  const assetImporter = createAssetImportService({
+    client: options.client,
+    assets: assetRepository,
+    limits: importLimitsRepository,
+    projects: projectRepository,
+    audit,
+    clock: options.clock,
+    storageRoot: options.storageRoot,
+  });
+
+  // Диагностика хранилища сравнивает файлы на диске с метаданными: файл без
+  // владельца не описан ни одной строкой `assets`, `scenes` или `episodes`.
+  const storageDiagnostics = createStorageDiagnosticsService({
+    client: options.client,
+    owners: {
+      listAssetStoredPaths: (executor) => assetRepository.listStoredPaths(executor),
+      listSceneIds: (executor) => sceneRepository.listIds(executor),
+      listEpisodeIds: (executor) => episodeRepository.listIds(executor),
+    },
+    clock: options.clock,
+    storageRoot: options.storageRoot,
+  });
+
+  const assetService = createAssetService({
+    client: options.client,
+    assets: assetRepository,
+    sceneLinks: assetSceneLinkRepository,
+    scope: createAssetScopeReader({ episodes: episodeRepository, scenes: sceneRepository }),
+    projects: projectRepository,
+    audit,
+    clock: options.clock,
+    deletion: {
+      deleteAsset: async (assetId: string): Promise<void> => {
+        await deletionService.deleteEntity('asset', assetId);
+      },
+    },
+  });
 
   const jobService = createJobService({
     client: options.client,
@@ -210,6 +335,11 @@ export function createBackendComposition(
       audit,
       clock: options.clock,
       storage,
+      deletion: {
+        deleteEpisode: async (episodeId: string): Promise<void> => {
+          await deletionService.deleteEntity('episode', episodeId);
+        },
+      },
     }),
     scenes: createSceneService({
       client: options.client,
@@ -221,6 +351,11 @@ export function createBackendComposition(
       projects: projectRepository,
       audit,
       clock: options.clock,
+      deletion: {
+        deleteScene: async (sceneId: string): Promise<void> => {
+          await deletionService.deleteEntity('scene', sceneId);
+        },
+      },
     }),
     characters: createCharacterService({
       client: options.client,
@@ -229,6 +364,10 @@ export function createBackendComposition(
       audit,
       clock: options.clock,
     }),
+    assets: assetService,
+    assetImporter,
+    deletion: deletionService,
+    storageDiagnostics,
     collectOutputProfileDiagnostics(): OutputProfileDiagnostic[] {
       return collectOutputProfileDiagnostics(
         options.client,

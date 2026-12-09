@@ -123,6 +123,51 @@ export {
 } from './jobs.js';
 
 export {
+  assetImportLimitsSchema,
+  assetImportQuerySchema,
+  assetImportResponseSchema,
+  assetImportResultSchema,
+  assetListQuerySchema,
+  assetListResponseSchema,
+  assetResponseSchema,
+  assetSceneLinkRequestSchema,
+  assetUpdateRequestSchema,
+  type AssetImportLimits,
+  type AssetImportQuery,
+  type AssetImportResponse,
+  type AssetImportResult,
+  type AssetListQuery,
+  type AssetListResponse,
+  type AssetResponse,
+  type AssetSceneLinkRequest,
+  type AssetUpdateRequest,
+} from './assets.js';
+
+export {
+  deletionActionResponseSchema,
+  deletionCleanupResponseSchema,
+  deletionManifestEntrySchema,
+  deletionOperationDetailResponseSchema,
+  deletionOperationListResponseSchema,
+  deletionOperationResponseSchema,
+  deletionStateSchema,
+  type DeletionActionResponse,
+  type DeletionCleanupResponse,
+  type DeletionManifestEntry,
+  type DeletionOperationDetailResponse,
+  type DeletionOperationListResponse,
+  type DeletionOperationResponse,
+  type DeletionState,
+} from './deletion.js';
+
+export {
+  orphanFileSchema,
+  storageDiagnosticsResponseSchema,
+  type OrphanFile,
+  type StorageDiagnosticsResponse,
+} from './diagnostics.js';
+
+export {
   WORKER_PROTOCOL_VERSION,
   backendMessageSchema,
   workerCancelSchema,

@@ -87,5 +87,31 @@ export function createJobDependencyRepository(): JobDependencyRepository {
     clearEpisodeReference(executor: TransactionClient, episodeId: string): void {
       executor.update(jobs).set({ episodeId: null }).where(eq(jobs.episodeId, episodeId)).run();
     },
+
+    listSceneJobIds(executor: TransactionClient, sceneId: string): string[] {
+      return executor
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(eq(jobs.sceneId, sceneId))
+        .all()
+        .map((row) => row.id);
+    },
+
+    listEpisodeJobIds(executor: TransactionClient, episodeId: string): string[] {
+      return executor
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(eq(jobs.episodeId, episodeId))
+        .all()
+        .map((row) => row.id);
+    },
+
+    restoreSceneReference(executor: TransactionClient, jobId: string, sceneId: string): void {
+      executor.update(jobs).set({ sceneId }).where(eq(jobs.id, jobId)).run();
+    },
+
+    restoreEpisodeReference(executor: TransactionClient, jobId: string, episodeId: string): void {
+      executor.update(jobs).set({ episodeId }).where(eq(jobs.id, jobId)).run();
+    },
   };
 }

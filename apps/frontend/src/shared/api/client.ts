@@ -11,9 +11,17 @@
  * form POST не используются: интерфейс работает через `fetch`.
  */
 import {
+  assetImportLimitsSchema,
+  assetImportResponseSchema,
+  assetListResponseSchema,
+  assetResponseSchema,
   bibleResponseSchema,
   characterListResponseSchema,
   characterResponseSchema,
+  deletionActionResponseSchema,
+  deletionCleanupResponseSchema,
+  deletionOperationDetailResponseSchema,
+  deletionOperationListResponseSchema,
   episodeListResponseSchema,
   episodeResponseSchema,
   healthResponseSchema,
@@ -27,11 +35,21 @@ import {
   productionSettingsResponseSchema,
   sceneListResponseSchema,
   sceneResponseSchema,
+  storageDiagnosticsResponseSchema,
   versionResponseSchema,
+  type AssetImportLimits,
+  type AssetImportResponse,
+  type AssetResponse,
+  type AssetSceneLinkRequest,
+  type AssetUpdateRequest,
   type BibleResponse,
   type CharacterCreateRequest,
   type CharacterResponse,
   type CharacterUpdateRequest,
+  type DeletionActionResponse,
+  type DeletionCleanupResponse,
+  type DeletionOperationDetailResponse,
+  type DeletionOperationResponse,
   type EpisodeCreateRequest,
   type EpisodeResponse,
   type EpisodeUpdateRequest,
@@ -48,9 +66,10 @@ import {
   type SceneCreateRequest,
   type SceneResponse,
   type SceneUpdateRequest,
+  type StorageDiagnosticsResponse,
   type VersionResponse,
 } from '@mig-studio/contracts';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import { ApiError, CONTRACT_MISMATCH_CODE, parseErrorResponse, toApiError } from './errors';
 
@@ -67,6 +86,22 @@ export interface JobListFilter {
   readonly status?: string;
   readonly type?: string;
   readonly limit?: number;
+}
+
+/** Фильтр каталога ассетов. */
+export interface AssetListFilter {
+  readonly category?: string;
+  readonly status?: string;
+  readonly episodeId?: string;
+  readonly search?: string;
+}
+
+/** Параметры импорта ассетов. */
+export interface AssetImportOptions {
+  readonly files: readonly File[];
+  readonly category?: string;
+  readonly episodeId?: string;
+  readonly description?: string;
 }
 
 /** Клиент API студии. */
@@ -106,6 +141,23 @@ export interface ApiClient {
   listCharacters(projectId: string, signal?: AbortSignal): Promise<CharacterResponse[]>;
   createCharacter(projectId: string, input: CharacterCreateRequest): Promise<CharacterResponse>;
   updateCharacter(characterId: string, input: CharacterUpdateRequest): Promise<CharacterResponse>;
+
+  listAssets(projectId: string, filter?: AssetListFilter, signal?: AbortSignal): Promise<AssetResponse[]>;
+  importAssets(projectId: string, options: AssetImportOptions): Promise<AssetImportResponse>;
+  getAsset(assetId: string, signal?: AbortSignal): Promise<AssetResponse>;
+  updateAsset(assetId: string, input: AssetUpdateRequest): Promise<AssetResponse>;
+  archiveAsset(assetId: string): Promise<AssetResponse>;
+  linkAssetScene(assetId: string, input: AssetSceneLinkRequest): Promise<AssetResponse>;
+  unlinkAssetScene(assetId: string, sceneId: string): Promise<AssetResponse>;
+  deleteAsset(assetId: string): Promise<void>;
+  getAssetImportLimits(signal?: AbortSignal): Promise<AssetImportLimits>;
+
+  listDeletionOperations(signal?: AbortSignal): Promise<DeletionOperationResponse[]>;
+  getDeletionOperation(operationId: string, signal?: AbortSignal): Promise<DeletionOperationDetailResponse>;
+  restoreDeletionOperation(operationId: string): Promise<DeletionActionResponse>;
+  purgeDeletionOperation(operationId: string): Promise<DeletionActionResponse>;
+  cleanupDeletionOperations(): Promise<DeletionCleanupResponse>;
+  getStorageDiagnostics(signal?: AbortSignal): Promise<StorageDiagnosticsResponse>;
 
   enqueueJob(input: JobCreateRequest): Promise<JobResponse>;
   listJobs(filter?: JobListFilter, signal?: AbortSignal): Promise<JobResponse[]>;
@@ -157,6 +209,68 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     }
 
     const parsed = schema.safeParse(payload);
+    if (!parsed.success) {
+      throw new ApiError({
+        code: CONTRACT_MISMATCH_CODE,
+        message: 'Ответ сервера не соответствует контракту API.',
+        status: response.status,
+      });
+    }
+    return parsed.data;
+  }
+
+  /**
+   * Отправляет файлы на импорт.
+   *
+   * Тело уходит multipart-потоком: браузер сам собирает `FormData`, поэтому
+   * заголовок `content-type` с границей не выставляется вручную. Параметры
+   * импорта передаются в query-строке — их порядок не зависит от файлов.
+   */
+  async function uploadAssets(
+    projectId: string,
+    options: AssetImportOptions,
+  ): Promise<AssetImportResponse> {
+    const form = new FormData();
+    for (const file of options.files) {
+      form.append('file', file, file.name);
+    }
+
+    const params = new URLSearchParams();
+    if (options.category !== undefined && options.category !== '') {
+      params.set('category', options.category);
+    }
+    if (options.episodeId !== undefined && options.episodeId !== '') {
+      params.set('episodeId', options.episodeId);
+    }
+    if (options.description !== undefined && options.description !== '') {
+      params.set('description', options.description);
+    }
+    const query = params.toString();
+
+    const init: RequestInit = {
+      method: 'POST',
+      headers: { accept: 'application/json', 'x-mig-request': '1' },
+      body: form,
+    };
+
+    let response: Response;
+    try {
+      response = await fetchImpl(
+        `${baseUrl}/api/v1/projects/${encodeURIComponent(projectId)}/assets/import${
+          query === '' ? '' : `?${query}`
+        }`,
+        init,
+      );
+    } catch (error: unknown) {
+      throw toApiError(error);
+    }
+
+    const payload = await readPayload(response);
+    if (!response.ok) {
+      throw parseErrorResponse(response.status, payload);
+    }
+
+    const parsed = assetImportResponseSchema.safeParse(payload);
     if (!parsed.success) {
       throw new ApiError({
         code: CONTRACT_MISMATCH_CODE,
@@ -267,6 +381,70 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     updateCharacter: (characterId, input) =>
       request('PATCH', `/api/v1/characters/${encodeURIComponent(characterId)}`, characterResponseSchema, input),
 
+    listAssets: (projectId, filter, signal) =>
+      request(
+        'GET',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/assets${buildAssetQuery(filter)}`,
+        assetListResponseSchema,
+        undefined,
+        signal,
+      ),
+    importAssets: (projectId, options) => uploadAssets(projectId, options),
+    getAsset: (assetId, signal) =>
+      request('GET', `/api/v1/assets/${encodeURIComponent(assetId)}`, assetResponseSchema, undefined, signal),
+    updateAsset: (assetId, input) =>
+      request('PATCH', `/api/v1/assets/${encodeURIComponent(assetId)}`, assetResponseSchema, input),
+    archiveAsset: (assetId) =>
+      request('POST', `/api/v1/assets/${encodeURIComponent(assetId)}/archive`, assetResponseSchema),
+    linkAssetScene: (assetId, input) =>
+      request('POST', `/api/v1/assets/${encodeURIComponent(assetId)}/scenes`, assetResponseSchema, input),
+    unlinkAssetScene: (assetId, sceneId) =>
+      request(
+        'DELETE',
+        `/api/v1/assets/${encodeURIComponent(assetId)}/scenes/${encodeURIComponent(sceneId)}`,
+        assetResponseSchema,
+      ),
+    deleteAsset: async (assetId) => {
+      await request('DELETE', `/api/v1/assets/${encodeURIComponent(assetId)}`, z.unknown());
+    },
+    getAssetImportLimits: (signal) =>
+      request('GET', '/api/v1/assets/limits', assetImportLimitsSchema, undefined, signal),
+
+    listDeletionOperations: async (signal) => {
+      const envelope = await request(
+        'GET',
+        '/api/v1/deletion-operations',
+        deletionOperationListResponseSchema,
+        undefined,
+        signal,
+      );
+      return envelope.items;
+    },
+    getDeletionOperation: (operationId, signal) =>
+      request(
+        'GET',
+        `/api/v1/deletion-operations/${encodeURIComponent(operationId)}`,
+        deletionOperationDetailResponseSchema,
+        undefined,
+        signal,
+      ),
+    restoreDeletionOperation: (operationId) =>
+      request(
+        'POST',
+        `/api/v1/deletion-operations/${encodeURIComponent(operationId)}/restore`,
+        deletionActionResponseSchema,
+      ),
+    purgeDeletionOperation: (operationId) =>
+      request(
+        'POST',
+        `/api/v1/deletion-operations/${encodeURIComponent(operationId)}/purge`,
+        deletionActionResponseSchema,
+      ),
+    cleanupDeletionOperations: () =>
+      request('POST', '/api/v1/deletion-operations/cleanup', deletionCleanupResponseSchema),
+    getStorageDiagnostics: (signal) =>
+      request('GET', '/api/v1/diagnostics/storage', storageDiagnosticsResponseSchema, undefined, signal),
+
     enqueueJob: (input) => request('POST', '/api/v1/jobs', jobResponseSchema, input),
     listJobs: async (filter, signal) => {
       const envelope = await request('GET', `/api/v1/jobs${buildQuery(filter)}`, jobListResponseSchema, undefined, signal);
@@ -329,6 +507,30 @@ function buildQuery(filter: JobListFilter | undefined): string {
   }
   if (filter.limit !== undefined) {
     params.set('limit', String(filter.limit));
+  }
+
+  const query = params.toString();
+  return query === '' ? '' : `?${query}`;
+}
+
+/** Собирает query-строку фильтра каталога ассетов. */
+function buildAssetQuery(filter: AssetListFilter | undefined): string {
+  if (filter === undefined) {
+    return '';
+  }
+
+  const params = new URLSearchParams();
+  if (filter.category !== undefined && filter.category !== '') {
+    params.set('category', filter.category);
+  }
+  if (filter.status !== undefined && filter.status !== '') {
+    params.set('status', filter.status);
+  }
+  if (filter.episodeId !== undefined && filter.episodeId !== '') {
+    params.set('episodeId', filter.episodeId);
+  }
+  if (filter.search !== undefined && filter.search !== '') {
+    params.set('search', filter.search);
   }
 
   const query = params.toString();

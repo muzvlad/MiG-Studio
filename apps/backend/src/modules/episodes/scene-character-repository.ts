@@ -24,4 +24,8 @@ export interface SceneCharacterRepository {
   ): SceneCharacterLink | null;
   /** Создаёт связь сцены с персонажем. */
   insert(executor: TransactionClient, link: NewSceneCharacterLink): void;
+  /** Возвращает связи сцены с персонажами. */
+  listByScene(executor: TransactionClient, sceneId: string): SceneCharacterLink[];
+  /** Удаляет все связи сцены с персонажами. */
+  deleteByScene(executor: TransactionClient, sceneId: string): void;
 }

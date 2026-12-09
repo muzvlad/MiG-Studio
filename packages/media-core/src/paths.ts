@@ -15,6 +15,35 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 import type { StorageRelativePath } from './storage-path.js';
 
+/** Управляющие символы: NUL и прочие непечатаемые коды. */
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001F\u007F]/u;
+
+/** Имена, зарезервированные Windows: такой файл нельзя создать. */
+const WINDOWS_RESERVED_NAMES = new Set([
+  'CON',
+  'PRN',
+  'AUX',
+  'NUL',
+  'COM1',
+  'COM2',
+  'COM3',
+  'COM4',
+  'COM5',
+  'COM6',
+  'COM7',
+  'COM8',
+  'COM9',
+  'LPT1',
+  'LPT2',
+  'LPT3',
+  'LPT4',
+  'LPT5',
+  'LPT6',
+  'LPT7',
+  'LPT8',
+  'LPT9',
+]);
+
 /** Ошибка канонизации пути. */
 export class InvalidStoragePathError extends Error {
   constructor(message: string) {
@@ -28,7 +57,12 @@ export class InvalidStoragePathError extends Error {
  *
  * Разделители приводятся к `/`, повторные разделители схлопываются. Запрещены:
  * абсолютные пути, `..` и `.` как сегменты, drive letter (`C:`), UNC-префикс
- * (`\\server\share`), NUL-символ и пустая строка.
+ * (`\\server\share`), NUL-символ, управляющие символы, `:` внутри сегмента
+ * (alternate data stream в Windows) и конечные пробелы или точки в имени
+ * сегмента.
+ *
+ * Эквивалентные формы пути дают одну и ту же каноническую строку: `sub\a.png`
+ * и `sub/a.png` не могут стать двумя разными файлами (ADR-048).
  */
 export function canonicalizeRelativePath(path: string): StorageRelativePath {
   if (typeof path !== 'string' || path.length === 0) {
@@ -53,12 +87,48 @@ export function canonicalizeRelativePath(path: string): StorageRelativePath {
   }
 
   for (const segment of segments) {
-    if (segment === '.' || segment === '..') {
-      throw new InvalidStoragePathError('сегменты "." и ".." в пути недопустимы');
-    }
+    assertSegmentIsSafe(segment);
   }
 
   return segments.join('/') as StorageRelativePath;
+}
+
+/**
+ * Сравнивает два канонических пути с учётом регистрозависимости платформы.
+ *
+ * На Windows сравнение регистронезависимое: `sub/A.png` и `sub/a.png` — один и
+ * тот же файл, поэтому две записи манифеста для них недопустимы (ADR-048).
+ */
+export function compareStoragePaths(left: string, right: string): number {
+  const normalizedLeft = process.platform === 'win32' ? left.toLowerCase() : left;
+  const normalizedRight = process.platform === 'win32' ? right.toLowerCase() : right;
+
+  if (normalizedLeft < normalizedRight) {
+    return -1;
+  }
+  if (normalizedLeft > normalizedRight) {
+    return 1;
+  }
+  return 0;
+}
+
+/** Проверяет, что сегмент пути безопасен для файловой системы. */
+function assertSegmentIsSafe(segment: string): void {
+  if (segment === '.' || segment === '..') {
+    throw new InvalidStoragePathError('сегменты "." и ".." в пути недопустимы');
+  }
+  if (CONTROL_CHARACTER_PATTERN.test(segment)) {
+    throw new InvalidStoragePathError('управляющие символы в пути недопустимы');
+  }
+  if (segment.includes(':')) {
+    throw new InvalidStoragePathError('двоеточие в пути недопустимо');
+  }
+  if (segment.endsWith(' ') || segment.endsWith('.')) {
+    throw new InvalidStoragePathError('конечные пробелы и точки в имени сегмента недопустимы');
+  }
+  if (WINDOWS_RESERVED_NAMES.has(segment.toUpperCase())) {
+    throw new InvalidStoragePathError('имя сегмента зарезервировано операционной системой');
+  }
 }
 
 /**

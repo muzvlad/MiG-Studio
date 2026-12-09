@@ -47,7 +47,7 @@ export function registerSceneRoutes(app: BackendApp, options: SceneRoutesOptions
 
   app.delete('/api/v1/scenes/:sceneId', async (request) => {
     const sceneId = parseIdParam(request.params, 'sceneId');
-    options.scenes.remove(sceneId);
+    await options.scenes.remove(sceneId);
     return { deleted: true, sceneId };
   });
 

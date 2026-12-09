@@ -6,10 +6,11 @@
  * результатов. Пакет не зависит от HTTP-фреймворка и Vue и не знает про
  * доменные таблицы БД.
  *
- * Реализованы примитивы, необходимые публикации результата задачи (этап 5):
- * `hashFile`, `hashStream`, `resolveStoragePath`, `canonicalizeRelativePath`,
- * `atomicMove` и `assertNoFollow`. Построение манифеста удаления
- * (`buildDeletionManifest`) остаётся за этапом 7.
+ * Реализованы примитивы публикации результата (этап 5) — `hashFile`,
+ * `hashStream`, `resolveStoragePath`, `canonicalizeRelativePath`, `atomicMove`
+ * и `assertNoFollow` — и примитивы этапа 7: определение типа файла по
+ * содержимому (`detectMediaType`), построение манифеста удаления
+ * (`buildDeletionManifest`) и файловые операции карантина.
  */
 export type { StorageRelativePath } from './storage-path.js';
 
@@ -22,8 +23,38 @@ export {
   InvalidStoragePathError,
   assertNoFollow,
   canonicalizeRelativePath,
+  compareStoragePaths,
   resolveStoragePath,
   toStorageRelativePath,
 } from './paths.js';
 
-export { FileOperationError, atomicMove, removeDirectory } from './filesystem.js';
+export {
+  FileOperationError,
+  atomicMove,
+  freeSpaceBytes,
+  listStorageFiles,
+  pathExists,
+  removeDirectory,
+  removeDirectoryIfEmpty,
+  removeEmptyDirectoryTree,
+  removeFile,
+  type StorageFileEntry,
+} from './filesystem.js';
+
+export {
+  ALLOWED_MEDIA_TYPES,
+  MediaTypeMismatchError,
+  UnsupportedMediaTypeError,
+  detectMediaType,
+  mediaTypeByExtension,
+  type MediaKind,
+  type MediaTypeDescriptor,
+} from './mime.js';
+
+export {
+  InvalidManifestRootError,
+  buildDeletionManifest,
+  type BuildManifestOptions,
+  type BuiltManifest,
+  type ManifestFileEntry,
+} from './manifest.js';

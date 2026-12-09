@@ -290,8 +290,13 @@ POST   /canonical-assets/:canonicalAssetId/versions/:versionId/restore
 GET    /projects/:projectId/assets
 POST   /projects/:projectId/assets/import
 GET    /assets/:assetId
+GET    /assets/:assetId/content
+PATCH  /assets/:assetId
 DELETE /assets/:assetId
 POST   /assets/:assetId/archive
+POST   /assets/:assetId/scenes
+DELETE /assets/:assetId/scenes/:sceneId
+GET    /assets/limits
 
 GET    /projects/:projectId/episodes
 POST   /projects/:projectId/episodes
@@ -315,8 +320,12 @@ GET    /jobs/:jobId/attempts
 POST   /jobs/:jobId/cancel
 
 GET    /deletion-operations
+GET    /deletion-operations/:operationId
 POST   /deletion-operations/:operationId/restore
 POST   /deletion-operations/:operationId/purge
+POST   /deletion-operations/cleanup
+
+GET    /diagnostics/storage
 
 GET    /integrations/status
 POST   /integrations/status/refresh
@@ -395,13 +404,15 @@ PATCH  /voices/:voiceId
 ```json
 {
   "error": {
-    "code": "ASSET_DUPLICATE",
-    "message": "Файл с таким SHA-256 уже существует в проекте.",
-    "details": { "assetId": "..." },
+    "code": "ASSET_TYPE_MISMATCH",
+    "message": "Содержимое файла не соответствует своему типу.",
+    "details": { "fileName": "кадр.png", "extension": "png" },
     "requestId": "..."
   }
 }
 ```
+
+Код в примере зарегистрирован в едином реестре `packages/contracts/src/errors.ts`: пример показывает форму конверта, а не отдельный код. Дубликат по SHA-256 ошибкой не является — импорт возвращает существующий ассет с `duplicate = true`.
 
 Во внешнем интерфейсе не передаются stack trace, SQL, абсолютные пути и внутренние имена файлов. Полные детали пишутся в backend log и доступны в диагностическом файле.
 
@@ -478,6 +489,17 @@ PATCH  /voices/:voiceId
 | `OUTPUT_PROFILE_WRITE_FAILED` | 500 | отказ записи профиля, транзакция откатывается (раздел 7.6, ADR-032) |
 
 `MASTER_FORMAT_IMMUTABLE`, `MASTER_ASPECT_RATIO_NOT_ALLOWED` и `OUTPUT_PROFILE_ASPECT_MISMATCH` входят в доменное ядро этапа 4 и перечислены выше вместе с решениями ADR-041…ADR-046.
+
+Коды Asset Manager и карантина (этап 7) добавлены в реестр `packages/contracts/src/errors.ts` вместе с модулями `assets` и `deletion`. Коды `DELETE_TARGET_IN_USE`, `QUARANTINE_MOVE_FAILED`, `QUARANTINE_WRITE_FAILED`, `DESTINATION_CHECKSUM_MISMATCH`, `FILE_IN_USE`, `FILE_ALREADY_MISSING`, `INSUFFICIENT_SPACE_FOR_QUARANTINE`, `QUARANTINE_STATE_CHANGED`, `QUARANTINE_RESTORE_IMPOSSIBLE`, `CANONICAL_DELETE_FORBIDDEN`, `DELETE_ROOT_NOT_ALLOWED`, `MANIFEST_INCONSISTENT`, `QUARANTINE_RESTORE_TARGET_EXISTS` и `QUARANTINE_CHECKSUM_MISMATCH` уже были описаны выше — здесь перечислены только коды, введённые вместе с реализацией этапа.
+
+| Код | HTTP | Источник |
+|---|---:|---|
+| `ASSET_TYPE_NOT_ALLOWED` | 415 | тип файла вне allowlist допустимых медиатипов (раздел 8.2) |
+| `ASSET_TYPE_MISMATCH` | 422 | содержимое файла не соответствует своему типу (раздел 8.2) |
+| `ASSET_IMPORT_LIMIT_EXCEEDED` | 413 | превышен лимит размера файла или пакета импорта (раздел 8.2) |
+| `ASSET_IMPORT_FAILED` | 500 | импорт не выполнен: файл не записан или temp-файл не удалён (раздел 8.2) |
+| `ASSET_VERSION_CONFLICT` | 409 | предшественник ревизии уже заменён другим ассетом (раздел 8.1) |
+| `DELETION_RECOVERY_FAILED` | 500 | startup recovery не смог довести операцию до терминального состояния (раздел 8.4.3) |
 
 Коды Job Manager и Worker Protocol (этап 5) добавлены в реестр `packages/contracts/src/errors.ts` вместе с модулем `jobs`. Часть из них уже была описана в разделах 10.5.4 и 10.5.8 (`STALE_ATTEMPT_REJECTED`, `ATTEMPT_FENCING_VIOLATION`, `ATTEMPT_NOT_PUBLISHABLE`, `ATTEMPT_NOT_STARTED`, `ADAPTATION_CHECK_FAILED`), часть введена вместе с реализацией этапа. Эти коды — одновременно коды ответа API и машинные значения в `jobs.error_code`: реестр остаётся единственным списком известных кодов.
 
@@ -710,9 +732,13 @@ Safe area задаётся профилем в долях кадра и служ
 - признак canonical linkage;
 - JSON metadata.
 
+Ревизии обычных ассетов не выделены в отдельную таблицу: связь «ревизия заменяет ревизию» хранится в `assets.metadata_json` (`revision.supersedesAssetId` / `revision.supersededByAssetId`). У одного ассета не может быть двух преемников: попытка назначить преемника уже заменённому ассету отклоняется с `409 ASSET_VERSION_CONFLICT`.
+
 ### 8.2. Импорт
 
 Импорт потоковый: содержимое файла не загружается в память целиком. Multipart-поток читается частями и пишется во временный файл, SHA-256 вычисляется по ходу записи.
+
+Параметры импорта (`category`, `episodeId`, `description`) передаются в query-строке запроса, а не multipart-полями: иначе порядок полей относительно файлов влиял бы на результат импорта. Multipart-поля не используются.
 
 Порядок импорта:
 
@@ -765,7 +791,7 @@ Preflight → транзакция 1 (prepared + манифест) → пере�
 | Что удаляется | файл ассета | каталог сцены или эпизода со всем содержимым |
 | Манифест | ровно одна запись | запись на каждый файл |
 | Источник состава | `assets.stored_path` | обход каталога с детерминированной сортировкой по относительному пути |
-| Что происходит с каталогом | не меняется | удаляется из исходного места, только когда все файлы манифеста перемещены и каталог пуст |
+| Что происходит с каталогом | каталог ассета удаляется из исходного места, только когда файл перемещён и каталог пуст | каталог удаляется из исходного места, только когда все файлы манифеста перемещены и каталог пуст |
 
 Обе операции проходят одинаковые фазы, обе восстанавливаются одинаково и обе используют один журнал. Различие только в количестве записей манифеста.
 
@@ -834,7 +860,9 @@ Startup-recovery продолжает операцию с места сбоя и
 
 Автоочистка карантина остаётся выключенной, пока владелец не утвердит срок хранения и квоту (ADR-046, раздел 56): механизм фиксирован, значение — нет.
 
-Незаметные orphan-файлы исключаются: startup-диагностика сравнивает содержимое `storage/assets`, `storage/projects` и `storage/renders` с метаданными и сообщает о файлах без владельца. Файлы старше 24 часов переносятся в карантин через ту же операцию удаления, а не удаляются сразу.
+Незаметные orphan-файлы исключаются: startup-диагностика сравнивает содержимое `storage/assets` и `storage/projects` с метаданными и сообщает о файлах без владельца. Файлы старше 24 часов переносятся в карантин через ту же операцию удаления, а не удаляются сразу.
+
+Владелец файла определяется по метаданным: у файла ассета это строка `assets` с совпадающим `stored_path`, у файла сцены или эпизода — сама строка `scenes` или `episodes`, которой принадлежит каталог. Файл без владельца не имеет metadata, поэтому операция создаётся с маркером `orphan`: обработчик сущности не вызывается, а возврат из карантина возвращает только байты на исходное место. Проверяются только корни из allowlist удаления: `storage/assets/**`, `storage/projects/<project-id>/scenes/**` и `storage/projects/<project-id>/episodes/**`. Каталог результатов задач (`storage/renders`), temp-каталоги и каталоги проекта `canonical` и `manifests` в проверку не входят: у них нет корня, разрешённого к удалению, и они принадлежат другому workflow. Список orphan-файлов доступен в диагностике (`GET /api/v1/diagnostics/storage`).
 
 Canonical assets и их файлы в этот workflow не попадают: канонические файлы удаляются только при отдельном подтверждаемом privileged workflow.
 

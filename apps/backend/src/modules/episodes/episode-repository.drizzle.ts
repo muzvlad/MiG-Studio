@@ -105,5 +105,9 @@ export function createEpisodeRepository(): EpisodeRepository {
     delete(executor: TransactionClient, episodeId: string): void {
       executor.delete(episodes).where(eq(episodes.id, episodeId)).run();
     },
+
+    listIds(executor: TransactionClient): string[] {
+      return executor.select({ id: episodes.id }).from(episodes).all().map((row) => row.id);
+    },
   };
 }

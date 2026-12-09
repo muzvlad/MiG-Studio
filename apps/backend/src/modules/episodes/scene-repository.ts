@@ -38,4 +38,11 @@ export interface SceneRepository {
   ): void;
   /** Удаляет сцену; её связи с персонажами, ассетами и каноном удаляются каскадом. */
   delete(executor: TransactionClient, sceneId: string): void;
+  /**
+   * Возвращает идентификаторы всех сцен студии.
+   *
+   * Используется диагностикой хранилища: каталог сцены без строки `scenes`
+   * не имеет владельца (TC-09-10).
+   */
+  listIds(executor: TransactionClient): string[];
 }
