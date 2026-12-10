@@ -3,12 +3,13 @@
  * Обзор студии.
  *
  * Экран показывает состояние текущего производства: проект, количество
- * эпизодов, последние задачи и результат последней завершённой задачи. Все
- * данные читаются из API — экран не содержит демонстрационных значений.
+ * эпизодов, последние изменения, задачи и статус инструментов. Данные
+ * приходят одним агрегатом `GET /api/v1/dashboard`: интерфейс не сходит по
+ * пяти ресурсам и не склеивает сводку у себя.
  */
 import { computed, onMounted, watch } from 'vue';
 import { RouterLink } from 'vue-router';
-import type { EpisodeResponse, JobResponse } from '@mig-studio/contracts';
+import type { DashboardResponse } from '@mig-studio/contracts';
 
 import { useStudioApi } from '../../shared/api/use-api';
 import { useResource } from '../../shared/api/use-resource';
@@ -19,43 +20,23 @@ import StatusBadge from '../../shared/ui/StatusBadge.vue';
 const api = useStudioApi();
 const studio = useStudioStore();
 
-interface Overview {
-  readonly episodes: EpisodeResponse[];
-  readonly jobs: JobResponse[];
-}
-
 const projectId = computed<string | null>(() => studio.selectedProjectId);
 
-const overview = useResource<Overview>({
-  loader: async (signal) => {
-    const id = projectId.value;
-    if (id === null) {
-      return { episodes: [], jobs: [] };
-    }
-    const [episodes, jobs] = await Promise.all([
-      api.listEpisodes(id, signal),
-      api.listJobs({ projectId: id, limit: 5 }, signal),
-    ]);
-    return { episodes, jobs };
-  },
-  isEmpty: (value) => value.episodes.length === 0 && value.jobs.length === 0,
+const overview = useResource<DashboardResponse>({
+  loader: (signal) => api.getDashboard(projectId.value, signal),
+  isEmpty: (value) =>
+    value.project === null && value.jobs.length === 0 && value.recentChanges.length === 0,
 });
 
 const { state: overviewState, error: overviewError, data: overviewData } = overview;
 
-const lastCompletedJob = computed<JobResponse | null>(() => {
-  const jobs = overviewData.value?.jobs ?? [];
-  return jobs.find((job) => job.status === 'completed') ?? null;
-});
-
-const resultFiles = computed<readonly { path: string; sha256: string; size: number }[]>(() => {
-  const output = lastCompletedJob.value?.output;
-  if (output === null || output === undefined) {
-    return [];
-  }
-  const files = output['files'];
-  return Array.isArray(files) ? (files as readonly { path: string; sha256: string; size: number }[]) : [];
-});
+const toolStatusLabel = computed<Record<string, string>>(() => ({
+  available: 'Доступен',
+  unavailable: 'Недоступен',
+  misconfigured: 'Неверная конфигурация',
+  error: 'Ошибка проверки',
+  not_checked: 'Не проверялся',
+}));
 
 function reload(): void {
   void overview.reload();
@@ -70,8 +51,9 @@ watch(projectId, reload);
     <header class="overview__header">
       <h1 class="overview__title">Обзор производства</h1>
       <p class="overview__lead">
-        Состояние выбранного проекта: эпизоды, задачи и результаты. Данные читаются из
-        backend, недоступность сервера отображается отдельным состоянием.
+        Состояние выбранного проекта: эпизоды, последние изменения, задачи и доступность
+        инструментов. Данные читаются из backend, недоступность сервера отображается
+        отдельным состоянием.
       </p>
     </header>
 
@@ -91,20 +73,20 @@ watch(projectId, reload);
       <div class="studio-strip">
         <div class="studio-strip__step" data-state="active">
           <span class="studio-strip__caption">Проект</span>
-          <span class="studio-strip__value">{{ studio.contextLabel }}</span>
+          <span class="studio-strip__value">{{ overviewData?.project?.name ?? studio.contextLabel }}</span>
         </div>
         <div class="studio-strip__step" data-state="done">
           <span class="studio-strip__caption">Эпизоды</span>
-          <span class="studio-strip__value studio-mono">{{ overviewData?.episodes.length ?? 0 }}</span>
+          <span class="studio-strip__value studio-mono">{{ overviewData?.episodeCount ?? 0 }}</span>
         </div>
         <div class="studio-strip__step">
           <span class="studio-strip__caption">Задачи</span>
           <span class="studio-strip__value studio-mono">{{ overviewData?.jobs.length ?? 0 }}</span>
         </div>
         <div class="studio-strip__step">
-          <span class="studio-strip__caption">Результат</span>
+          <span class="studio-strip__caption">Инструменты</span>
           <span class="studio-strip__value studio-mono">
-            {{ resultFiles.length === 0 ? '—' : resultFiles.length }}
+            {{ overviewData?.toolStatus.length ?? 0 }}
           </span>
         </div>
       </div>
@@ -119,7 +101,7 @@ watch(projectId, reload);
           <StateMessage
             v-if="overviewState === 'loading'"
             state="loading"
-            title="Загружаю задачи"
+            title="Загружаю обзор"
             detail="Читаю состояние производства из backend."
           />
           <StateMessage
@@ -132,24 +114,26 @@ watch(projectId, reload);
           <StateMessage
             v-else-if="overviewState === 'error'"
             state="error"
-            title="Не удалось загрузить задачи"
+            title="Не удалось загрузить обзор"
             :detail="overviewError?.message ?? ''"
             :error="overviewError"
           />
           <StateMessage
             v-else-if="overviewState === 'empty'"
             state="empty"
-            title="Задач пока нет"
-            detail="Отправьте сцену в обработку на странице эпизода — задача появится здесь."
+            title="Производство ещё не началось"
+            detail="Создайте эпизод и отправьте сцену в обработку — задачи появятся здесь."
           />
           <ul v-else class="studio-sheet">
-            <li v-for="(job, index) in overviewData?.jobs ?? []" :key="job.id" class="studio-sheet__row">
-              <span class="studio-sheet__index">{{ String(index + 1).padStart(2, '0') }}</span>
+            <li v-for="job in overviewData?.jobs ?? []" :key="job.id" class="studio-sheet__row">
+              <span class="studio-sheet__index">#</span>
               <div>
                 <p class="studio-sheet__title">
                   <RouterLink class="overview__link" :to="`/jobs/${job.id}`">{{ job.type }}</RouterLink>
                 </p>
-                <p class="studio-sheet__meta">{{ job.errorCode ?? job.workerId ?? 'ожидает worker' }}</p>
+                <p class="studio-sheet__meta">
+                  {{ job.errorCode ?? new Date(job.createdAt).toLocaleString() }}
+                </p>
               </div>
               <StatusBadge :value="job.status" />
             </li>
@@ -157,24 +141,67 @@ watch(projectId, reload);
         </div>
       </div>
 
-      <div v-if="lastCompletedJob !== null" class="studio-panel">
+      <div class="studio-panel">
         <div class="studio-panel__header">
-          <h2 class="studio-panel__title">Результат последней задачи</h2>
-          <RouterLink class="studio-button" :to="`/jobs/${lastCompletedJob.id}`">Открыть задачу</RouterLink>
+          <h2 class="studio-panel__title">Последние изменения</h2>
         </div>
+
         <div class="studio-panel__body">
-          <ul class="studio-sheet">
-            <li v-for="file in resultFiles" :key="file.path" class="studio-sheet__row">
-              <span class="studio-sheet__index">#</span>
+          <StateMessage
+            v-if="(overviewData?.recentChanges.length ?? 0) === 0"
+            state="empty"
+            title="Изменений пока нет"
+            detail="Журнал производства заполняется по мере работы с проектом."
+          />
+          <ul v-else class="studio-sheet">
+            <li
+              v-for="change in overviewData?.recentChanges ?? []"
+              :key="change.id"
+              class="studio-sheet__row"
+            >
+              <span class="studio-sheet__index">·</span>
               <div>
-                <p class="studio-sheet__title">
-                  <a class="overview__link" :href="`/${file.path}`" target="_blank" rel="noreferrer">
-                    {{ file.path }}
-                  </a>
-                </p>
-                <p class="studio-sheet__meta">{{ file.size }} Б · SHA-256 {{ file.sha256.slice(0, 16) }}…</p>
+                <p class="studio-sheet__title">{{ change.summary }}</p>
+                <p class="studio-sheet__meta">{{ change.action }}</p>
               </div>
-              <span class="studio-sheet__meta">{{ file.sha256.slice(0, 8) }}</span>
+              <span class="studio-sheet__meta">
+                {{ new Date(change.createdAt).toLocaleString() }}
+              </span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="studio-panel">
+        <div class="studio-panel__header">
+          <h2 class="studio-panel__title">Статус инструментов</h2>
+          <RouterLink class="studio-button" to="/settings">К диагностике</RouterLink>
+        </div>
+
+        <div class="studio-panel__body">
+          <StateMessage
+            v-if="(overviewData?.toolStatus.length ?? 0) === 0"
+            state="empty"
+            title="Инструменты не зарегистрированы"
+            detail="Зарегистрированные интеграции появятся здесь со своим статусом."
+          />
+          <ul v-else class="studio-sheet">
+            <li
+              v-for="tool in overviewData?.toolStatus ?? []"
+              :key="tool.key"
+              class="studio-sheet__row"
+            >
+              <span class="studio-sheet__index" :data-status="tool.status">
+                {{ tool.status === 'available' ? 'OK' : '!' }}
+              </span>
+              <div>
+                <p class="studio-sheet__title">{{ tool.displayName }}</p>
+                <p class="studio-sheet__meta">
+                  {{ toolStatusLabel[tool.status] ?? tool.status }}
+                  <template v-if="tool.message"> · {{ tool.message }}</template>
+                </p>
+              </div>
+              <span class="studio-sheet__meta">{{ tool.kind }}</span>
             </li>
           </ul>
         </div>

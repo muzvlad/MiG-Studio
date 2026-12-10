@@ -6,13 +6,16 @@
  * маршрутом: она принадлежит сцене, а не персонажу.
  */
 import {
+  sceneCanonicalReferenceCreateRequestSchema,
   sceneCharacterLinkRequestSchema,
   sceneCreateRequestSchema,
   sceneUpdateRequestSchema,
 } from '@mig-studio/contracts';
 
+import { CANONICAL_KIND_VALUES } from '@mig-studio/shared';
+
 import type { BackendApp } from '../../backend-app.js';
-import { parseDomainBody, parseIdParam } from '../../http/domain-input.js';
+import { parseDomainBody, parseEnumParam, parseIdParam } from '../../http/domain-input.js';
 import type { SceneService } from './scene-service.js';
 
 /** Зависимости маршрутов сцен. */
@@ -55,6 +58,31 @@ export function registerSceneRoutes(app: BackendApp, options: SceneRoutesOptions
     const sceneId = parseIdParam(request.params, 'sceneId');
     const input = parseDomainBody(sceneCharacterLinkRequestSchema, request.body);
     options.scenes.linkCharacter(sceneId, input.characterId);
+    return reply.status(204).send();
+  });
+
+  app.get('/api/v1/scenes/:sceneId/characters', async (request) => {
+    const sceneId = parseIdParam(request.params, 'sceneId');
+    return options.scenes.listCharacters(sceneId);
+  });
+
+  app.get('/api/v1/scenes/:sceneId/canonical-references', async (request) => {
+    const sceneId = parseIdParam(request.params, 'sceneId');
+    return options.scenes.listCanonicalReferences(sceneId);
+  });
+
+  app.post('/api/v1/scenes/:sceneId/canonical-references', async (request, reply) => {
+    const sceneId = parseIdParam(request.params, 'sceneId');
+    const input = parseDomainBody(sceneCanonicalReferenceCreateRequestSchema, request.body);
+    const reference = options.scenes.bindCanonicalVersion(sceneId, input);
+    return reply.status(201).send(reference);
+  });
+
+  app.delete('/api/v1/scenes/:sceneId/canonical-references/:characterId/:role', async (request, reply) => {
+    const sceneId = parseIdParam(request.params, 'sceneId');
+    const characterId = parseIdParam(request.params, 'characterId');
+    const role = parseEnumParam(request.params, 'role', CANONICAL_KIND_VALUES);
+    options.scenes.unbindCanonicalVersion(sceneId, characterId, role);
     return reply.status(204).send();
   });
 }

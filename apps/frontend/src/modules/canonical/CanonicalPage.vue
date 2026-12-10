@@ -22,6 +22,7 @@ import { ApiError, toApiError } from '../../shared/api/errors';
 import { useStudioStore } from '../../shared/state/studio';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
+import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue';
 
 const props = defineProps<{
   /** Идентификатор проекта из маршрута. */
@@ -64,10 +65,20 @@ const formAssetId = ref<string>('');
 const formKind = ref<string>('model_sheet');
 const formName = ref<string>('');
 const formReplacementReason = ref<string>('');
-const formConfirmReplacement = ref<boolean>(false);
 const creating = ref<boolean>(false);
 const createError = ref<ApiError | null>(null);
 const createNotice = ref<string>('');
+
+/**
+ * Материал, замена которого подтверждается пользователем.
+ *
+ * Замена утверждённого материала меняет канон проекта, поэтому решение
+ * оформляется отдельным шагом подтверждения, а не «галочкой» в форме.
+ */
+const pendingReplacement = ref<CanonicalAssetResponse | null>(null);
+
+/** Материал, к которому готовится замена: персонаж и вид. */
+const replacementTarget = ref<{ characterId: string; kind: string } | null>(null);
 
 // Действия над версией.
 const busyVersionId = ref<string | null>(null);
@@ -84,7 +95,9 @@ const sourceAssets = computed<AssetResponse[]>(() =>
 const materialCount = computed<number>(() => canonicalData.value?.length ?? 0);
 
 /** Создаёт версию канонического материала из выбранного ассета. */
-async function createVersion(): Promise<void> {
+async function createVersion(input: {
+  readonly confirmReplacement: boolean;
+}): Promise<void> {
   if (formCharacterId.value === '' || formAssetId.value === '') {
     createError.value = new ApiError({
       code: 'VALIDATION_FAILED',
@@ -103,7 +116,7 @@ async function createVersion(): Promise<void> {
       assetId: formAssetId.value,
       kind: formKind.value as (typeof CANONICAL_KIND_VALUES)[number],
       ...(formName.value.trim() === '' ? {} : { name: formName.value.trim() }),
-      ...(formConfirmReplacement.value ? { confirmReplacement: true } : {}),
+      ...(input.confirmReplacement ? { confirmReplacement: true } : {}),
       ...(formReplacementReason.value.trim() === ''
         ? {}
         : { replacementReason: formReplacementReason.value.trim() }),
@@ -113,7 +126,8 @@ async function createVersion(): Promise<void> {
     formAssetId.value = '';
     formName.value = '';
     formReplacementReason.value = '';
-    formConfirmReplacement.value = false;
+    pendingReplacement.value = null;
+    replacementTarget.value = null;
     await canonical.reload();
     await assets.reload();
   } catch (error: unknown) {
@@ -121,6 +135,34 @@ async function createVersion(): Promise<void> {
   } finally {
     creating.value = false;
   }
+}
+
+/**
+ * Отправляет форму создания версии.
+ *
+ * Если у персонажа уже есть утверждённый материал того же вида, сначала
+ * запрашивается подтверждение замены: она меняет канон проекта.
+ */
+async function submitVersionForm(): Promise<void> {
+  const characterId = formCharacterId.value;
+  const kind = formKind.value;
+
+  const existing = (canonicalData.value ?? []).find(
+    (material) => material.characterId === characterId && material.kind === kind,
+  );
+
+  if (existing !== undefined && existing.approvedVersionId !== null) {
+    pendingReplacement.value = existing;
+    replacementTarget.value = { characterId, kind };
+    return;
+  }
+
+  await createVersion({ confirmReplacement: false });
+}
+
+/** Подтверждает замену утверждённого материала и создаёт новую версию. */
+async function confirmReplacement(): Promise<void> {
+  await createVersion({ confirmReplacement: true });
 }
 
 /** Отправляет версию на проверку. */
@@ -225,7 +267,7 @@ watch(() => props.projectId, reload);
         </p>
       </div>
 
-      <form class="studio-panel__body canonical__form" @submit.prevent="createVersion">
+      <form class="studio-panel__body canonical__form" @submit.prevent="submitVersionForm">
         <label class="studio-field">
           <span class="studio-field__label">Персонаж</span>
           <select v-model="formCharacterId" class="studio-field__control" :disabled="creating">
@@ -270,11 +312,6 @@ watch(() => props.projectId, reload);
           <span class="studio-field__hint">Пусто — берётся имя файла-источника.</span>
         </label>
 
-        <label class="studio-field canonical__check">
-          <input v-model="formConfirmReplacement" type="checkbox" :disabled="creating" />
-          <span>Подтверждаю замену ранее утверждённого материала</span>
-        </label>
-
         <label class="studio-field">
           <span class="studio-field__label">Причина замены</span>
           <input
@@ -288,6 +325,16 @@ watch(() => props.projectId, reload);
             Обязательна, если материал уже утверждён: решение должно быть объяснимо.
           </span>
         </label>
+
+        <ConfirmDialog
+          v-if="pendingReplacement !== null"
+          title="Заменить утверждённый канонический материал?"
+          :description="`У персонажа «${pendingReplacement.characterName}» уже утверждён материал «${pendingReplacement.name}». Новая верция станет заменой после утверждения, прежняя останется в истории и на диске.`"
+          confirm-label="Подтвердить замену"
+          :busy="creating"
+          @confirm="confirmReplacement"
+          @cancel="pendingReplacement = null; replacementTarget = null"
+        />
 
         <div class="canonical__form-actions">
           <button class="studio-button studio-button--primary" type="submit" :disabled="creating">

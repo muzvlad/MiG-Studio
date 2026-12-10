@@ -14,6 +14,7 @@ import type { BackendApp } from '../backend-app.js';
 import type { BackendConfig } from '../config.js';
 import { createHealthService, registerHealthRoutes } from '../modules/health/index.js';
 import { registerCharacterRoutes, registerCanonicalRoutes } from '../modules/characters/index.js';
+import { registerDashboardRoutes } from '../modules/dashboard/index.js';
 import { registerAssetRoutes } from '../modules/assets/index.js';
 import { registerDeletionRoutes, registerStorageDiagnosticsRoutes } from '../modules/deletion/index.js';
 import {
@@ -21,6 +22,7 @@ import {
   registerSceneRoutes,
 } from '../modules/episodes/index.js';
 import { registerJobRoutes } from '../modules/jobs/index.js';
+import { registerIntegrationRoutes, registerVoiceRoutes } from '../modules/integrations/index.js';
 import { registerProjectRoutes } from '../modules/projects/index.js';
 import {
   generateRequestId,
@@ -136,6 +138,10 @@ export function buildApp(options: BuildAppOptions): BackendApp {
   registerDeletionRoutes(app, { deletion: composition.deletion });
   registerStorageDiagnosticsRoutes(app, { diagnostics: composition.storageDiagnostics });
   registerJobRoutes(app, { jobs: composition.jobs, manager: composition.jobManager });
+
+  registerIntegrationRoutes(app, { integrations: composition.integrations });
+  registerVoiceRoutes(app, { voices: composition.voices });
+  registerDashboardRoutes(app, { dashboard: composition.dashboard });
 
   // Production-сборка студии: один сервер отдаёт API, собранный frontend и
   // опубликованные результаты задач.

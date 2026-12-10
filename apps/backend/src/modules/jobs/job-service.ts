@@ -53,6 +53,50 @@ export interface EpisodeScopeReader {
 export interface SceneScopeReader {
   /** Возвращает сцену или `null`. */
   findById(executor: TransactionClient, sceneId: string): { readonly projectId: string } | null;
+  /** Возвращает сцены эпизода. */
+  listByEpisode(
+    executor: TransactionClient,
+    episodeId: string,
+  ): readonly { readonly id: string }[];
+}
+
+/**
+ * Узкий порт чтения канонических привязок сцены.
+ *
+ * Preflight production render проверяет, что сцена привязана к актуальным
+ * approved версиям (`docs/ARCHITECTURE.md` §9.4). Модуль задач знает только
+ * форму привязки и не зависит от модуля канонических материалов.
+ */
+export interface SceneCanonicalReferenceReader {
+  /** Возвращает привязки сцены к каноническим версиям. */
+  listByScene(
+    executor: TransactionClient,
+    sceneId: string,
+  ): readonly {
+    readonly sceneId: string;
+    readonly characterId: string;
+    readonly canonicalAssetId: string;
+    readonly versionId: string;
+  }[];
+}
+
+/**
+ * Узкий порт чтения статуса канонической версии.
+ *
+ * Preflight должен знать, что версия не только привязана, но и остаётся
+ * утверждённой: архивирование версии выводит сцену из production render.
+ */
+export interface CanonicalVersionStatusReader {
+  /** Возвращает статус версии или `null`, если версии нет. */
+  findVersionStatus(
+    executor: TransactionClient,
+    versionId: string,
+  ): { readonly status: string; readonly canonicalAssetId: string } | null;
+  /** Возвращает идентификатор утверждённой версии канонического материала. */
+  findApprovedVersionId(
+    executor: TransactionClient,
+    canonicalAssetId: string,
+  ): string | null;
 }
 
 /**
@@ -104,6 +148,8 @@ export interface JobServiceOptions {
   readonly outputProfiles: JobOutputProfileReader;
   readonly episodes: EpisodeScopeReader;
   readonly scenes: SceneScopeReader;
+  readonly sceneCanonicalReferences: SceneCanonicalReferenceReader;
+  readonly canonicalVersions: CanonicalVersionStatusReader;
   readonly workers: WorkerRegistry;
   readonly audit: AuditModule;
   readonly clock: Clock;
@@ -137,6 +183,20 @@ export interface JobService {
    * базе раньше, чем worker о ней узнает (`docs/ARCHITECTURE.md` §10.5.4).
    */
   requestCancel(jobId: string): JobResponse;
+  /**
+   * Проверяет актуальность канонических привязок сцены задачи.
+   *
+   * Проверка повторяет preflight постановки: между постановкой и стартом
+   * версия могла быть архивирована, и production render не должен стартовать
+   * на устаревшей привязке (`docs/ARCHITECTURE.md` §9.4). Отказ
+   * `DomainError` с кодом `CANONICAL_REFERENCE_INVALID` переводит задачу в
+   * статус `failed` без попытки запуска worker'а.
+   */
+  assertCanonicalReferencesAreCurrent(job: {
+    readonly type: string;
+    readonly episodeId: string | null;
+    readonly sceneId: string | null;
+  }): void;
 }
 
 /** Создаёт доменный сервис задач. */
@@ -173,6 +233,7 @@ export function createJobService(options: JobServiceOptions): JobService {
         }
 
         const scope = resolveScope(tx, options, input);
+        assertCanonicalReferencesAreCurrent(tx, options, input.type, scope);
         const snapshot = resolveProfileSnapshot(
           tx,
           options,
@@ -317,6 +378,15 @@ export function createJobService(options: JobServiceOptions): JobService {
         return toJobResponse(updated);
       });
     },
+
+    assertCanonicalReferencesAreCurrent(job): void {
+      withTransaction(options.client, (tx) => {
+        assertCanonicalReferencesAreCurrent(tx, options, job.type, {
+          episodeId: job.episodeId,
+          sceneId: job.sceneId,
+        });
+      });
+    },
   };
 }
 
@@ -325,6 +395,114 @@ interface JobScope {
   readonly projectId: string | null;
   readonly episodeId: string | null;
   readonly sceneId: string | null;
+}
+
+/**
+ * Область проверки канонических привязок.
+ *
+ * От проекта проверка не зависит: привязки сцены уже защищены границей
+ * проектов при постановке, а повторная проверка нужна только для сцен и
+ * эпизодов.
+ */
+interface CanonicalScope {
+  readonly episodeId: string | null;
+  readonly sceneId: string | null;
+}
+
+/**
+ * Типы задач, результатом которых является production render.
+ *
+ * Только они строят render manifest из канонических привязок сцены, поэтому
+ * только для них preflight проверяет актуальность версий
+ * (`docs/ARCHITECTURE.md` §9.4).
+ */
+const PRODUCTION_RENDER_JOB_TYPES: ReadonlySet<string> = new Set([
+  'render_scene',
+  'assemble_episode',
+  'export_video',
+]);
+
+/**
+ * Проверяет актуальность канонических привязок сцен перед production render.
+ *
+ * Сцена фиксирует snapshot точной approved version. Если версия позже
+ * архивирована или вытеснена другой утверждённой версией, новый render
+ * блокируется: манифест должен описывать воспроизводимый состав материалов.
+ * Пользователь снимает блокировку явным rebind сцены.
+ *
+ * Проверка выполняется до создания строки `jobs`: отказ не меняет состояние.
+ */
+function assertCanonicalReferencesAreCurrent(
+  tx: TransactionClient,
+  options: JobServiceOptions,
+  jobType: string,
+  scope: CanonicalScope,
+): void {
+  if (!PRODUCTION_RENDER_JOB_TYPES.has(jobType)) {
+    return;
+  }
+
+  const sceneIds = resolveScopeSceneIds(tx, options, scope);
+
+  for (const sceneId of sceneIds) {
+    const references = options.sceneCanonicalReferences.listByScene(tx, sceneId);
+    for (const reference of references) {
+      const version = options.canonicalVersions.findVersionStatus(tx, reference.versionId);
+      if (version === null) {
+        throw new DomainError('CANONICAL_REFERENCE_INVALID', {
+          message: 'Каноническая версия, привязанная к сцене, больше не существует.',
+          details: {
+            sceneId,
+            versionId: reference.versionId,
+            reason: 'version_missing',
+          },
+        });
+      }
+
+      if (version.status !== 'approved') {
+        throw new DomainError('CANONICAL_REFERENCE_INVALID', {
+          message: 'Каноническая версия сцены не является утверждённой: привяжите актуальную.',
+          details: {
+            sceneId,
+            versionId: reference.versionId,
+            status: version.status,
+            reason: 'version_not_approved',
+          },
+        });
+      }
+
+      const approvedVersionId = options.canonicalVersions.findApprovedVersionId(
+        tx,
+        reference.canonicalAssetId,
+      );
+      if (approvedVersionId !== null && approvedVersionId !== reference.versionId) {
+        throw new DomainError('CANONICAL_REFERENCE_INVALID', {
+          message: 'Каноническая версия сцены вытеснена: привяжите актуальную.',
+          details: {
+            sceneId,
+            versionId: reference.versionId,
+            approvedVersionId,
+            reason: 'version_superseded',
+          },
+        });
+      }
+    }
+  }
+}
+
+/** Возвращает сцены, входящие в область задачи. */
+function resolveScopeSceneIds(
+  tx: TransactionClient,
+  options: JobServiceOptions,
+  scope: CanonicalScope,
+): readonly string[] {
+  if (scope.sceneId !== null) {
+    return [scope.sceneId];
+  }
+  if (scope.episodeId !== null) {
+    return options.scenes.listByEpisode(tx, scope.episodeId).map((scene) => scene.id);
+  }
+  return [];
 }
 
 /**

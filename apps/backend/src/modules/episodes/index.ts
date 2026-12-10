@@ -32,6 +32,13 @@ export type {
   SceneCharacterRepository,
 } from './scene-character-repository.js';
 
+export { createSceneCanonicalReferenceRepository } from './scene-canonical-reference-repository.drizzle.js';
+export type {
+  NewSceneCanonicalReferenceLink,
+  SceneCanonicalReferenceLink,
+  SceneCanonicalReferenceRepository,
+} from './scene-canonical-reference-repository.js';
+
 export { createSceneRepository } from './scene-repository.drizzle.js';
 export type {
   NewSceneRecord,

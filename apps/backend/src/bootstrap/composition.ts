@@ -22,7 +22,11 @@ import {
   type AssetImportService,
   type AssetService,
 } from '../modules/assets/index.js';
-import { createAuditModule, type AuditModule } from '../modules/audit/index.js';
+import {
+  createAuditModule,
+  createAuditRepository,
+  type AuditModule,
+} from '../modules/audit/index.js';
 import {
   createCanonicalRepository,
   createCanonicalService,
@@ -31,6 +35,10 @@ import {
   type CanonicalService,
   type CharacterService,
 } from '../modules/characters/index.js';
+import {
+  createDashboardService,
+  type DashboardService,
+} from '../modules/dashboard/index.js';
 import {
   createDeletionRepository,
   createDeletionService,
@@ -46,6 +54,7 @@ import {
   createEpisodeDeletionHandler,
   createEpisodeRepository,
   createEpisodeService,
+  createSceneCanonicalReferenceRepository,
   createSceneCharacterRepository,
   createSceneDeletionHandler,
   createSceneRepository,
@@ -54,8 +63,14 @@ import {
   type SceneService,
 } from '../modules/episodes/index.js';
 import {
+  createIntegrationRepository,
+  createIntegrationService,
   createMediaWorkerDescriptor,
+  createVoiceModelRepository,
+  createVoiceModelService,
   createWorkerRegistry,
+  type IntegrationService,
+  type VoiceModelService,
   type WorkerRegistry,
 } from '../modules/integrations/index.js';
 import {
@@ -88,6 +103,7 @@ import {
   type ProductionSettingsService,
   type ProjectService,
 } from '../modules/projects/index.js';
+import { createAppSettingsRepository } from '../modules/settings/index.js';
 
 /** Зависимости композиции доменного ядра. */
 export interface BackendCompositionOptions {
@@ -145,6 +161,12 @@ export interface BackendComposition {
   readonly workers: WorkerRegistry;
   /** Раскладка каталогов задач. */
   readonly jobLayout: JobLayout;
+  /** Integration Registry: статус внешних инструментов. */
+  readonly integrations: IntegrationService;
+  /** Каталог voice-моделей проекта. */
+  readonly voices: VoiceModelService;
+  /** Сводка студии: проект, эпизоды, задачи, инструменты. */
+  readonly dashboard: DashboardService;
   /** Собирает диагностику master-профилей для стартового отчёта. */
   collectOutputProfileDiagnostics(): OutputProfileDiagnostic[];
 }
@@ -153,7 +175,11 @@ export interface BackendComposition {
 export function createBackendComposition(
   options: BackendCompositionOptions,
 ): BackendComposition {
-  const audit = createAuditModule({ client: options.client, clock: options.clock });
+  const audit = createAuditModule({
+    client: options.client,
+    repository: createAuditRepository(),
+    clock: options.clock,
+  });
   const storage = createStorageLayout(options.storageRoot);
 
   const projectRepository = createProjectRepository();
@@ -165,6 +191,7 @@ export function createBackendComposition(
   const episodeAssetRepository = createEpisodeAssetReferenceRepository();
   const sceneRepository = createSceneRepository();
   const sceneCharacterRepository = createSceneCharacterRepository();
+  const sceneCanonicalReferenceRepository = createSceneCanonicalReferenceRepository();
   const characterRepository = createCharacterRepository();
   const canonicalRepository = createCanonicalRepository();
 
@@ -271,6 +298,17 @@ export function createBackendComposition(
     outputProfiles: outputProfileRepository,
     episodes: episodeRepository,
     scenes: sceneRepository,
+    sceneCanonicalReferences: sceneCanonicalReferenceRepository,
+    canonicalVersions: {
+      findVersionStatus: (executor, versionId) => {
+        const version = canonicalRepository.findVersionById(executor, versionId);
+        return version === null
+          ? null
+          : { status: version.status, canonicalAssetId: version.canonicalAssetId };
+      },
+      findApprovedVersionId: (executor, canonicalAssetId) =>
+        canonicalRepository.findApprovedVersion(executor, canonicalAssetId)?.id ?? null,
+    },
     workers,
     audit,
     clock: options.clock,
@@ -291,6 +329,42 @@ export function createBackendComposition(
     ...(options.resourceGuard === undefined ? {} : { resourceGuard: options.resourceGuard }),
   });
 
+  // Integration Registry и voice-модели: статус внешних инструментов и
+  // каталог моделей проекта. Проверка инструментов ленивая (§10.6).
+  const integrations = createIntegrationService({
+    client: options.client,
+    integrations: createIntegrationRepository(),
+    settings: createAppSettingsRepository(),
+    clock: options.clock,
+    repoRoot: process.cwd(),
+  });
+
+  const voices = createVoiceModelService({
+    client: options.client,
+    voices: createVoiceModelRepository(),
+    projects: projectRepository,
+    audit,
+    clock: options.clock,
+    storageRoot: options.storageRoot,
+  });
+
+  const dashboard = createDashboardService({
+    client: options.client,
+    projects: {
+      findById: (executor, projectId) => projectRepository.findById(executor, projectId),
+    },
+    episodes: {
+      listByProject: (executor, projectId) => episodeRepository.listByProject(executor, projectId),
+    },
+    jobs: {
+      list: (executor, filter) => jobRepository.list(executor, filter),
+    },
+    audit,
+    tools: {
+      list: () => integrations.list().items,
+    },
+  });
+
   return {
     audit,
     storage,
@@ -298,6 +372,9 @@ export function createBackendComposition(
     jobLayout,
     jobs: jobService,
     jobManager,
+    integrations,
+    voices,
+    dashboard,
     projects: createProjectService({
       client: options.client,
       projects: projectRepository,
@@ -351,8 +428,10 @@ export function createBackendComposition(
       client: options.client,
       scenes: sceneRepository,
       sceneCharacters: sceneCharacterRepository,
+      sceneCanonicalReferences: sceneCanonicalReferenceRepository,
       episodes: episodeRepository,
       characters: characterRepository,
+      canonical: canonicalRepository,
       jobs: jobDependencyRepository,
       projects: projectRepository,
       audit,

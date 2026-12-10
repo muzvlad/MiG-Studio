@@ -61,7 +61,9 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   WORKER_LOST: 'Worker перестал отвечать.',
   RETRY_LIMIT_EXCEEDED: 'Исчерпан лимит попыток задачи.',
   RENDER_ADAPTER_UNAVAILABLE: 'Для этого типа задачи нет доступного исполнителя.',
-  RESOURCE_GUARD_FAILED: 'Недостаточно ресурсов для запуска задачи.',
+  INTEGRATION_NOT_FOUND: 'Интеграция не найдена.',
+  VOICE_MODEL_DUPLICATE: 'Такая voice-модель уже зарегистрирована в этом scope.',
+  VOICE_MODEL_NOT_FOUND: 'Voice-модель не найдена.',  RESOURCE_GUARD_FAILED: 'Недостаточно ресурсов для запуска задачи.',
   ASSET_TYPE_NOT_ALLOWED: 'Тип файла не входит в allowlist студии.',
   ASSET_TYPE_MISMATCH: 'Содержимое файла не соответствует его расширению.',
   ASSET_IMPORT_LIMIT_EXCEEDED: 'Файл или пакет превышает допустимый размер импорта.',
@@ -98,6 +100,8 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   CANONICAL_REPLACEMENT_NOT_CONFIRMED: 'Замена утверждённого материала требует подтверждения.',
   CANONICAL_SOURCE_ASSET_INVALID: 'Материал нельзя использовать как источник канонической версии.',
   CANONICAL_ASSET_ARCHIVE_FORBIDDEN: 'Канонический материал архивируется только своим workflow.',
+  CANONICAL_REFERENCE_INVALID:
+    'Каноническая привязка сцены недопустима: нужна актуальная утверждённая версия.',
 };
 
 /**

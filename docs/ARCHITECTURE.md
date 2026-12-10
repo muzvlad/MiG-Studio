@@ -197,17 +197,25 @@ modules/
 Маршруты:
 
 ```text
-/                 → главная
-/projects         → проекты
-/bible            → библия проекта
-/characters       → персонажи
-/assets           → библиотека ассетов
-/canonical        → канонические материалы и утверждение версий
-/episodes         → эпизоды
-/episodes/:id     → производственная страница эпизода
-/jobs             → задачи
-/settings         → настройки и диагностика
+/                                        → главная
+/projects                                → проекты
+/projects/:projectId/bible               → библия проекта
+/projects/:projectId/characters          → персонажи
+/projects/:projectId/assets              → библиотека ассетов
+/projects/:projectId/assets/:assetId     → карточка ассета
+/projects/:projectId/canonical           → канонические материалы и утверждение версий
+/projects/:projectId/episodes            → эпизоды
+/projects/:projectId/episodes/:episodeId → производственная страница эпизода
+/quarantine                              → карантин и восстановление
+/jobs                                    → задачи
+/jobs/:jobId                             → карточка задачи
+/settings                                → настройки и диагностика
 ```
+
+Разделы производства (Bible, персонажи, ассеты, канонические материалы, эпизоды) адресованы
+в контексте проекта: выбранный проект — общий контекст всех экранов производства (§5.1),
+и данные этих разделов всегда принадлежат одному проекту. Глобальные разделы (обзор,
+проекты, карантин, задачи, настройки) не требуют выбранного проекта.
 
 ### 5.5. Визуальные правила
 
@@ -315,6 +323,10 @@ GET    /scenes/:sceneId
 PATCH  /scenes/:sceneId
 DELETE /scenes/:sceneId
 POST   /scenes/:sceneId/characters
+GET    /scenes/:sceneId/characters
+GET    /scenes/:sceneId/canonical-references
+POST   /scenes/:sceneId/canonical-references
+DELETE /scenes/:sceneId/canonical-references/:characterId/:role
 
 GET    /jobs
 POST   /jobs
@@ -354,6 +366,12 @@ PATCH  /voices/:voiceId
 `POST /projects/:projectId/output-profiles` создаёт профиль выдачи: роль, соотношение сторон, растр, контейнер, кодек, битрейт, настройки субтитров и политику перекадрирования. Ответ — `201` с полным описанием профиля. Доменные ограничения возвращают собственные коды (`409`), а не общую ошибку валидации.
 
 `POST /scenes/:sceneId/characters` связывает сцену с персонажем. Связь не может пересечь границу проектов: персонаж другого проекта отклоняется с `409 CROSS_PROJECT_REFERENCE` независимо от того, прошло ли тело запроса через frontend, API-клиент или прямой HTTP-вызов (ADR-033). Повторная связь с тем же персонажем идемпотентна и не создаёт дублей.
+
+`GET /scenes/:sceneId/characters` возвращает персонажей, участвующих в сцене: интерфейс выбирает из них персонажа, для которого фиксируется каноническая привязка.
+
+`GET /scenes/:sceneId/canonical-references` возвращает точные утверждённые версии, зафиксированные за сценой по ролям `model_sheet`, `turnaround`, `reference`. `POST /scenes/:sceneId/canonical-references` фиксирует привязку: версия должна быть `approved`, принадлежать тому же персонажу и тому же проекту, а персонаж должен быть связан со сценой через `scene_characters`. Нарушение этих условий отклоняется с `409 CANONICAL_REFERENCE_INVALID`, детали содержат `reason` (`character_not_in_scene`, `character_mismatch`, `version_not_approved`, `version_already_bound`); пересечение границы проектов отклоняется с `409 CROSS_PROJECT_REFERENCE`. Повторная привязка той же роли заменяет версию и остаётся в `audit_logs`. `DELETE /scenes/:sceneId/canonical-references/:characterId/:role` снимает привязку; canonical-файл при этом не удаляется.
+
+`GET /dashboard?projectId=<id>` — агрегат обзора производства: текущий проект, количество эпизодов, последние изменения из `audit_logs`, последние задачи и статус инструментов Integration Registry. Запрос только читает состояние и не пишет `audit_logs`; без `projectId` возвращается пустая сводка.
 
 ### 6.2.1. Health и version
 
@@ -971,6 +989,19 @@ Partial unique index `uq_canonical_one_approved` проверяется SQLite �
 Approval новой version не переписывает существующий manifest. Если версия, на которую ссылается сцена, позже архивирована, новый production render по умолчанию блокируется с понятным сообщением. Пользователь может явно rebind сцену на актуальную approved version; операция записывается в audit log. Старый render manifest и его версии остаются воспроизводимыми как historical output.
 
 Scene canonical reference удаляется вместе со сценой, но canonical version и canonical file при этом не удаляются. Historical render manifest хранится в каталоге render output и содержит version IDs и checksums, поэтому остаётся проверяемым даже после удаления draft scene.
+
+Проверка актуальности привязок выполняется дважды: при постановке задачи и при запуске production render.
+
+- **При постановке** (`POST /jobs`) preflight выполняется в `job-service.enqueue` до вставки строки `jobs`: отказ не меняет состояние, в очереди не появляется задача. Проверяются только типы задач, результатом которых является production render: `render_scene`, `assemble_episode`, `export_video`. Для остальных типов проверка не выполняется: технические и диагностические задачи не строят render manifest.
+- **При запуске** render worker повторяет ту же проверку. Это закрывает окно между постановкой и стартом: если версия была архивирована после постановки, render не стартует на устаревшей привязке.
+
+Отказ определяется тремя причинами, и каждая возвращается как `409 CANONICAL_REFERENCE_INVALID` с деталями `sceneId`, `versionId` и `reason`:
+
+- `version_missing` — версия, на которую ссылается сцена, больше не существует;
+- `version_not_approved` — версия переведена в статус, отличный от `approved` (в том числе `archived`);
+- `version_superseded` — по тому же canonical asset утверждена другая версия.
+
+Область проверки определяется границей задачи: `render_scene` проверяет одну сцену, `assemble_episode` — все сцены эпизода, `export_video` — сцены эпизода, если он указан. Для сцены без канонических привязок проверка проходит: привязки добровольны, а их отсутствие не является дефектом.
 
 ### 9.5. Инварианты
 

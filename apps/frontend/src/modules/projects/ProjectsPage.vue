@@ -16,6 +16,7 @@ import { ApiError, toApiError } from '../../shared/api/errors';
 import { useStudioStore } from '../../shared/state/studio';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
+import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue';
 
 const api = useStudioApi();
 const studio = useStudioStore();
@@ -68,13 +69,26 @@ async function createProject(): Promise<void> {
   }
 }
 
-async function archive(project: ProjectResponse): Promise<void> {
+/** Проект, ожидающий подтверждения архивирования. */
+const pendingArchive = ref<ProjectResponse | null>(null);
+const archiveBusy = ref<boolean>(false);
+
+async function archive(): Promise<void> {
+  const project = pendingArchive.value;
+  if (project === null) {
+    return;
+  }
+
+  archiveBusy.value = true;
   try {
     await api.archiveProject(project.id);
+    pendingArchive.value = null;
     await projects.reload();
     studio.setProjects(projectsData.value ?? []);
   } catch (error: unknown) {
     projectsError.value = toApiError(error);
+  } finally {
+    archiveBusy.value = false;
   }
 }
 
@@ -210,7 +224,7 @@ onMounted(() => {
                 v-if="project.status === 'active'"
                 class="studio-button studio-button--danger"
                 type="button"
-                @click="archive(project)"
+                @click="pendingArchive = project"
               >
                 В архив
               </button>
@@ -220,6 +234,17 @@ onMounted(() => {
             </div>
           </li>
         </ul>
+
+        <ConfirmDialog
+          v-if="pendingArchive !== null"
+          title="Архивировать проект?"
+          :description="`Проект «${pendingArchive.name}» станет доступен только для чтения: новые эпизоды, сцены и задачи создавать будет нельзя. Физическое удаление проекта не предусмотрено — архив можно вернуть в строй.`"
+          confirm-label="Архивировать"
+          danger
+          :busy="archiveBusy"
+          @confirm="archive"
+          @cancel="pendingArchive = null"
+        />
       </div>
     </div>
   </section>

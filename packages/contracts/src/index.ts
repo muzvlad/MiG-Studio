@@ -75,6 +75,11 @@ export {
   episodeResponseSchema,
   episodeUpdateRequestSchema,
   sceneCharacterLinkRequestSchema,
+  sceneCharacterListResponseSchema,
+  sceneCharacterResponseSchema,
+  sceneCanonicalReferenceCreateRequestSchema,
+  sceneCanonicalReferenceListResponseSchema,
+  sceneCanonicalReferenceResponseSchema,
   sceneCreateRequestSchema,
   sceneListResponseSchema,
   sceneResponseSchema,
@@ -87,12 +92,26 @@ export {
   type EpisodeListResponse,
   type EpisodeResponse,
   type EpisodeUpdateRequest,
+  type SceneCanonicalReferenceCreateRequest,
+  type SceneCanonicalReferenceListResponse,
+  type SceneCanonicalReferenceResponse,
   type SceneCharacterLinkRequest,
+  type SceneCharacterListResponse,
+  type SceneCharacterResponse,
   type SceneCreateRequest,
   type SceneListResponse,
   type SceneResponse,
   type SceneUpdateRequest,
 } from './content.js';
+
+export {
+  dashboardChangeSchema,
+  dashboardJobSchema,
+  dashboardResponseSchema,
+  type DashboardChange,
+  type DashboardJob,
+  type DashboardResponse,
+} from './dashboard.js';
 
 export {
   compositionObjectSchema,
@@ -215,3 +234,25 @@ export {
   type WorkerRun,
   type WorkerStarted,
 } from './worker-protocol.js';
+
+export {
+  integrationListResponseSchema,
+  integrationRefreshRequestSchema,
+  integrationStatusSchema,
+  type IntegrationListResponse,
+  type IntegrationRefreshRequest,
+  type IntegrationStatusResponse,
+} from './integrations.js';
+
+export {
+  voiceModelCreateRequestSchema,
+  voiceModelListQuerySchema,
+  voiceModelListResponseSchema,
+  voiceModelResponseSchema,
+  voiceModelUpdateRequestSchema,
+  type VoiceModelCreateRequest,
+  type VoiceModelListQuery,
+  type VoiceModelListResponse,
+  type VoiceModelResponse,
+  type VoiceModelUpdateRequest,
+} from './voices.js';

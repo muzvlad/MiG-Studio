@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import {
   APPROVAL_STATUS_VALUES,
+  CANONICAL_KIND_VALUES,
   EPISODE_STATUS_VALUES,
   OUTPUT_PROFILE_ROLE_VALUES,
   SCENE_READINESS_STATUS_VALUES,
@@ -200,3 +201,65 @@ export const sceneCharacterLinkRequestSchema = z.object({
 
 /** Тело связывания персонажа со сценой. */
 export type SceneCharacterLinkRequest = z.infer<typeof sceneCharacterLinkRequestSchema>;
+
+/** Персонаж, участвующий в сцене. */
+export const sceneCharacterResponseSchema = z.object({
+  characterId: z.string().min(1),
+  characterName: z.string().min(1),
+});
+
+/** Персонаж, участвующий в сцене. */
+export type SceneCharacterResponse = z.infer<typeof sceneCharacterResponseSchema>;
+
+/** Ответ на `GET /scenes/:sceneId/characters`: состав персонажей сцены. */
+export const sceneCharacterListResponseSchema = z.array(sceneCharacterResponseSchema);
+
+/** Ответ на `GET /scenes/:sceneId/characters`: состав персонажей сцены. */
+export type SceneCharacterListResponse = z.infer<typeof sceneCharacterListResponseSchema>;
+
+/**
+ * Тело привязки канонической версии к персонажу сцены.
+ *
+ * Передаётся версия, а не материал: сцена фиксирует snapshot точной approved
+ * version (`docs/ARCHITECTURE.md` §9.4). Роль привязки (`model_sheet`,
+ * `turnaround`, `reference`) определяется видом канонического материала.
+ */
+export const sceneCanonicalReferenceCreateRequestSchema = z.object({
+  characterId: z.uuid(),
+  versionId: z.uuid(),
+});
+
+/** Тело привязки канонической версии к персонажу сцены. */
+export type SceneCanonicalReferenceCreateRequest = z.infer<
+  typeof sceneCanonicalReferenceCreateRequestSchema
+>;
+
+/** Привязка сцены к точной канонической версии в ответе API. */
+export const sceneCanonicalReferenceResponseSchema = z.object({
+  projectId: z.string().min(1),
+  sceneId: z.string().min(1),
+  characterId: z.string().min(1),
+  characterName: z.string().min(1),
+  canonicalAssetId: z.string().min(1),
+  canonicalName: z.string().min(1),
+  versionId: z.string().min(1),
+  versionNumber: z.number().int().positive(),
+  role: z.enum(CANONICAL_KIND_VALUES),
+  status: z.enum(APPROVAL_STATUS_VALUES),
+  createdAt: z.string().min(1),
+});
+
+/** Привязка сцены к точной канонической версии в ответе API. */
+export type SceneCanonicalReferenceResponse = z.infer<
+  typeof sceneCanonicalReferenceResponseSchema
+>;
+
+/** Ответ на `GET /scenes/:sceneId/canonical-references`: список привязок. */
+export const sceneCanonicalReferenceListResponseSchema = z.array(
+  sceneCanonicalReferenceResponseSchema,
+);
+
+/** Ответ на `GET /scenes/:sceneId/canonical-references`: список привязок. */
+export type SceneCanonicalReferenceListResponse = z.infer<
+  typeof sceneCanonicalReferenceListResponseSchema
+>;

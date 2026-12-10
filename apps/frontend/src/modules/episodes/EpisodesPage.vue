@@ -16,6 +16,7 @@ import { ApiError, toApiError } from '../../shared/api/errors';
 import { useStudioStore } from '../../shared/state/studio';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
+import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue';
 
 const props = defineProps<{
   /** Идентификатор проекта из маршрута. */
@@ -69,6 +70,32 @@ async function createEpisode(): Promise<void> {
     createError.value = toApiError(error);
   } finally {
     creating.value = false;
+  }
+}
+
+/** Эпизод, ожидающий подтверждения удаления. */
+const pendingDeletion = ref<EpisodeResponse | null>(null);
+const deletionBusy = ref<boolean>(false);
+const deletionError = ref<ApiError | null>(null);
+
+/** Удаляет черновой эпизод после подтверждения. */
+async function deleteEpisode(): Promise<void> {
+  const episode = pendingDeletion.value;
+  if (episode === null) {
+    return;
+  }
+
+  deletionBusy.value = true;
+  deletionError.value = null;
+
+  try {
+    await api.deleteEpisode(episode.id);
+    pendingDeletion.value = null;
+    await episodes.reload();
+  } catch (error: unknown) {
+    deletionError.value = toApiError(error);
+  } finally {
+    deletionBusy.value = false;
   }
 }
 
@@ -207,9 +234,33 @@ watch(() => props.projectId, reload);
             <div class="episodes__row-meta">
               <StatusBadge :value="episode.status" />
               <span class="studio-sheet__meta">{{ episode.targetDurationSeconds }} с</span>
+              <button
+                v-if="episode.status === 'idea'"
+                class="studio-button studio-button--danger"
+                type="button"
+                @click="pendingDeletion = episode"
+              >
+                Удалить
+              </button>
             </div>
           </li>
         </ul>
+
+        <ConfirmDialog
+          v-if="pendingDeletion !== null"
+          title="Удалить черновой эпизод?"
+          :description="`Эпизод «${pendingDeletion.title}» будет удалён. Файлы эпизода переносятся в карантин, а не стираются: удаление можно отменить до очистки карантина. Эпизоды вне статуса «idea» удалить нельзя — их архивируют.`"
+          confirm-label="Удалить эпизод"
+          danger
+          :busy="deletionBusy"
+          @confirm="deleteEpisode"
+          @cancel="pendingDeletion = null"
+        />
+
+        <p v-if="deletionError !== null" class="studio-error">
+          {{ deletionError.message }}
+          <span class="studio-error__code">{{ deletionError.code }}</span>
+        </p>
       </div>
     </div>
   </section>

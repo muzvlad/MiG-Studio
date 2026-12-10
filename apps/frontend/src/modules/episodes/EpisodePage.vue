@@ -9,7 +9,15 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
-import type { EpisodeResponse, JobResponse, SceneResponse } from '@mig-studio/contracts';
+import type {
+  CanonicalAssetResponse,
+  CharacterResponse,
+  EpisodeResponse,
+  JobResponse,
+  SceneCanonicalReferenceResponse,
+  SceneCharacterResponse,
+  SceneResponse,
+} from '@mig-studio/contracts';
 
 import { useStudioApi } from '../../shared/api/use-api';
 import { useResource } from '../../shared/api/use-resource';
@@ -17,6 +25,7 @@ import { ApiError, toApiError } from '../../shared/api/errors';
 import { useStudioStore } from '../../shared/state/studio';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
+import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue';
 import SceneEditor from './SceneEditor.vue';
 
 const props = defineProps<{
@@ -60,6 +69,204 @@ const selectedScene = computed<SceneResponse | null>(() => {
 const newSceneTitle = ref<string>('');
 const creatingScene = ref<boolean>(false);
 const createError = ref<ApiError | null>(null);
+
+// --- Удаление сцены (Stage 10) ---
+const pendingSceneDeletion = ref<SceneResponse | null>(null);
+const sceneDeletionBusy = ref<boolean>(false);
+const sceneDeletionError = ref<ApiError | null>(null);
+
+async function deleteScene(): Promise<void> {
+  const scene = pendingSceneDeletion.value;
+  if (scene === null) {
+    return;
+  }
+
+  sceneDeletionBusy.value = true;
+  sceneDeletionError.value = null;
+
+  try {
+    await api.deleteScene(scene.id);
+    pendingSceneDeletion.value = null;
+    if (selectedSceneId.value === scene.id) {
+      selectedSceneId.value = null;
+    }
+    await workspace.reload();
+  } catch (error: unknown) {
+    sceneDeletionError.value = toApiError(error);
+  } finally {
+    sceneDeletionBusy.value = false;
+  }
+}
+
+// --- Канонические привязки сцены (Stage 10) ---
+const references = useResource<SceneCanonicalReferenceResponse[]>({
+  loader: (signal) => {
+    const scene = selectedScene.value;
+    if (scene === null) {
+      return Promise.resolve([]);
+    }
+    return api.listSceneCanonicalReferences(scene.id, signal);
+  },
+  isEmpty: (value) => value.length === 0,
+});
+
+const { state: referencesState, error: referencesError, data: referencesData } = references;
+
+const canonicalAssets = useResource<CanonicalAssetResponse[]>({
+  loader: (signal) => api.listCanonicalAssets(props.projectId, signal),
+  isEmpty: (value) => value.length === 0,
+});
+
+const { data: canonicalData } = canonicalAssets;
+
+const linkCharacterId = ref<string>('');
+const bindCharacterId = ref<string>('');
+const bindVersionId = ref<string>('');
+const binding = ref<boolean>(false);
+const bindError = ref<ApiError | null>(null);
+
+// Состав персонажей сцены: без связи `scene_characters` привязка невозможна.
+const sceneCharacters = useResource<SceneCharacterResponse[]>({
+  loader: (signal) => {
+    const scene = selectedScene.value;
+    if (scene === null) {
+      return Promise.resolve([]);
+    }
+    return api.listSceneCharacters(scene.id, signal);
+  },
+  isEmpty: (value) => value.length === 0,
+});
+
+const { state: sceneCharactersState, data: sceneCharactersData } = sceneCharacters;
+
+const projectCharacters = useResource<CharacterResponse[]>({
+  loader: (signal) => api.listCharacters(props.projectId, signal),
+  isEmpty: (value) => value.length === 0,
+});
+
+const { data: projectCharactersData } = projectCharacters;
+
+/** Персонажи, ещё не связанные со сценой. */
+const linkableCharacters = computed<readonly CharacterResponse[]>(() => {
+  const linked = new Set((sceneCharactersData.value ?? []).map((item) => item.characterId));
+  return (projectCharactersData.value ?? []).filter((character) => !linked.has(character.id));
+});
+
+/** Связывает выбранного персонажа со сценой. */
+async function linkCharacter(): Promise<void> {
+  const scene = selectedScene.value;
+  if (scene === null || linkCharacterId.value === '') {
+    bindError.value = new ApiError({
+      code: 'VALIDATION_FAILED',
+      message: 'Выберите персонажа, которого нужно включить в сцену.',
+      status: 400,
+    });
+    return;
+  }
+
+  binding.value = true;
+  bindError.value = null;
+
+  try {
+    await api.linkSceneCharacter(scene.id, linkCharacterId.value);
+    linkCharacterId.value = '';
+    await sceneCharacters.reload();
+  } catch (error: unknown) {
+    bindError.value = toApiError(error);
+  } finally {
+    binding.value = false;
+  }
+}
+
+/** Версии, доступные для привязки: только утверждённые. */
+const bindableVersions = computed<readonly { id: string; label: string }[]>(() =>
+  (canonicalData.value ?? []).flatMap((material) =>
+    material.versions
+      .filter((version) => version.status === 'approved')
+      .map((version) => ({
+        id: version.id,
+        label: `${material.characterName} · ${material.name} · v${version.versionNumber}`,
+      })),
+  ),
+);
+
+/** Привязка, ожидающая подтверждения замены. */
+const pendingRebind = ref<SceneCanonicalReferenceResponse | null>(null);
+const rebindBusy = ref<boolean>(false);
+
+async function bindVersion(): Promise<void> {
+  const scene = selectedScene.value;
+  if (scene === null || bindCharacterId.value === '' || bindVersionId.value === '') {
+    bindError.value = new ApiError({
+      code: 'VALIDATION_FAILED',
+      message: 'Выберите персонажа и утверждённую каноническую версию.',
+      status: 400,
+    });
+    return;
+  }
+
+  binding.value = true;
+  bindError.value = null;
+
+  try {
+    await api.bindSceneCanonicalVersion(scene.id, {
+      characterId: bindCharacterId.value,
+      versionId: bindVersionId.value,
+    });
+    bindVersionId.value = '';
+    await references.reload();
+  } catch (error: unknown) {
+    bindError.value = toApiError(error);
+  } finally {
+    binding.value = false;
+  }
+}
+
+/** Перепривязывает сцену на другую версию после подтверждения. */
+async function rebindVersion(): Promise<void> {
+  const scene = selectedScene.value;
+  const reference = pendingRebind.value;
+  if (scene === null || reference === null) {
+    return;
+  }
+
+  rebindBusy.value = true;
+  bindError.value = null;
+
+  try {
+    await api.bindSceneCanonicalVersion(scene.id, {
+      characterId: reference.characterId,
+      versionId: bindVersionId.value,
+    });
+    pendingRebind.value = null;
+    bindVersionId.value = '';
+    await references.reload();
+  } catch (error: unknown) {
+    bindError.value = toApiError(error);
+  } finally {
+    rebindBusy.value = false;
+  }
+}
+
+/** Снимает привязку персонажа сцены к канонической версии. */
+async function unbindVersion(reference: SceneCanonicalReferenceResponse): Promise<void> {
+  const scene = selectedScene.value;
+  if (scene === null) {
+    return;
+  }
+
+  binding.value = true;
+  bindError.value = null;
+
+  try {
+    await api.unbindSceneCanonicalVersion(scene.id, reference.characterId, reference.role);
+    await references.reload();
+  } catch (error: unknown) {
+    bindError.value = toApiError(error);
+  } finally {
+    binding.value = false;
+  }
+}
 
 const job = ref<JobResponse | null>(null);
 const jobError = ref<ApiError | null>(null);
@@ -179,10 +386,18 @@ async function refreshJob(): Promise<void> {
 
 function reload(): void {
   void workspace.reload();
+  void references.reload();
+  void sceneCharacters.reload();
+  void canonicalAssets.reload();
+  void projectCharacters.reload();
 }
 
 onMounted(reload);
 watch(() => props.episodeId, reload);
+watch(() => selectedScene.value?.id, () => {
+  void references.reload();
+  void sceneCharacters.reload();
+});
 onBeforeUnmount(stopPolling);
 </script>
 
@@ -298,9 +513,34 @@ onBeforeUnmount(stopPolling);
                 {{ scene.durationSeconds }} с · {{ scene.readinessStatus }}
               </p>
             </div>
-            <StatusBadge :value="scene.readinessStatus" />
+            <div class="episode__row-actions">
+              <StatusBadge :value="scene.readinessStatus" />
+              <button
+                class="studio-button studio-button--danger"
+                type="button"
+                @click="pendingSceneDeletion = scene"
+              >
+                Удалить
+              </button>
+            </div>
           </li>
         </ul>
+
+        <ConfirmDialog
+          v-if="pendingSceneDeletion !== null"
+          title="Удалить сцену?"
+          :description="`Сцена «${pendingSceneDeletion.title}» будет удалена вместе со своими каноническими привязками. Файлы сцены переносятся в карантин, а не стираются.`"
+          confirm-label="Удалить сцену"
+          danger
+          :busy="sceneDeletionBusy"
+          @confirm="deleteScene"
+          @cancel="pendingSceneDeletion = null"
+        />
+
+        <p v-if="sceneDeletionError !== null" class="studio-error">
+          {{ sceneDeletionError.message }}
+          <span class="studio-error__code">{{ sceneDeletionError.code }}</span>
+        </p>
       </div>
     </div>
 
@@ -319,6 +559,166 @@ onBeforeUnmount(stopPolling);
 
       <div class="studio-panel__body">
         <SceneEditor :scene="selectedScene" @saved="onSceneSaved" />
+      </div>
+    </div>
+
+    <div v-if="selectedScene !== null" class="studio-panel">
+      <div class="studio-panel__header">
+        <h2 class="studio-panel__title">Канонические версии сцены</h2>
+        <button class="studio-button" type="button" @click="references.reload()">Обновить</button>
+      </div>
+
+      <div class="studio-panel__body">
+        <p class="episode__lead">
+          Сцена фиксирует snapshot точной утверждённой версии. Если версия позже архивируется
+          или вытесняется, production render по сцене блокируется до явной перепривязки.
+        </p>
+
+        <StateMessage
+          v-if="referencesState === 'loading'"
+          state="loading"
+          title="Загружаю привязки"
+          detail="Читаю канонические версии, закреплённые за сценой."
+        />
+        <StateMessage
+          v-else-if="referencesState === 'offline'"
+          state="offline"
+          title="Backend недоступен"
+          detail="Не удалось загрузить канонические привязки сцены."
+          :error="referencesError"
+        />
+        <StateMessage
+          v-else-if="referencesState === 'error'"
+          state="error"
+          title="Не удалось загрузить привязки"
+          :detail="referencesError?.message ?? ''"
+          :error="referencesError"
+        />
+        <StateMessage
+          v-else-if="referencesState === 'empty'"
+          state="empty"
+          title="Сцена не привязана к каноническим версиям"
+          detail="Привяжите утверждённую версию, чтобы render использовал воспроизводимый состав материалов."
+        />
+
+        <ul v-if="(referencesData?.length ?? 0) > 0" class="studio-sheet">
+          <li
+            v-for="reference in referencesData ?? []"
+            :key="`${reference.characterId}:${reference.role}`"
+            class="studio-sheet__row"
+          >
+            <span class="studio-sheet__index">{{ reference.role === 'model_sheet' ? 'M' : 'C' }}</span>
+            <div>
+              <p class="studio-sheet__title">
+                {{ reference.characterName }} · {{ reference.canonicalName }}
+              </p>
+              <p class="studio-sheet__meta">
+                v{{ reference.versionNumber }} · {{ reference.role }} · {{ reference.status }}
+              </p>
+            </div>
+            <div class="episode__row-actions">
+              <button
+                class="studio-button"
+                type="button"
+                :disabled="binding"
+                @click="pendingRebind = reference"
+              >
+                Перепривязать
+              </button>
+              <button
+                class="studio-button studio-button--danger"
+                type="button"
+                :disabled="binding"
+                @click="unbindVersion(reference)"
+              >
+                Снять
+              </button>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="episode__subtitle">Персонажи сцены</h3>
+        <StateMessage
+          v-if="sceneCharactersState === 'empty'"
+          state="empty"
+          title="В сцене нет персонажей"
+          detail="Включите персонажа в сцену — только после этого можно закрепить каноническую версию."
+        />
+        <ul v-else-if="sceneCharactersData !== null" class="studio-sheet">
+          <li
+            v-for="character in sceneCharactersData"
+            :key="character.characterId"
+            class="studio-sheet__row"
+          >
+            <span class="studio-sheet__index">C</span>
+            <div>
+              <p class="studio-sheet__title">{{ character.characterName }}</p>
+            </div>
+            <span class="studio-sheet__meta">в сцене</span>
+          </li>
+        </ul>
+
+        <form class="episode__reference-form" @submit.prevent="linkCharacter">
+          <label class="studio-field">
+            <span class="studio-field__label">Включить персонажа в сцену</span>
+            <select v-model="linkCharacterId" class="studio-field__control" :disabled="binding">
+              <option value="">Выберите персонажа</option>
+              <option v-for="character in linkableCharacters" :key="character.id" :value="character.id">
+                {{ character.name }}
+              </option>
+            </select>
+          </label>
+          <button class="studio-button" type="submit" :disabled="binding || linkableCharacters.length === 0">
+            {{ binding ? 'Связываю…' : 'Включить в сцену' }}
+          </button>
+        </form>
+
+        <h3 class="episode__subtitle">Привязка версии</h3>
+        <form class="episode__reference-form" @submit.prevent="bindVersion">
+          <label class="studio-field">
+            <span class="studio-field__label">Утверждённая версия</span>
+            <select v-model="bindVersionId" class="studio-field__control" :disabled="binding">
+              <option value="">Выберите утверждённую версию</option>
+              <option v-for="version in bindableVersions" :key="version.id" :value="version.id">
+                {{ version.label }}
+              </option>
+            </select>
+          </label>
+          <label class="studio-field">
+            <span class="studio-field__label">Персонаж сцены</span>
+            <select v-model="bindCharacterId" class="studio-field__control" :disabled="binding">
+              <option value="">Выберите персонажа</option>
+              <option
+                v-for="character in sceneCharactersData ?? []"
+                :key="character.characterId"
+                :value="character.characterId"
+              >
+                {{ character.characterName }}
+              </option>
+            </select>
+            <span class="studio-field__hint">
+              Персонаж должен участвовать в сцене: привязка фиксирует его версию.
+            </span>
+          </label>
+          <button class="studio-button studio-button--primary" type="submit" :disabled="binding">
+            {{ binding ? 'Привязываю…' : 'Привязать версию' }}
+          </button>
+        </form>
+
+        <ConfirmDialog
+          v-if="pendingRebind !== null"
+          title="Заменить каноническую версию сцены?"
+          :description="`Привязка персонажа «${pendingRebind.characterName}» укажет на другую утверждённую версию. Прежняя версия останется в истории и на диске, но сцена будет использовать новую.`"
+          confirm-label="Заменить версию"
+          :busy="rebindBusy"
+          @confirm="rebindVersion"
+          @cancel="pendingRebind = null"
+        />
+
+        <p v-if="bindError !== null" class="studio-error">
+          {{ bindError.message }}
+          <span class="studio-error__code">{{ bindError.code }}</span>
+        </p>
       </div>
     </div>
 
@@ -423,5 +823,36 @@ onBeforeUnmount(stopPolling);
 .episode__link:hover {
   color: var(--color-accent);
   text-decoration: underline;
+}
+
+.episode__row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.episode__lead {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+  max-width: 52rem;
+}
+
+.episode__reference-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.episode__reference-form .studio-field {
+  flex: 1 1 18rem;
+}
+
+.episode__subtitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
 }
 </style>

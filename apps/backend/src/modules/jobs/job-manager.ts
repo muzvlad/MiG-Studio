@@ -28,6 +28,7 @@ import type { JobType } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import type { AuditModule } from '../audit/audit-module.js';
+import { DomainError } from '../domain-error.js';
 import type { WorkerRegistry } from '../integrations/worker-registry.js';
 import type { JobAttemptRecord, JobAttemptRepository } from './job-attempt-repository.js';
 import type { JobLayout } from './job-layout.js';
@@ -416,12 +417,51 @@ class JobManagerImpl implements JobManager {
   }
 
   /**
+   * Проверяет актуальность канонических привязок сцены задачи.
+   *
+   * Отказ переводит задачу в статус `failed` без попытки запуска worker'а:
+   * production render на устаревшей привязке воспроизводим, но неверен.
+   */
+  private checkCanonicalReferences(job: JobRecord): boolean {
+    try {
+      this.options.service.assertCanonicalReferencesAreCurrent(job);
+      return true;
+    } catch (error: unknown) {
+      if (error instanceof DomainError && error.code === 'CANONICAL_REFERENCE_INVALID') {
+        this.failJob(
+          job.id,
+          null,
+          'CANONICAL_REFERENCE_INVALID',
+          error.domainMessage ?? 'Канонические привязки сцены устарели',
+        );
+        return false;
+      }
+      this.failJob(
+        job.id,
+        null,
+        'INTERNAL_ERROR',
+        'Не удалось проверить канонические привязки сцены',
+      );
+      return false;
+    }
+  }
+
+  /**
    * Запускает задачу: выделяет попытку, создаёт temp-каталог и стартует worker.
    */
   private startJob(job: JobRecord, heavy: boolean): void {
     const descriptor = this.options.workers.resolve(job.type);
     if (descriptor === null) {
       this.failJob(job.id, null, 'RENDER_ADAPTER_UNAVAILABLE', 'Для типа задачи нет исполнителя');
+      return;
+    }
+
+    // Повторная проверка канонических привязок: между постановкой и стартом
+    // версия могла быть архивирована, и render не должен стартовать на
+    // устаревшей привязке (`docs/ARCHITECTURE.md` §9.4). Проверка идёт до
+    // resource guard: задача, которую нельзя выполнить корректно, не должна
+    // занимать ресурсы.
+    if (!this.checkCanonicalReferences(job)) {
       return;
     }
 

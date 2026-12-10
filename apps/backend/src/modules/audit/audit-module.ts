@@ -13,12 +13,14 @@ import { randomUUID } from 'node:crypto';
 
 import {
   auditLogs,
+  withTransaction,
   type DatabaseClient,
   type TransactionClient,
 } from '@mig-studio/database';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import type { AuditEvent } from './audit-events.js';
+import type { AuditListFilter, AuditRecord, AuditRepository } from './audit-repository.js';
 
 /** Клиент или открытая транзакция, способная выполнить вставку. */
 export type AuditExecutor = DatabaseClient | TransactionClient;
@@ -26,6 +28,8 @@ export type AuditExecutor = DatabaseClient | TransactionClient;
 export interface AuditModuleOptions {
   readonly client: DatabaseClient;
   readonly clock: Clock;
+  /** Порт чтения журнала: используется обзором производства. */
+  readonly repository: AuditRepository;
   /** Подменяемый генератор идентификатора для детерминированных тестов. */
   readonly generateId?: () => string;
 }
@@ -38,6 +42,8 @@ export interface AuditModule {
    * запись в составную операцию вызывающего кода.
    */
   record(event: AuditEvent, executor?: AuditExecutor): void;
+  /** Возвращает последние записи журнала от новых к старым. */
+  listRecent(filter: AuditListFilter): AuditRecord[];
 }
 
 export function createAuditModule(options: AuditModuleOptions): AuditModule {
@@ -59,6 +65,10 @@ export function createAuditModule(options: AuditModuleOptions): AuditModule {
           createdAt: options.clock.now(),
         })
         .run();
+    },
+
+    listRecent(filter: AuditListFilter): AuditRecord[] {
+      return withTransaction(options.client, (tx) => options.repository.listRecent(tx, filter));
     },
   };
 }

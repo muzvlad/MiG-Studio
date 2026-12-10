@@ -13,7 +13,7 @@
  * `MIG_DEV_ORIGIN`: его origin для backend'а всегда чужой.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,17 @@ const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const backendPort = Number(process.env['MIG_BACKEND_PORT'] ?? '3210');
 const hostilePort = Number(process.env['MIG_E2E_HOSTILE_PORT'] ?? '4321');
 const storageRoot = resolve(repoRoot, process.env['MIG_STORAGE_ROOT'] ?? 'tmp/e2e-storage');
+/**
+ * Файл лога backend для браузерных проверок.
+ *
+ * Отклонение perimeter должно оставаться в backend log (TC-16-13), а
+ * Playwright не отдаёт тесту вывод `webServer`. Поэтому backend пишет
+ * структурированный лог ещё и в файл, который проверка читает напрямую.
+ */
+const backendLogPath = resolve(
+  repoRoot,
+  process.env['MIG_E2E_BACKEND_LOG'] ?? 'tmp/e2e-backend.log',
+);
 
 /** Удаляет storage root предыдущего прогона. */
 function resetStorage() {
@@ -159,9 +170,16 @@ const backend = spawn(process.execPath, [join(repoRoot, 'apps', 'backend', 'dist
     MIG_BACKEND_PORT: String(backendPort),
     MIG_LOG_LEVEL: 'warn',
   },
-  stdio: ['ignore', 'inherit', 'inherit'],
+  stdio: ['ignore', 'pipe', 'pipe'],
   shell: false,
 });
+
+mkdirSync(dirname(backendLogPath), { recursive: true });
+const backendLog = createWriteStream(backendLogPath, { flags: 'a' });
+backend.stdout.pipe(backendLog);
+backend.stderr.pipe(backendLog);
+backend.stdout.pipe(process.stdout);
+backend.stderr.pipe(process.stderr);
 
 let stopping = false;
 

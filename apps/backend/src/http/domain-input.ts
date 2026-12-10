@@ -55,3 +55,57 @@ export function parseIdParam(params: unknown, name: string): string {
   }
   return result.data;
 }
+
+/**
+ * Извлекает необязательный идентификатор из query-строки.
+ *
+ * Отсутствие параметра — штатный случай: обзор без выбранного проекта
+ * возвращает пустую сводку, а не ошибку.
+ */
+export function parseOptionalIdQuery(query: unknown, name: string): string | null {
+  if (typeof query !== 'object' || query === null) {
+    return null;
+  }
+
+  const value = (query as Record<string, unknown>)[name];
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+
+  const result = entityIdSchema.safeParse(value);
+  if (!result.success) {
+    throw new DomainError('NOT_FOUND');
+  }
+  return result.data;
+}
+
+/**
+ * Извлекает значение параметра из закрытого списка.
+ *
+ * Значение вне allowlist'а — доменный отказ: перечисление допустимых значений
+ * остаётся в домене, а HTTP-слой только разбирает вход.
+ */
+export function parseEnumParam<T extends string>(
+  params: unknown,
+  name: string,
+  allowed: readonly T[],
+): T {
+  if (typeof params !== 'object' || params === null) {
+    throw new DomainError('NOT_FOUND');
+  }
+
+  const value = (params as Record<string, unknown>)[name];
+  if (typeof value !== 'string') {
+    throw new DomainError('NOT_FOUND');
+  }
+
+  const match = allowed.find((candidate) => candidate === value);
+  if (match === undefined) {
+    throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+      details: {
+        issues: [{ path: name, message: 'Неизвестное значение параметра.' }],
+      },
+    });
+  }
+  return match;
+}

@@ -1,35 +1,41 @@
-/**
- * Контракты адаптеров внешних инструментов.
+﻿/**
+ * Контракты интеграционного слоя.
  *
- * Граница пакета (ADR-002, план §4.5): контракт не содержит командных строк
- * конкретных инструментов и не запускает процессы. Реализации адаптеров
- * появляются на этапе Automation (этап 9), а отсутствие optional-инструмента
- * выражается статусом, а не падением startup.
+ * Домашний пакет (ADR-002, план §4.5): абстракт и не использует внешних
+ * сервисов напрямую. Реализации проверяют наличие инструмента и его
+ * доступность, но не вызывают тяжёлые операции при старте приложения.
  */
-import type { Brand } from '@mig-studio/shared';
+import type { Brand, IntegrationKind, IntegrationStatus } from '@mig-studio/shared';
 
 export type IntegrationId = Brand<string, 'IntegrationId'>;
 
-/** Статусы интеграции из `docs/ARCHITECTURE.md` §10.6. */
-export const INTEGRATION_STATUSES = ['available', 'missing', 'misconfigured', 'unknown'] as const;
-
-export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
-
 export interface IntegrationDescriptor {
+  readonly key: string;
   readonly id: IntegrationId;
   readonly label: string;
+  readonly kind: IntegrationKind;
+}
+
+export interface IntegrationLicenseSummary {
+  /** Классификация лицензии/условий использования. */
+  readonly kind: 'local-only' | 'review-required' | 'not-reviewed';
+  readonly note?: string;
 }
 
 export interface IntegrationProbeResult {
   readonly status: IntegrationStatus;
-  readonly message?: string;
+  readonly version?: string | null;
+  readonly message?: string | null;
+  /** Безопасные диагностические детали без абсолютных путей и секретов. */
+  readonly details?: Readonly<Record<string, unknown>>;
+  readonly licenseSummary?: IntegrationLicenseSummary;
 }
 
 /**
- * Базовый контракт адаптера: описание интеграции и проверка её доступности.
+ * Базовый интерфейс интеграции: описание и проверка доступности.
  *
  * `probe()` не запускает тяжёлых операций и не сканирует сеть — только
- * проверяет наличие и пригодность инструмента.
+ * проверяет наличие необходимых исполняемых файлов / локальный endpoint.
  */
 export interface IntegrationAdapter {
   readonly descriptor: IntegrationDescriptor;
@@ -57,9 +63,9 @@ export interface MediaProcessingAdapter extends IntegrationAdapter {
 }
 
 /**
- * Код отказа постановки render job при отсутствии renderer'а (ADR-031).
+ * Код ошибки постановки render job при отсутствии renderer'а (ADR-031).
  *
- * Renderer устанавливается отдельно и не входит в root npm workspaces,
- * поэтому его отсутствие — штатная ситуация, а не ошибка установки.
+ * Renderer устанавливается отдельно и не обязан входить в root npm workspaces,
+ * поэтому его отсутствие — штатный негативный кейс, а не общая ошибка системы.
  */
 export const RENDER_ADAPTER_UNAVAILABLE = 'RENDER_ADAPTER_UNAVAILABLE';

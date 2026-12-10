@@ -53,6 +53,9 @@ export const API_ERROR_CODE_VALUES = [
   'WORKER_LOST',
   'RETRY_LIMIT_EXCEEDED',
   'RENDER_ADAPTER_UNAVAILABLE',
+  'INTEGRATION_NOT_FOUND',
+  'VOICE_MODEL_DUPLICATE',
+  'VOICE_MODEL_NOT_FOUND',
   'RESOURCE_GUARD_FAILED',
   'ASSET_TYPE_NOT_ALLOWED',
   'ASSET_TYPE_MISMATCH',
@@ -90,6 +93,7 @@ export const API_ERROR_CODE_VALUES = [
   'CANONICAL_REPLACEMENT_NOT_CONFIRMED',
   'CANONICAL_SOURCE_ASSET_INVALID',
   'CANONICAL_ASSET_ARCHIVE_FORBIDDEN',
+  'CANONICAL_REFERENCE_INVALID',
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
@@ -115,6 +119,10 @@ export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
  * Коды этапа 8 (canonical workflow) описывают отказ операции с канонической
  * версией: недопустимый статус, несовпадение checksum, отсутствующий файл,
  * вытесненная версия и конфликт параллельного утверждения (ADR-029).
+ *
+ * Код этапа 10 `CANONICAL_REFERENCE_INVALID` описывает отказ привязки сцены к
+ * недопустимой канонической версии и блокировку production render по
+ * архивированной или вытесненной версии (`docs/ARCHITECTURE.md` §9.4).
  */
 export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   REMOTE_ADDRESS_NOT_ALLOWED: 403,
@@ -158,6 +166,9 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   WORKER_LOST: 409,
   RETRY_LIMIT_EXCEEDED: 409,
   RENDER_ADAPTER_UNAVAILABLE: 409,
+  INTEGRATION_NOT_FOUND: 404,
+  VOICE_MODEL_DUPLICATE: 409,
+  VOICE_MODEL_NOT_FOUND: 404,
   RESOURCE_GUARD_FAILED: 409,
   ASSET_TYPE_NOT_ALLOWED: 415,
   ASSET_TYPE_MISMATCH: 422,
@@ -195,6 +206,7 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   CANONICAL_REPLACEMENT_NOT_CONFIRMED: 409,
   CANONICAL_SOURCE_ASSET_INVALID: 409,
   CANONICAL_ASSET_ARCHIVE_FORBIDDEN: 409,
+  CANONICAL_REFERENCE_INVALID: 409,
 };
 
 /**

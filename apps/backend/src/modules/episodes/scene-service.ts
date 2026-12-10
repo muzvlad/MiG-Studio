@@ -13,11 +13,15 @@
 import { randomUUID } from 'node:crypto';
 
 import type {
+  SceneCanonicalReferenceCreateRequest,
+  SceneCanonicalReferenceResponse,
+  SceneCharacterResponse,
   SceneCreateRequest,
   SceneResponse,
   SceneUpdateRequest,
 } from '@mig-studio/contracts';
-import { withTransaction, type DatabaseClient } from '@mig-studio/database';
+import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
+import { CANONICAL_KIND_VALUES, type CanonicalKind } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
@@ -25,10 +29,14 @@ import { DomainError } from '../domain-error.js';
 import type { AuditModule } from '../audit/audit-module.js';
 import type { JobDependencyRepository } from '../jobs/job-dependency-repository.js';
 import type { CharacterStatusReader } from '../characters/character-repository.js';
+import type { CanonicalRepository } from '../characters/canonical-repository.js';
 import { requireActiveProject } from '../projects/project-access.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
 import type { EpisodeRepository } from './episode-repository.js';
 import type { SceneCharacterRepository } from './scene-character-repository.js';
+import type {
+  SceneCanonicalReferenceRepository,
+} from './scene-canonical-reference-repository.js';
 import type { SceneRecord, SceneRepository } from './scene-repository.js';
 
 /** Порт удаления содержимого сцены через workflow карантина. */
@@ -47,8 +55,10 @@ export interface SceneServiceOptions {
   readonly client: DatabaseClient;
   readonly scenes: SceneRepository;
   readonly sceneCharacters: SceneCharacterRepository;
+  readonly sceneCanonicalReferences: SceneCanonicalReferenceRepository;
   readonly episodes: EpisodeRepository;
   readonly characters: CharacterStatusReader;
+  readonly canonical: CanonicalRepository;
   readonly jobs: JobDependencyRepository;
   readonly projects: ProjectStatusReader;
   readonly audit: AuditModule;
@@ -78,6 +88,22 @@ export interface SceneService {
   remove(sceneId: string): Promise<void>;
   /** Связывает персонажа со сценой. */
   linkCharacter(sceneId: string, characterId: string): void;
+  /** Возвращает состав персонажей сцены. */
+  listCharacters(sceneId: string): SceneCharacterResponse[];
+  /** Возвращает привязки сцены к каноническим версиям. */
+  listCanonicalReferences(sceneId: string): SceneCanonicalReferenceResponse[];
+  /**
+   * Привязывает персонажа сцены к точной approved canonical version.
+   *
+   * Повторный вызов с другой версией — явный rebind: прежняя привязка
+   * заменяется, а решение остаётся в журнале действий.
+   */
+  bindCanonicalVersion(
+    sceneId: string,
+    input: SceneCanonicalReferenceCreateRequest,
+  ): SceneCanonicalReferenceResponse;
+  /** Снимает привязку персонажа сцены к канонической версии. */
+  unbindCanonicalVersion(sceneId: string, characterId: string, role: string): void;
 }
 
 /** Создаёт сервис сцен. */
@@ -286,6 +312,237 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
         );
       });
     },
+
+    listCharacters(sceneId: string): SceneCharacterResponse[] {
+      return withTransaction(options.client, (tx) => {
+        requireScene(options.scenes, tx, sceneId);
+
+        return options.sceneCharacters.listByScene(tx, sceneId).map((link) => ({
+          characterId: link.characterId,
+          characterName: options.characters.findById(tx, link.characterId)?.name ?? 'Персонаж',
+        }));
+      });
+    },
+
+    listCanonicalReferences(sceneId: string): SceneCanonicalReferenceResponse[] {
+      return withTransaction(options.client, (tx) => {
+        requireScene(options.scenes, tx, sceneId);
+
+        return options.sceneCanonicalReferences
+          .listByScene(tx, sceneId)
+          .map((link) => toCanonicalReferenceResponse(options, tx, link));
+      });
+    },
+
+    bindCanonicalVersion(
+      sceneId: string,
+      input: SceneCanonicalReferenceCreateRequest,
+    ): SceneCanonicalReferenceResponse {
+      const now = options.clock.now();
+
+      return withTransaction(options.client, (tx) => {
+        const scene = requireScene(options.scenes, tx, sceneId);
+        requireActiveProject(options.projects, tx, scene.projectId);
+
+        const character = options.characters.findById(tx, input.characterId);
+        if (character === null) {
+          throw new DomainError('NOT_FOUND');
+        }
+        if (character.projectId !== scene.projectId) {
+          throw new DomainError('CROSS_PROJECT_REFERENCE');
+        }
+
+        // Персонаж должен участвовать в сцене: иначе привязка не имеет смысла
+        // и composite FK базы её всё равно отклонил бы.
+        if (options.sceneCharacters.find(tx, sceneId, input.characterId) === null) {
+          throw new DomainError('CANONICAL_REFERENCE_INVALID', {
+            message: 'Персонаж не участвует в сцене: сначала свяжите его со сценой.',
+            details: { sceneId, characterId: input.characterId, reason: 'character_not_in_scene' },
+          });
+        }
+
+        const version = options.canonical.findVersionById(tx, input.versionId);
+        if (version === null) {
+          throw new DomainError('CANONICAL_VERSION_NOT_FOUND');
+        }
+
+        const asset = options.canonical.findAssetById(tx, version.canonicalAssetId);
+        if (asset === null) {
+          throw new DomainError('CANONICAL_VERSION_NOT_FOUND');
+        }
+        if (asset.projectId !== scene.projectId) {
+          throw new DomainError('CROSS_PROJECT_REFERENCE');
+        }
+        if (asset.characterId !== input.characterId) {
+          throw new DomainError('CANONICAL_REFERENCE_INVALID', {
+            message: 'Канонический материал принадлежит другому персонажу.',
+            details: {
+              sceneId,
+              characterId: input.characterId,
+              versionId: input.versionId,
+              reason: 'character_mismatch',
+            },
+          });
+        }
+        if (version.status !== 'approved') {
+          throw new DomainError('CANONICAL_REFERENCE_INVALID', {
+            message: 'Привязать можно только утверждённую версию канонического материала.',
+            details: {
+              sceneId,
+              versionId: input.versionId,
+              status: version.status,
+              reason: 'version_not_approved',
+            },
+          });
+        }
+
+        const role = asset.kind;
+
+        // Одна версия не может быть привязана к двум персонажам одной сцены.
+        const conflict = options.sceneCanonicalReferences
+          .listByScene(tx, sceneId)
+          .find((link) => link.versionId === input.versionId && link.characterId !== input.characterId);
+        if (conflict !== undefined) {
+          throw new DomainError('CANONICAL_REFERENCE_INVALID', {
+            message: 'Эта версия уже привязана к другому персонажу сцены.',
+            details: {
+              sceneId,
+              versionId: input.versionId,
+              characterId: conflict.characterId,
+              reason: 'version_already_bound',
+            },
+          });
+        }
+
+        const existing = options.sceneCanonicalReferences.find(tx, sceneId, input.characterId, role);
+        if (existing !== null) {
+          if (existing.versionId === input.versionId) {
+            return toCanonicalReferenceResponse(options, tx, existing);
+          }
+          options.sceneCanonicalReferences.delete(tx, sceneId, input.characterId, role);
+        }
+
+        options.sceneCanonicalReferences.insert(tx, {
+          projectId: scene.projectId,
+          sceneId,
+          characterId: input.characterId,
+          canonicalAssetId: asset.id,
+          versionId: input.versionId,
+          role,
+          createdAt: now,
+        });
+
+        options.audit.record(
+          {
+            projectId: scene.projectId,
+            actor: 'local_user',
+            action: 'scene.canonical_reference.bound',
+            entityType: 'scene',
+            entityId: sceneId,
+            summary: 'Сцена привязана к утверждённой канонической версии',
+            details: {
+              characterId: input.characterId,
+              canonicalAssetId: asset.id,
+              versionId: input.versionId,
+              role,
+              ...(existing === null ? {} : { replacedVersionId: existing.versionId }),
+            },
+          },
+          tx,
+        );
+
+        const created = options.sceneCanonicalReferences.find(tx, sceneId, input.characterId, role);
+        if (created === null) {
+          throw new DomainError('INTERNAL_ERROR');
+        }
+        return toCanonicalReferenceResponse(options, tx, created);
+      });
+    },
+
+    unbindCanonicalVersion(sceneId: string, characterId: string, role: string): void {
+      const canonicalRole = parseCanonicalRole(role);
+
+      withTransaction(options.client, (tx) => {
+        const scene = requireScene(options.scenes, tx, sceneId);
+        requireActiveProject(options.projects, tx, scene.projectId);
+
+        const existing = options.sceneCanonicalReferences.find(tx, sceneId, characterId, canonicalRole);
+        if (existing === null) {
+          throw new DomainError('NOT_FOUND');
+        }
+
+        options.sceneCanonicalReferences.delete(tx, sceneId, characterId, canonicalRole);
+
+        options.audit.record(
+          {
+            projectId: scene.projectId,
+            actor: 'local_user',
+            action: 'scene.canonical_reference.unbound',
+            entityType: 'scene',
+            entityId: sceneId,
+            summary: 'Привязка сцены к канонической версии снята',
+            details: {
+              characterId,
+              canonicalAssetId: existing.canonicalAssetId,
+              versionId: existing.versionId,
+              role: canonicalRole,
+            },
+          },
+          tx,
+        );
+      });
+    },
+  };
+}
+
+/** Проверяет, что роль привязки входит в allowlist видов канонических материалов. */
+function parseCanonicalRole(role: string): CanonicalKind {
+  const match = CANONICAL_KIND_VALUES.find((value) => value === role);
+  if (match === undefined) {
+    throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+      details: {
+        issues: [{ path: 'role', message: 'Неизвестный вид канонического материала.' }],
+      },
+    });
+  }
+  return match;
+}
+
+/** Преобразует строку привязки в ответ API. */
+function toCanonicalReferenceResponse(
+  options: SceneServiceOptions,
+  executor: TransactionClient,
+  link: {
+    readonly projectId: string;
+    readonly sceneId: string;
+    readonly characterId: string;
+    readonly canonicalAssetId: string;
+    readonly versionId: string;
+    readonly role: CanonicalKind;
+    readonly createdAt: number;
+  },
+): SceneCanonicalReferenceResponse {
+  const character = options.characters.findById(executor, link.characterId);
+  const asset = options.canonical.findAssetById(executor, link.canonicalAssetId);
+  const version = options.canonical.findVersionById(executor, link.versionId);
+  if (version === null) {
+    // Ссылка на версию защищена foreign key: отсутствие строки означает
+    // повреждение хранилища, а не ошибку клиента.
+    throw new DomainError('INTERNAL_ERROR');
+  }
+
+  return {
+    projectId: link.projectId,
+    sceneId: link.sceneId,
+    characterId: link.characterId,
+    characterName: character?.name ?? 'Персонаж',
+    canonicalAssetId: link.canonicalAssetId,
+    canonicalName: asset?.name ?? 'Канонический материал',
+    versionId: link.versionId,
+    versionNumber: version.versionNumber,
+    role: link.role,
+    status: version.status,
+    createdAt: toIsoTimestamp(link.createdAt),
   };
 }
 

@@ -19,7 +19,7 @@ import {
 import type { BackendApp } from '../backend-app.js';
 import { loadBackendConfig, type BackendConfig } from '../config.js';
 import { createClock, createLogger, type Clock } from '../infrastructure/index.js';
-import { createAuditModule, type AuditModule } from '../modules/audit/index.js';
+import { createAuditModule, createAuditRepository, type AuditModule } from '../modules/audit/index.js';
 import { readApplicationVersion } from './app-info.js';
 import { buildApp } from './build-app.js';
 import { createBackendComposition, type BackendComposition } from './composition.js';
@@ -81,7 +81,11 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
       composition,
     });
 
-    const audit = createAuditModule({ client: connection.client, clock });
+    const audit = createAuditModule({
+      client: connection.client,
+      clock,
+      repository: createAuditRepository(),
+    });
 
     reportOutputProfileDiagnostics(logger, composition);
 

@@ -10,6 +10,8 @@
  * остаётся loopback. CORS выдаётся только доверенному dev-origin и не
  * считается CSRF-защитой (§14.1 п. 8).
  */
+import type { ApiErrorCode } from '@mig-studio/contracts';
+
 import type { BackendApp } from '../backend-app.js';
 import type { BackendConfig } from '../config.js';
 import { ApiError } from './error-mapper.js';
@@ -68,39 +70,54 @@ export function registerPerimeter(app: BackendApp, config: BackendConfig): void 
   const rules = createPerimeterRules(config);
 
   app.addHook('onRequest', async (request, reply) => {
+    /**
+     * Отклоняет запрос и фиксирует класс отказа в backend log.
+     *
+     * Отклонение perimeter — событие безопасности, поэтому оно попадает в лог
+     * даже на уровне `warn`: без записи нельзя отличить «запрос отклонён
+     * периметром» от «запрос не дошёл до студии» (TC-16-13).
+     */
+    function reject(code: ApiErrorCode): never {
+      request.log.warn(
+        { event: 'perimeter.rejected', errorCode: code, requestId: request.id },
+        'запрос отклонён browser perimeter',
+      );
+      throw new ApiError(code);
+    }
+
     // 1. Loopback-адрес удалённого сокета. `X-Forwarded-*` не доверяем.
     const remoteAddress = request.socket.remoteAddress;
     if (!isLoopbackAddress(remoteAddress)) {
-      throw new ApiError('REMOTE_ADDRESS_NOT_ALLOWED');
+      reject('REMOTE_ADDRESS_NOT_ALLOWED');
     }
 
     // 2. Host с точным портом.
     const hostHeader = readSingleHeader(request.headers.host);
     if (hostHeader.multiple || hostHeader.value === undefined) {
-      throw new ApiError('HOST_NOT_ALLOWED');
+      reject('HOST_NOT_ALLOWED');
     }
     if (!rules.allowedHosts.has(hostHeader.value.toLowerCase())) {
-      throw new ApiError('HOST_NOT_ALLOWED');
+      reject('HOST_NOT_ALLOWED');
     }
 
     // 3. Origin: `null` отклоняется всегда, значение вне allowlist — тоже.
     const originHeader = readSingleHeader(request.headers.origin);
     if (originHeader.multiple) {
-      throw new ApiError('ORIGIN_NOT_ALLOWED');
+      reject('ORIGIN_NOT_ALLOWED');
     }
     const origin = originHeader.value;
     if (origin === 'null') {
-      throw new ApiError('ORIGIN_NOT_ALLOWED');
+      reject('ORIGIN_NOT_ALLOWED');
     }
     if (origin !== undefined && !rules.allowedOrigins.has(origin)) {
-      throw new ApiError('ORIGIN_NOT_ALLOWED');
+      reject('ORIGIN_NOT_ALLOWED');
     }
 
     // 4. Fetch Metadata: cross-site допустим только для доверенного Origin.
     const fetchSite = readSingleHeader(request.headers['sec-fetch-site']).value;
     const originIsTrusted = origin !== undefined && rules.allowedOrigins.has(origin);
     if (fetchSite === 'cross-site' && !originIsTrusted) {
-      throw new ApiError('CROSS_SITE_REQUEST_BLOCKED');
+      reject('CROSS_SITE_REQUEST_BLOCKED');
     }
 
     const isMutating = MUTATING_METHODS.has(request.method);
@@ -108,17 +125,17 @@ export function registerPerimeter(app: BackendApp, config: BackendConfig): void 
     // 5. Навигационный POST не может изменить состояние.
     const fetchMode = readSingleHeader(request.headers['sec-fetch-mode']).value;
     if (fetchMode === 'navigate' && isMutating) {
-      throw new ApiError('CROSS_SITE_REQUEST_BLOCKED');
+      reject('CROSS_SITE_REQUEST_BLOCKED');
     }
 
     // 6-7. Custom header на изменяющих методах.
     if (isMutating) {
       const requestMarker = readSingleHeader(request.headers['x-mig-request']);
       if (requestMarker.multiple || requestMarker.value === undefined) {
-        throw new ApiError('CSRF_HEADER_MISSING');
+        reject('CSRF_HEADER_MISSING');
       }
       if (requestMarker.value !== '1') {
-        throw new ApiError('CSRF_HEADER_INVALID');
+        reject('CSRF_HEADER_INVALID');
       }
     }
 

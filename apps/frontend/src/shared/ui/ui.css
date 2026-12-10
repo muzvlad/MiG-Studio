@@ -123,6 +123,26 @@ textarea.studio-field__control {
   color: var(--color-text-muted);
 }
 
+/* Поле ввода вне label-обёртки: используется в плотных формах настроек. */
+.studio-input {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-ink);
+  color: var(--color-text);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  min-height: 2.25rem;
+  width: 100%;
+}
+
+.studio-input:focus-visible {
+  border-color: var(--color-accent);
+}
+
+.studio-input:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
 /* Монтажный лист: строки производства с номером и метаданными. */
 .studio-sheet {
   display: flex;

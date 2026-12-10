@@ -128,14 +128,23 @@ test.describe('канонический workflow в браузере', () => {
     await page.getByRole('button', { name: 'Утвердить' }).click();
     await expect(page.getByText('Утверждённой версии нет')).toHaveCount(0);
 
-    // Вторая версия без подтверждения замены отклоняется сервером.
+    // Вторая версия: интерфейс требует подтверждения замены утверждённого
+    // материала отдельным диалогом.
     await page.getByLabel('Материал-источник').selectOption({ label: 'Ракурс 02.png · image/png' });
     await page.getByRole('button', { name: 'Создать версию' }).click();
-    await expect(page.getByText('CANONICAL_REPLACEMENT_NOT_CONFIRMED')).toBeVisible();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Заменить утверждённый канонический материал?');
+
+    // Отмена: версия не создаётся, канон проекта не меняется.
+    await dialog.getByRole('button', { name: 'Отмена' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'На проверку' })).toHaveCount(0);
 
     // С подтверждением версия создаётся, но утверждение без причины отклоняется.
-    await page.getByLabel('Подтверждаю замену ранее утверждённого материала').check();
     await page.getByRole('button', { name: 'Создать версию' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Подтвердить замену' }).click();
     await expect(page.getByText('Версия создана в статусе черновика.')).toBeVisible();
 
     await page.getByRole('button', { name: 'На проверку' }).click();

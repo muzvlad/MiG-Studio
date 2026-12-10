@@ -25,6 +25,7 @@ import {
   deletionCleanupResponseSchema,
   deletionOperationDetailResponseSchema,
   deletionOperationListResponseSchema,
+  dashboardResponseSchema,
   episodeListResponseSchema,
   episodeResponseSchema,
   healthResponseSchema,
@@ -33,13 +34,20 @@ import {
   jobListResponseSchema,
   jobResponseSchema,
   outputProfileListResponseSchema,
+  outputProfileResponseSchema,
   projectListResponseSchema,
   projectResponseSchema,
   productionSettingsResponseSchema,
+  sceneCanonicalReferenceListResponseSchema,
+  sceneCanonicalReferenceResponseSchema,
+  sceneCharacterListResponseSchema,
   sceneListResponseSchema,
   sceneResponseSchema,
   storageDiagnosticsResponseSchema,
   versionResponseSchema,
+  integrationListResponseSchema,
+  voiceModelListResponseSchema,
+  voiceModelResponseSchema,
   type AssetImportLimits,
   type AssetImportResponse,
   type AssetResponse,
@@ -53,6 +61,7 @@ import {
   type CharacterCreateRequest,
   type CharacterResponse,
   type CharacterUpdateRequest,
+  type DashboardResponse,
   type DeletionActionResponse,
   type DeletionCleanupResponse,
   type DeletionOperationDetailResponse,
@@ -65,16 +74,26 @@ import {
   type JobCreateRequest,
   type JobLogResponse,
   type JobResponse,
+  type OutputProfileCreateRequest,
   type OutputProfileResponse,
+  type OutputProfileUpdateRequest,
   type ProjectCreateRequest,
   type ProjectResponse,
   type ProjectUpdateRequest,
   type ProductionSettingsResponse,
+  type ProductionSettingsUpdateRequest,
+  type SceneCanonicalReferenceCreateRequest,
+  type SceneCanonicalReferenceResponse,
+  type SceneCharacterResponse,
   type SceneCreateRequest,
   type SceneResponse,
   type SceneUpdateRequest,
   type StorageDiagnosticsResponse,
   type VersionResponse,
+  type IntegrationStatusResponse,
+  type VoiceModelResponse,
+  type VoiceModelCreateRequest,
+  type VoiceModelUpdateRequest,
 } from '@mig-studio/contracts';
 import { z } from 'zod';
 
@@ -123,6 +142,9 @@ export interface ApiClient {
   archiveProject(projectId: string): Promise<ProjectResponse>;
   unarchiveProject(projectId: string): Promise<ProjectResponse>;
 
+  /** Обзор производства: проект, эпизоды, изменения, задачи, инструменты. */
+  getDashboard(projectId: string | null, signal?: AbortSignal): Promise<DashboardResponse>;
+
   getBible(projectId: string, signal?: AbortSignal): Promise<BibleResponse>;
   updateBible(
     projectId: string,
@@ -133,17 +155,57 @@ export interface ApiClient {
     },
   ): Promise<BibleResponse>;
   getProductionSettings(projectId: string, signal?: AbortSignal): Promise<ProductionSettingsResponse>;
+  updateProductionSettings(
+    projectId: string,
+    input: ProductionSettingsUpdateRequest,
+  ): Promise<ProductionSettingsResponse>;
   listOutputProfiles(projectId: string, signal?: AbortSignal): Promise<OutputProfileResponse[]>;
+  createOutputProfile(
+    projectId: string,
+    input: OutputProfileCreateRequest,
+  ): Promise<OutputProfileResponse>;
+  updateOutputProfile(
+    projectId: string,
+    profileId: string,
+    input: OutputProfileUpdateRequest,
+  ): Promise<OutputProfileResponse>;
+  archiveOutputProfile(projectId: string, profileId: string): Promise<OutputProfileResponse>;
 
   listEpisodes(projectId: string, signal?: AbortSignal): Promise<EpisodeResponse[]>;
   createEpisode(projectId: string, input: EpisodeCreateRequest): Promise<EpisodeResponse>;
   getEpisode(episodeId: string, signal?: AbortSignal): Promise<EpisodeResponse>;
   updateEpisode(episodeId: string, input: EpisodeUpdateRequest): Promise<EpisodeResponse>;
+  archiveEpisode(episodeId: string): Promise<EpisodeResponse>;
+  deleteEpisode(episodeId: string): Promise<void>;
 
   listScenes(episodeId: string, signal?: AbortSignal): Promise<SceneResponse[]>;
   createScene(episodeId: string, input: SceneCreateRequest): Promise<SceneResponse>;
   getScene(sceneId: string, signal?: AbortSignal): Promise<SceneResponse>;
   updateScene(sceneId: string, input: SceneUpdateRequest): Promise<SceneResponse>;
+  deleteScene(sceneId: string): Promise<void>;
+
+  /** Персонажи, участвующие в сцене. */
+  listSceneCharacters(sceneId: string, signal?: AbortSignal): Promise<SceneCharacterResponse[]>;
+
+  /** Привязки сцены к точной канонической версии. */
+  listSceneCanonicalReferences(
+    sceneId: string,
+    signal?: AbortSignal,
+  ): Promise<SceneCanonicalReferenceResponse[]>;
+  /** Привязывает персонажа сцены к утверждённой канонической версии. */
+  bindSceneCanonicalVersion(
+    sceneId: string,
+    input: SceneCanonicalReferenceCreateRequest,
+  ): Promise<SceneCanonicalReferenceResponse>;
+  /** Связывает персонажа со сценой. */
+  linkSceneCharacter(sceneId: string, characterId: string): Promise<void>;
+
+  /** Снимает привязку персонажа сцены к канонической версии. */
+  unbindSceneCanonicalVersion(
+    sceneId: string,
+    characterId: string,
+    role: string,
+  ): Promise<void>;
 
   listCharacters(projectId: string, signal?: AbortSignal): Promise<CharacterResponse[]>;
   createCharacter(projectId: string, input: CharacterCreateRequest): Promise<CharacterResponse>;
@@ -202,6 +264,12 @@ export interface ApiClient {
   listJobLogs(jobId: string, signal?: AbortSignal): Promise<JobLogResponse[]>;
   listJobAttempts(jobId: string, signal?: AbortSignal): Promise<JobAttemptResponse[]>;
   cancelJob(jobId: string): Promise<JobResponse>;
+
+  listIntegrations(signal?: AbortSignal): Promise<IntegrationStatusResponse[]>;
+  refreshIntegrations(keys?: string[]): Promise<IntegrationStatusResponse[]>;
+  listVoiceModels(query?: { projectId?: string; includeGlobal?: boolean; status?: string }, signal?: AbortSignal): Promise<VoiceModelResponse[]>;
+  createVoiceModel(input: VoiceModelCreateRequest): Promise<VoiceModelResponse>;
+  updateVoiceModel(voiceId: string, input: VoiceModelUpdateRequest): Promise<VoiceModelResponse>;
 }
 
 /** Создаёт клиент API. */
@@ -333,6 +401,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     unarchiveProject: (projectId) =>
       request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/unarchive`, projectResponseSchema),
 
+    getDashboard: (projectId, signal) =>
+      request(
+        'GET',
+        `/api/v1/dashboard${projectId === null ? '' : `?projectId=${encodeURIComponent(projectId)}`}`,
+        dashboardResponseSchema,
+        undefined,
+        signal,
+      ),
+
     getBible: (projectId, signal) =>
       request(
         'GET',
@@ -364,6 +441,33 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         undefined,
         signal,
       ),
+    updateProductionSettings: (projectId, input) =>
+      request(
+        'PUT',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/production-settings`,
+        productionSettingsResponseSchema,
+        input,
+      ),
+    createOutputProfile: (projectId, input) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/output-profiles`,
+        outputProfileResponseSchema,
+        input,
+      ),
+    updateOutputProfile: (projectId, profileId, input) =>
+      request(
+        'PATCH',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/output-profiles/${encodeURIComponent(profileId)}`,
+        outputProfileResponseSchema,
+        input,
+      ),
+    archiveOutputProfile: (projectId, profileId) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/output-profiles/${encodeURIComponent(profileId)}/archive`,
+        outputProfileResponseSchema,
+      ),
 
     listEpisodes: (projectId, signal) =>
       request(
@@ -384,6 +488,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request('GET', `/api/v1/episodes/${encodeURIComponent(episodeId)}`, episodeResponseSchema, undefined, signal),
     updateEpisode: (episodeId, input) =>
       request('PATCH', `/api/v1/episodes/${encodeURIComponent(episodeId)}`, episodeResponseSchema, input),
+    archiveEpisode: (episodeId) =>
+      request('POST', `/api/v1/episodes/${encodeURIComponent(episodeId)}/archive`, episodeResponseSchema),
+    deleteEpisode: async (episodeId) => {
+      await request('DELETE', `/api/v1/episodes/${encodeURIComponent(episodeId)}`, z.unknown());
+    },
 
     listScenes: (episodeId, signal) =>
       request(
@@ -399,6 +508,52 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request('GET', `/api/v1/scenes/${encodeURIComponent(sceneId)}`, sceneResponseSchema, undefined, signal),
     updateScene: (sceneId, input) =>
       request('PATCH', `/api/v1/scenes/${encodeURIComponent(sceneId)}`, sceneResponseSchema, input),
+    deleteScene: async (sceneId) => {
+      await request('DELETE', `/api/v1/scenes/${encodeURIComponent(sceneId)}`, z.unknown());
+    },
+
+    listSceneCharacters: async (sceneId, signal) => {
+      const envelope = await request(
+        'GET',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/characters`,
+        sceneCharacterListResponseSchema,
+        undefined,
+        signal,
+      );
+      return envelope;
+    },
+    listSceneCanonicalReferences: async (sceneId, signal) => {
+      const envelope = await request(
+        'GET',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/canonical-references`,
+        sceneCanonicalReferenceListResponseSchema,
+        undefined,
+        signal,
+      );
+      return envelope;
+    },
+    bindSceneCanonicalVersion: (sceneId, input) =>
+      request(
+        'POST',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/canonical-references`,
+        sceneCanonicalReferenceResponseSchema,
+        input,
+      ),
+    linkSceneCharacter: async (sceneId, characterId) => {
+      await request(
+        'POST',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/characters`,
+        z.unknown(),
+        { characterId },
+      );
+    },
+    unbindSceneCanonicalVersion: async (sceneId, characterId, role) => {
+      await request(
+        'DELETE',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/canonical-references/${encodeURIComponent(characterId)}/${encodeURIComponent(role)}`,
+        z.unknown(),
+      );
+    },
 
     listCharacters: (projectId, signal) =>
       request(
@@ -566,6 +721,26 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return envelope.items;
     },
     cancelJob: (jobId) => request('POST', `/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, jobResponseSchema),
+
+    listIntegrations: async (signal) => {
+      const envelope = await request('GET', '/api/v1/integrations/status', integrationListResponseSchema, undefined, signal);
+      return envelope.items;
+    },
+    refreshIntegrations: async (keys) => {
+      const envelope = await request('POST', '/api/v1/integrations/status/refresh', integrationListResponseSchema, keys && keys.length > 0 ? { keys } : {});
+      return envelope.items;
+    },
+    listVoiceModels: async (query, signal) => {
+      const params = new URLSearchParams();
+      if (query?.projectId) params.set('projectId', query.projectId);
+      if (query?.includeGlobal !== undefined) params.set('includeGlobal', String(query.includeGlobal));
+      if (query?.status) params.set('status', query.status);
+      const qs = params.toString();
+      const envelope = await request('GET', `/api/v1/voices${qs ? `?${qs}` : ''}`, voiceModelListResponseSchema, undefined, signal);
+      return envelope.items;
+    },
+    createVoiceModel: (input) => request('POST', '/api/v1/voices', voiceModelResponseSchema, input),
+    updateVoiceModel: (voiceId, input) => request('PATCH', `/api/v1/voices/${encodeURIComponent(voiceId)}`, voiceModelResponseSchema, input),
   };
 }
 
