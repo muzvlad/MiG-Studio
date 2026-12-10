@@ -62,6 +62,9 @@ media-cache/
 *.webm
 *.mkv
 
+# Locally installed external tools (FFmpeg, Piper, voice models)
+tools/
+
 # Internal working notes (not part of the published documentation)
 memory.md
 memory/
