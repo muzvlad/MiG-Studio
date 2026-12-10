@@ -30,6 +30,7 @@ import type { AuditModule } from '../audit/audit-module.js';
 import type { JobDependencyRepository } from '../jobs/job-dependency-repository.js';
 import type { CharacterStatusReader } from '../characters/character-repository.js';
 import type { CanonicalRepository } from '../characters/canonical-repository.js';
+import { COMPOSITION_METADATA_KEY } from '../production/composition-repository.js';
 import { requireActiveProject } from '../projects/project-access.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
 import type { EpisodeRepository } from './episode-repository.js';
@@ -191,6 +192,10 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
         const scene = requireScene(options.scenes, tx, sceneId);
         requireActiveProject(options.projects, tx, scene.projectId);
 
+        if (input.metadata !== undefined) {
+          assertMetadataDoesNotTouchComposition(input.metadata);
+        }
+
         if (input.sortOrder !== undefined && input.sortOrder !== scene.sortOrder) {
           assertSortOrderIsFree(options.scenes, tx, scene.episodeId, input.sortOrder, sceneId);
         }
@@ -223,7 +228,9 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
             ? {}
             : { readinessStatus: input.readinessStatus }),
           ...(input.notes === undefined ? {} : { notes: input.notes }),
-          ...(input.metadata === undefined ? {} : { metadataJson: JSON.stringify(input.metadata) }),
+          ...(input.metadata === undefined
+            ? {}
+            : { metadataJson: JSON.stringify(mergeSceneMetadata(scene.metadataJson, input.metadata)) }),
           updatedAt: now,
         });
 
@@ -544,6 +551,48 @@ function toCanonicalReferenceResponse(
     status: version.status,
     createdAt: toIsoTimestamp(link.createdAt),
   };
+}
+
+/**
+ * Запрещает клиенту трогать зарезервированный ключ композиции.
+ *
+ * Композиция сцены принадлежит доменному модулю `production`: общий `PATCH`
+ * сцены не может её перезаписать.
+ */
+function assertMetadataDoesNotTouchComposition(metadata: Record<string, unknown>): void {
+  if (COMPOSITION_METADATA_KEY in metadata) {
+    throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+      message: 'Ключ композиции сцены зарезервирован модулем производства.',
+      details: {
+        issues: [
+          {
+            path: `metadata.${COMPOSITION_METADATA_KEY}`,
+            message: 'Композиция сцены изменяется через /scenes/:id/composition.',
+          },
+        ],
+      },
+    });
+  }
+}
+
+/**
+ * Сливает пользовательские метаданные сцены с сохранением композиции.
+ *
+ * Пользовательские метаданные заменяются целиком (поведение не меняется), но
+ * зарезервированный ключ `composition` переживает обновление: иначе обычная
+ * правка заметок стирала бы постановку сцены.
+ */
+function mergeSceneMetadata(
+  currentJson: string,
+  incoming: Record<string, unknown>,
+): Record<string, unknown> {
+  const current = parseJsonObject(currentJson);
+  const composition = current[COMPOSITION_METADATA_KEY];
+  const merged: Record<string, unknown> = { ...incoming };
+  if (composition !== undefined) {
+    merged[COMPOSITION_METADATA_KEY] = composition;
+  }
+  return merged;
 }
 
 /** Проверяет, что порядковый номер свободен в эпизоде. */

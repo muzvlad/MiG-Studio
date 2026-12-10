@@ -44,7 +44,24 @@ export interface BackendConfig {
    * Это режим тестов и development без собранного клиента.
    */
   readonly frontendDist: string;
+  /**
+   * Пороги resource guard перед тяжёлой задачей.
+   *
+   * Значения по умолчанию — из `docs/ARCHITECTURE.md` §10.4. На машине с
+   * небольшим объёмом памяти порог по умолчанию не пройти, поэтому пороги
+   * настраиваются окружением.
+   */
+  readonly resourceGuard: {
+    readonly minimumFreeDiskBytes: number;
+    readonly minimumFreeMemoryBytes: number;
+  };
 }
+
+/** Пороги resource guard по умолчанию: `docs/ARCHITECTURE.md` §10.4. */
+export const DEFAULT_RESOURCE_GUARD_THRESHOLDS = {
+  minimumFreeDiskBytes: 2 * 1024 * 1024 * 1024,
+  minimumFreeMemoryBytes: 4 * 1024 * 1024 * 1024,
+} as const;
 
 /**
  * Читает конфигурацию из окружения.
@@ -63,7 +80,42 @@ export function loadBackendConfig(
     devOrigins: parseDevOrigins(env['MIG_DEV_ORIGIN']),
     logLevel: parseLogLevel(env['MIG_LOG_LEVEL']),
     frontendDist: resolveFrontendDist(env['MIG_FRONTEND_DIST'], cwd),
+    resourceGuard: {
+      minimumFreeDiskBytes: parseByteThreshold(
+        env['MIG_MIN_FREE_DISK_BYTES'],
+        DEFAULT_RESOURCE_GUARD_THRESHOLDS.minimumFreeDiskBytes,
+        'MIG_MIN_FREE_DISK_BYTES',
+      ),
+      minimumFreeMemoryBytes: parseByteThreshold(
+        env['MIG_MIN_FREE_MEMORY_BYTES'],
+        DEFAULT_RESOURCE_GUARD_THRESHOLDS.minimumFreeMemoryBytes,
+        'MIG_MIN_FREE_MEMORY_BYTES',
+      ),
+    },
   };
+}
+
+/**
+ * Разбирает порог в байтах.
+ *
+ * Неверное значение — ошибка конфигурации: молчаливый откат к порогу по
+ * умолчанию скрыл бы причину отказа тяжёлой задачи.
+ */
+function parseByteThreshold(
+  rawValue: string | undefined,
+  fallback: number,
+  name: string,
+): number {
+  if (rawValue === undefined || rawValue.trim() === '') {
+    return fallback;
+  }
+
+  const value = Number(rawValue.trim());
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${name} должен быть целым числом байт не меньше нуля`);
+  }
+
+  return value;
 }
 
 /**

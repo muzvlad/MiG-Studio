@@ -64,6 +64,27 @@ Frontend обращается к backend по same-origin (`/api/v1/...`); в de
 `VITE_API_BASE_URL`, адрес backend для прокси — `MIG_BACKEND_URL`, порт backend —
 `MIG_BACKEND_PORT`.
 
+## Локальные инструменты производства
+
+Студия собирает настоящий MP4 (1920×1080, 16:9, H.264 + AAC) и синтезирует речь
+локально. Инструменты не встраиваются в приложение и устанавливаются владельцем:
+
+| Инструмент | Зачем | Как устанавливается |
+|---|---|---|
+| FFmpeg (с `ffprobe`) | сборка кадра сцены и проверка результата | каталог `tools/` или `MIG_FFMPEG_PATH`; ищутся и вложенные дистрибутивы |
+| Piper (`piper-tts`) | локальный синтез голоса | Python-окружение `tools/piper-venv` и модель `.onnx` в `tools/piper-voices/<label>/` или `storage/voices/<label>/` |
+| Windows SAPI | резервный синтез голоса | системные голосы Windows |
+
+Без FFmpeg студия работает как обычно, но постановка рендера отклоняется с
+`RENDER_ENGINE_UNAVAILABLE`. Без Piper и SAPI звук можно получить ручным импортом
+аудиофайла через Asset Manager — сцена принимает его как обычный ассет категории
+`audio`. Фактическая доступность движков видна в интерфейсе («Постановка сцены») и
+в `GET /api/v1/production/engines`.
+
+Тяжёлые задачи выполняются последовательно (одна одновременно). Пороги resource
+guard настраиваются окружением: `MIG_MIN_FREE_DISK_BYTES`,
+`MIG_MIN_FREE_MEMORY_BYTES`.
+
 ## Структура
 
 ```text
@@ -100,16 +121,30 @@ Root-установка не требует нативного toolchain: в wor
 ## Документация
 
 - `docs/ARCHITECTURE.md` — устройство системы и границы взаимодействия;
-- `docs/IMPLEMENTATION_PLAN.md` — этапы реализации Foundation;
+- `docs/IMPLEMENTATION_PLAN.md` — этапы реализации Foundation и производственный срез;
 - `docs/TECHNICAL_DECISIONS.md` — ADR-001…ADR-049;
 - `docs/DATABASE_SCHEMA.md` — схема 22 таблиц;
 - `docs/TEST_SPECIFICATION.md` — 186 тест-кейсов;
 - `docs/RISKS.md` — реестр рисков;
-- `docs/reports/` — отчёты по этапам (Setup Gate, Stage 1).
+- `docs/specs/archives/` — спецификации этапов;
+- `docs/reports/` — отчёты по этапам (Setup Gate, Stage 1…12).
 
 ## Состояние
 
-Реализован этап 1 плана (`docs/IMPLEMENTATION_PLAN.md` §7.3): workspace, toolchain base,
-минимальный backend с health endpoint, минимальный frontend и заготовки worker-процессов.
-Схема БД, CRUD, очередь задач и остальные подсистемы не реализованы — они относятся к
-следующим этапам.
+Реализованы этапы 1—11 плана (`docs/IMPLEMENTATION_PLAN.md` §7) и этап 12
+«First Episode Pipeline» (§7.14): студия управляет проектами, Библией,
+Production Settings, Output Profiles, персонажами, эпизодами и сценами; работают
+Asset Manager с карантином, Canonical Workflow, Integration Registry, реестр
+voice-моделей, Job Manager с Worker Protocol, offline-установка, backup/restore и
+release-гейты.
+
+Этап 12 добавил производственный срез: на странице эпизода появился блок
+«Постановка сцены» (слои, персонажи, предметы, реплики, локальный голос,
+настройки анимации), а задача `render_scene` собирает настоящий MP4 1920×1080
+16:9 со звуком через FFmpeg и публикует его в `storage/renders/<job-id>/`.
+Проверяется это не записями в БД, а самим файлом: `ffprobe` читает готовый MP4,
+сравниваются кадры с анимацией, проверяется отдача с HTTP Range.
+
+Не реализовано и остаётся в Roadmap: Remotion-композиции и episode assembly,
+OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, QC
+checklist, archive/export и multi-project workflows.

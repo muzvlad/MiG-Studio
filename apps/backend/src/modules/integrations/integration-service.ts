@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 import type { IntegrationListResponse, IntegrationStatusResponse } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient } from '@mig-studio/database';
+import { findFfmpeg, findPiper } from '@mig-studio/media-core';
 import type { IntegrationKind, IntegrationStatus } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
@@ -104,16 +105,24 @@ export function createIntegrationService(options: IntegrationServiceOptions): In
 
     switch (key) {
       case 'ffmpeg':
-        return probeExecutable(toolPaths.ffmpeg ?? 'ffmpeg', ['-version'], {
-          label: 'FFmpeg',
-          parseVersion: (text) => firstLineMatch(text, /ffmpeg version\s+([^\s]+)/i),
-        });
+        return probeExecutable(
+          toolPaths.ffmpeg ?? findFfmpeg()?.path ?? 'ffmpeg',
+          ['-version'],
+          {
+            label: 'FFmpeg',
+            parseVersion: (text) => firstLineMatch(text, /ffmpeg version\s+([^\s]+)/i),
+          },
+        );
       case 'piper':
-        return probeExecutable(toolPaths.piper ?? 'piper', ['--version'], {
-          label: 'Piper',
-          parseVersion: (text) => firstLineMatch(text, /piper(?:\s+version)?\s*([0-9][^\s]*)/i) ?? firstLineMatch(text, /([0-9]+\.[0-9]+[^\s]*)/),
-          fallbackArgs: ['--help'],
-        });
+        return probeExecutable(
+          toolPaths.piper ?? findPiper()?.path ?? 'piper',
+          ['--version'],
+          {
+            label: 'Piper',
+            parseVersion: (text) => firstLineMatch(text, /piper(?:\s+version)?\s*([0-9][^\s]*)/i) ?? firstLineMatch(text, /([0-9]+\.[0-9]+[^\s]*)/),
+            fallbackArgs: ['--help'],
+          },
+        );
       case 'opentoonz':
         return probeExecutable(toolPaths.opentoonz ?? 'opentoonz', ['--version'], {
           label: 'OpenToonz',

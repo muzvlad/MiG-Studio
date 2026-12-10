@@ -69,6 +69,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
       client: connection.client,
       clock,
       storageRoot: config.storageRoot,
+      resourceGuard: config.resourceGuard,
     });
 
     const app = buildApp({

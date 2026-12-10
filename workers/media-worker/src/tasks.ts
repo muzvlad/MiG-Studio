@@ -1,27 +1,31 @@
 /**
  * Задачи встроенного worker'а.
  *
- * На этапе 5 Foundation не содержит видеокодека (ADR-024, ADR-031), поэтому
- * `render_scene` выполняет manifest-only адаптер: worker создаёт реальный
- * файл `render-manifest.json` с описанием композиции и применённой политики
- * перекадрирования. Настоящее кодирование видео относится к Roadmap
- * «Animation and Render».
+ * `render_scene` (Stage 12) выполняет настоящую сборку кадра: worker создаёт
+ * MP4 1920×1080 через FFmpeg из изображений композиции и аудиодорожек реплик.
+ * На этапе 5 Foundation тот же тип был manifest-only адаптером — теперь он
+ * заменён реальным рендером, а диагностическая задача осталась прежней.
  *
  * Worker пишет только в temp-каталог своей попытки: финальный путь результата
  * вычисляет backend (ADR-043, ADR-047).
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { WorkerMessage, WorkerRun } from '@mig-studio/contracts';
+import { sceneRenderSnapshotSchema } from '@mig-studio/contracts';
 import { hashFile } from '@mig-studio/media-core';
+
+import { RenderFailure, renderScene } from './render-scene.js';
 
 /** Контекст выполнения задачи. */
 export interface TaskContext {
   readonly run: WorkerRun;
   /** Абсолютный путь temp-каталога попытки. */
   readonly attemptTempPath: string;
+  /** Корень storage: материалы сцены читаются только из него. */
+  readonly storageRoot: string;
   /** Отправка сообщения backend'у. */
   readonly send: (message: WorkerMessage) => void;
   /** Признак того, что задача отменена. */
@@ -303,11 +307,11 @@ async function runDiagnosticDemo(context: TaskContext): Promise<void> {
 }
 
 /**
- * Manifest-only render.
+ * Сборка кадра сцены.
  *
- * Worker записывает манифест кадра: профиль выдачи, состав ключевых объектов
- * и политику перекадрирования. Проверку композиции выполняет backend до
- * публикации (ADR-044): worker не имеет права объявлять адаптацию успешной.
+ * Worker получает снимок композиции, собирает кадр через FFmpeg и отдаёт
+ * готовый MP4. Проверку композиции адаптированного профиля выполняет backend
+ * до публикации (ADR-044): worker не имеет права объявлять адаптацию успешной.
  */
 async function runRenderScene(context: TaskContext): Promise<void> {
   const { run, send } = context;
@@ -329,41 +333,48 @@ async function runRenderScene(context: TaskContext): Promise<void> {
     attempt: run.attempt,
     attemptId: run.attemptId,
     fencingToken: run.fencingToken,
-    progress: 25,
-    stage: 'compose',
+    progress: 15,
+    stage: 'prepare',
   });
 
   if (context.isCancelled()) {
-    sendCancelled(context, 'Задача отменена до формирования манифеста');
+    sendCancelled(context, 'Задача отменена до сборки кадра');
     return;
   }
 
-  const snapshot = readRecord(run.payload['outputProfileSnapshot']);
-  const composition = readRecord(run.payload['composition']);
-  const reframePolicy = readRecord(snapshot?.['reframePolicy']);
+  const parsed = sceneRenderSnapshotSchema.safeParse(run.payload);
+  if (!parsed.success) {
+    throw new TaskFailure(
+      'RENDER_SCENE_FAILED',
+      'Снимок композиции сцены неполон: задача должна быть поставлена через сцену.',
+    );
+  }
 
-  const fileName = 'render-manifest.json';
-  const absolutePath = join(context.attemptTempPath, fileName);
-  const content = `${JSON.stringify(
-    {
-      version: 1,
-      adapter: 'manifest-only',
-      jobId: run.jobId,
-      attempt: run.attempt,
-      attemptId: run.attemptId,
-      fencingToken: run.fencingToken,
-      profile: snapshot === null ? null : readRecord(snapshot),
-      composition: composition === null ? { keyObjects: [] } : composition,
-      reframe: reframePolicy,
-      generatedAt: new Date().toISOString(),
-    },
-    null,
-    2,
-  )}\n`;
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 35,
+    stage: 'compose',
+  });
 
-  writeFileSync(absolutePath, content, 'utf8');
-  const sha256 = await hashFile(absolutePath);
-  const size = Buffer.byteLength(content, 'utf8');
+  let rendered: { readonly fileName: string; readonly absolutePath: string };
+  try {
+    rendered = await renderScene({
+      snapshot: parsed.data,
+      attemptTempPath: context.attemptTempPath,
+      storageRoot: context.storageRoot,
+      isCancelled: context.isCancelled,
+    });
+  } catch (error: unknown) {
+    if (error instanceof RenderFailure) {
+      throw new TaskFailure(error.code, error.message);
+    }
+    throw error;
+  }
 
   send({
     type: 'progress',
@@ -373,8 +384,11 @@ async function runRenderScene(context: TaskContext): Promise<void> {
     attemptId: run.attemptId,
     fencingToken: run.fencingToken,
     progress: 90,
-    stage: 'manifest',
+    stage: 'encode',
   });
+
+  const sha256 = await hashFile(rendered.absolutePath);
+  const size = statSync(rendered.absolutePath).size;
 
   send({
     type: 'log',
@@ -384,7 +398,7 @@ async function runRenderScene(context: TaskContext): Promise<void> {
     attemptId: run.attemptId,
     fencingToken: run.fencingToken,
     level: 'info',
-    message: 'Манифест кадра подготовлен',
+    message: `Кадр сцены собран: ${rendered.fileName}`,
   });
 
   send({
@@ -394,7 +408,7 @@ async function runRenderScene(context: TaskContext): Promise<void> {
     attempt: run.attempt,
     attemptId: run.attemptId,
     fencingToken: run.fencingToken,
-    output: [{ path: fileName, sha256, size }],
+    output: [{ path: rendered.fileName, sha256, size }],
   });
 }
 
@@ -421,12 +435,4 @@ export function ensureAttemptDirectory(path: string): void {
 function readPayloadString(payload: Record<string, unknown>, key: string): string | null {
   const value = payload[key];
   return typeof value === 'string' && value !== '' ? value : null;
-}
-
-/** Читает объект из значения неизвестного типа. */
-function readRecord(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value as Record<string, unknown>;
 }

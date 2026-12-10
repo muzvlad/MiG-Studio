@@ -94,6 +94,12 @@ export const API_ERROR_CODE_VALUES = [
   'CANONICAL_SOURCE_ASSET_INVALID',
   'CANONICAL_ASSET_ARCHIVE_FORBIDDEN',
   'CANONICAL_REFERENCE_INVALID',
+  'SCENE_COMPOSITION_INVALID',
+  'TTS_ENGINE_UNAVAILABLE',
+  'TTS_GENERATION_FAILED',
+  'RENDER_ENGINE_UNAVAILABLE',
+  'RENDER_SCENE_EMPTY',
+  'RENDER_SCENE_FAILED',
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
@@ -123,6 +129,10 @@ export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
  * Код этапа 10 `CANONICAL_REFERENCE_INVALID` описывает отказ привязки сцены к
  * недопустимой канонической версии и блокировку production render по
  * архивированной или вытесненной версии (`docs/ARCHITECTURE.md` §9.4).
+ *
+ * Коды этапа 12 описывают отказы производственного конвейера: недопустимая
+ * композиция сцены, недоступный локальный движок голоса, ошибка генерации
+ * аудио, недоступный FFmpeg и пустая сцена рендера.
  */
 export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   REMOTE_ADDRESS_NOT_ALLOWED: 403,
@@ -207,6 +217,12 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   CANONICAL_SOURCE_ASSET_INVALID: 409,
   CANONICAL_ASSET_ARCHIVE_FORBIDDEN: 409,
   CANONICAL_REFERENCE_INVALID: 409,
+  SCENE_COMPOSITION_INVALID: 422,
+  TTS_ENGINE_UNAVAILABLE: 409,
+  TTS_GENERATION_FAILED: 500,
+  RENDER_ENGINE_UNAVAILABLE: 409,
+  RENDER_SCENE_EMPTY: 422,
+  RENDER_SCENE_FAILED: 500,
 };
 
 /**

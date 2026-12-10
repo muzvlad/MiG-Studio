@@ -19,6 +19,7 @@ import type { FastifyReply } from 'fastify';
 
 import type { BackendApp } from '../backend-app.js';
 import { ApiError } from './error-mapper.js';
+import { sendFileWithRange } from './file-response.js';
 
 /** Типы содержимого собранного frontend. */
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
@@ -32,6 +33,22 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
+};
+
+/** Типы содержимого опубликованных результатов задач. */
+const RENDER_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
 };
 
 /**
@@ -79,12 +96,12 @@ export function registerStaticAssets(app: BackendApp, distDir: string | undefine
  * показывает ссылку на него вместо абсолютного пути (§8.4). Файлы отдаются
  * только на чтение и только из каталога результатов: обход каталога и выход за
  * его пределы приводят к отказу.
+ *
+ * Маршрут регистрируется всегда: каталог `renders/` появляется после первого
+ * опубликованного результата, и студия не должна требовать перезапуска.
  */
 export function registerRenderAssets(app: BackendApp, storageRoot: string): void {
   const root = resolve(storageRoot, 'renders');
-  if (!existsSync(root)) {
-    return;
-  }
 
   app.get('/renders/*', async (request, reply) => {
     const pathname = readPathname(request.url);
@@ -94,10 +111,12 @@ export function registerRenderAssets(app: BackendApp, storageRoot: string): void
       throw new ApiError('NOT_FOUND');
     }
 
-    const contentType = CONTENT_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream';
-    reply.type(contentType);
-    reply.header('cache-control', 'no-cache');
-    return reply.send(createReadStream(target));
+    const contentType =
+      RENDER_CONTENT_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream';
+    return sendFileWithRange(request, reply, target, {
+      contentType,
+      cacheControl: 'no-cache',
+    });
   });
 }
 

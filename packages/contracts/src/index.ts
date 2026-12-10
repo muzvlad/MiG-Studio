@@ -105,6 +105,36 @@ export {
 } from './content.js';
 
 export {
+  PRODUCTION_RENDER_PAYLOAD_KEYS,
+  productionEnginesResponseSchema,
+  sceneCompositionResponseSchema,
+  sceneCompositionSchema,
+  sceneCompositionUpdateRequestSchema,
+  sceneDialogueLineSchema,
+  sceneDialogueVoiceRequestSchema,
+  sceneDialogueVoiceResponseSchema,
+  sceneLayerSchema,
+  sceneRenderDialogueSchema,
+  sceneRenderLayerSchema,
+  sceneRenderRequestSchema,
+  sceneRenderResponseSchema,
+  sceneRenderSnapshotSchema,
+  type SceneComposition,
+  type SceneCompositionResponse,
+  type SceneCompositionUpdateRequest,
+  type SceneDialogueLine,
+  type SceneDialogueVoiceRequest,
+  type SceneDialogueVoiceResponse,
+  type SceneLayer,
+  type SceneRenderDialogue,
+  type SceneRenderLayer,
+  type SceneRenderRequest,
+  type SceneRenderResponse,
+  type SceneRenderSnapshot,
+  type ProductionEnginesResponse,
+} from './production.js';
+
+export {
   dashboardChangeSchema,
   dashboardJobSchema,
   dashboardResponseSchema,

@@ -102,6 +102,12 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   CANONICAL_ASSET_ARCHIVE_FORBIDDEN: 'Канонический материал архивируется только своим workflow.',
   CANONICAL_REFERENCE_INVALID:
     'Каноническая привязка сцены недопустима: нужна актуальная утверждённая версия.',
+  SCENE_COMPOSITION_INVALID: 'Композиция сцены недопустима.',
+  TTS_ENGINE_UNAVAILABLE: 'Локальный синтезатор речи недоступен.',
+  TTS_GENERATION_FAILED: 'Не удалось сгенерировать голос реплики.',
+  RENDER_ENGINE_UNAVAILABLE: 'FFmpeg недоступен: рендер сцены невозможен.',
+  RENDER_SCENE_EMPTY: 'В сцене нет слоёв для рендера.',
+  RENDER_SCENE_FAILED: 'Сборка кадра сцены завершилась ошибкой.',
 };
 
 /**

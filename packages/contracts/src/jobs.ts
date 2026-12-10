@@ -122,6 +122,10 @@ export type CompositionObject = z.infer<typeof compositionObjectSchema>;
  * проверяет попадание в safe area адаптированного профиля (ADR-044). Проверка
  * выполняется backend'ом до публикации результата, поэтому worker не может
  * объявить адаптацию успешной в обход неё.
+ *
+ * Production render (Stage 12) добавляет снимок композиции: пути к материалам
+ * и тайминги вычисляет backend. Публичная постановка задачи с этими полями
+ * отклоняется — снимок нельзя подменить из клиента.
  */
 export const renderScenePayloadSchema = z
   .object({
@@ -130,6 +134,17 @@ export const renderScenePayloadSchema = z
         keyObjects: z.array(compositionObjectSchema).max(100),
       })
       .optional(),
+    /** Снимок композиции сцены; заполняется только backend'ом. */
+    sceneId: z.string().min(1).optional(),
+    projectId: z.string().min(1).optional(),
+    episodeId: z.string().min(1).optional(),
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
+    fps: z.number().int().positive().optional(),
+    durationMs: z.number().int().positive().optional(),
+    backgroundColor: z.string().optional(),
+    layers: z.array(z.record(z.string(), z.unknown())).optional(),
+    dialogue: z.array(z.record(z.string(), z.unknown())).optional(),
   })
   .strict();
 

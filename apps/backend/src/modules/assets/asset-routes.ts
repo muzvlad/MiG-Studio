@@ -9,8 +9,6 @@
  * query-строке: multipart-поля не используются, иначе их порядок относительно
  * файлов влиял бы на результат импорта.
  */
-import { createReadStream } from 'node:fs';
-
 import {
   assetImportQuerySchema,
   assetImportResponseSchema,
@@ -23,6 +21,7 @@ import type { FastifyRequest } from 'fastify';
 
 import type { BackendApp } from '../../backend-app.js';
 import { parseDomainBody, parseIdParam } from '../../http/domain-input.js';
+import { sendFileWithRange } from '../../http/file-response.js';
 import { DomainError } from '../domain-error.js';
 import type { AssetImportService, IncomingAssetFile } from './asset-import-service.js';
 import type { AssetService } from './asset-service.js';
@@ -101,10 +100,10 @@ export function registerAssetRoutes(app: BackendApp, options: AssetRoutesOptions
     // выход за пределы storage root через символическую ссылку (ADR-048).
     assertNoFollow(absolutePath);
 
-    reply.header('content-type', asset.mimeType);
-    reply.header('content-length', String(asset.sizeBytes));
-    reply.header('cache-control', 'no-store');
-    return reply.send(createReadStream(absolutePath));
+    return sendFileWithRange(request, reply, absolutePath, {
+      contentType: asset.mimeType,
+      cacheControl: 'no-store',
+    });
   });
 
   app.delete('/api/v1/assets/:assetId', async (request) => {

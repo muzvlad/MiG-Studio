@@ -169,6 +169,11 @@ const backend = spawn(process.execPath, [join(repoRoot, 'apps', 'backend', 'dist
     MIG_STORAGE_ROOT: storageRoot,
     MIG_BACKEND_PORT: String(backendPort),
     MIG_LOG_LEVEL: 'warn',
+    // Пороги resource guard ослаблены: браузерные проверки проверяют
+    // поведение интерфейса, а не ресурсы машины. Проверку guard'а отдельно
+    // закрывает `tests/stage11-resource-guard.test.mjs`.
+    MIG_MIN_FREE_DISK_BYTES: '1',
+    MIG_MIN_FREE_MEMORY_BYTES: '1',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
   shell: false,

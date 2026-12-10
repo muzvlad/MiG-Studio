@@ -2,8 +2,6 @@
  * Сервис voice-моделей (Stage 9, ADR-036).
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
 
 import type {
   VoiceModelCreateRequest,
@@ -13,6 +11,7 @@ import type {
   VoiceModelUpdateRequest,
 } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient } from '@mig-studio/database';
+import { resolveVoiceModelPath } from '@mig-studio/media-core';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
@@ -213,16 +212,19 @@ function isUniqueViolation(error: unknown): boolean {
   return /UNIQUE constraint failed/i.test(error.message);
 }
 
+/**
+ * Проверяет, доступен ли файл модели голоса.
+ *
+ * Проверка использует общий с производственным модулем резолвер: каталог
+ * voice-моделей и синтез должны видеть одну и ту же реальность, иначе
+ * интерфейс предложил бы голос, которым студия не сможет синтезировать.
+ */
 function isModelFileAvailable(storageRoot: string, voicesRootLabel: string, modelFileName: string): boolean {
-  // Безопасное вычисление пути: только внутри storage/voices/<label>/<file>.
-  if (!isSafePathSegment(voicesRootLabel) || !isSafePathSegment(modelFileName)) return false;
-  const voicesRoot = resolve(join(storageRoot, 'voices'));
-  const full = resolve(join(voicesRoot, voicesRootLabel, modelFileName));
-  const prefix = voicesRoot.endsWith(sep) ? voicesRoot : `${voicesRoot}${sep}`;
-  if (!full.startsWith(prefix)) return false;
-  return existsSync(full);
-}
-
-function isSafePathSegment(value: string): boolean {
-  return value.length > 0 && !value.includes('/') && !value.includes('\\') && !value.includes('..');
+  return (
+    resolveVoiceModelPath({
+      storageRoot,
+      voicesRootLabel,
+      modelFileName,
+    }) !== null
+  );
 }

@@ -19,7 +19,7 @@ import type {
   JobResponse,
   OutputProfileSnapshot,
 } from '@mig-studio/contracts';
-import { jobPayloadSchemas } from '@mig-studio/contracts';
+import { PRODUCTION_RENDER_PAYLOAD_KEYS, jobPayloadSchemas } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
 import type { JobLogLevel, JobStatus, OutputProfileRole } from '@mig-studio/shared';
 
@@ -166,8 +166,20 @@ export interface JobEnqueueResult {
 
 /** Доменный сервис задач. */
 export interface JobService {
-  /** Ставит задачу в очередь. */
+  /**
+   * Ставит задачу в очередь по запросу клиента.
+   *
+   * Снимок production render клиент не задаёт: полезная нагрузка с
+   * зарезервированными полями отклоняется (`DOMAIN_VALIDATION_FAILED`).
+   */
   enqueue(input: JobCreateRequest): JobEnqueueResult;
+  /**
+   * Ставит production render в очередь.
+   *
+   * Метод доступен только модулю `production`: снимок композиции собирает
+   * backend, поэтому пути к материалам и тайминги нельзя подменить из клиента.
+   */
+  enqueueProductionRender(input: JobCreateRequest): JobEnqueueResult;
   /** Возвращает задачу. */
   get(jobId: string): JobResponse;
   /** Возвращает задачи по фильтру. */
@@ -203,109 +215,124 @@ export interface JobService {
 export function createJobService(options: JobServiceOptions): JobService {
   const generateId = options.generateId ?? randomUUID;
 
+  /**
+   * Ставит задачу в очередь.
+   *
+   * Общая часть постановки: проверка типа, worker'а, ключа идемпотентности,
+   * границы проекта, актуальности канонических привязок и snapshot профиля.
+   */
+  function enqueueJob(input: JobCreateRequest): JobEnqueueResult {
+    const now = options.clock.now();
+
+    return withTransaction(options.client, (tx) => {
+      const definition = findJobTypeDefinition(input.type);
+      if (definition === null) {
+        throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+          details: { issues: [{ path: 'type', message: 'Неизвестный тип задачи.' }] },
+        });
+      }
+
+      if (options.workers.resolve(input.type) === null) {
+        throw new DomainError('RENDER_ADAPTER_UNAVAILABLE', {
+          details: { jobType: input.type },
+        });
+      }
+
+      if (input.idempotencyKey !== undefined) {
+        const existing = options.jobs.findByIdempotencyKey(
+          tx,
+          input.type,
+          input.idempotencyKey,
+        );
+        if (existing !== null) {
+          return { job: toJobResponse(existing), created: false };
+        }
+      }
+
+      const scope = resolveScope(tx, options, input);
+      assertCanonicalReferencesAreCurrent(tx, options, input.type, scope);
+      const snapshot = resolveProfileSnapshot(
+        tx,
+        options,
+        input,
+        definition.profileRole,
+        scope.projectId,
+      );
+      const payload = parsePayload(input);
+
+      const jobId = generateId();
+      const inputJson = JSON.stringify(
+        snapshot === null
+          ? payload
+          : {
+              ...payload,
+              outputProfileId: snapshot.id,
+              outputProfileRevision: snapshot.revision,
+              outputProfileSnapshot: snapshot,
+            },
+      );
+
+      options.jobs.insert(tx, {
+        id: jobId,
+        projectId: scope.projectId,
+        episodeId: scope.episodeId,
+        sceneId: scope.sceneId,
+        type: input.type,
+        status: 'queued',
+        progress: 0,
+        inputJson,
+        outputJson: null,
+        errorCode: null,
+        errorMessage: null,
+        attempts: 0,
+        maxAttempts: input.maxAttempts,
+        cancelRequestedAt: null,
+        workerId: null,
+        protocolVersion: null,
+        idempotencyKey: input.idempotencyKey ?? null,
+        createdAt: now,
+        startedAt: null,
+        finishedAt: null,
+        heartbeatAt: null,
+      });
+
+      appendJobLog(tx, options.logs, {
+        jobId,
+        level: 'info',
+        message: 'Задача поставлена в очередь',
+        data: { type: input.type },
+        createdAt: now,
+      });
+
+      options.audit.record(
+        {
+          ...(scope.projectId === null ? {} : { projectId: scope.projectId }),
+          actor: 'local_user',
+          action: 'job.created',
+          entityType: 'job',
+          entityId: jobId,
+          summary: 'Задача поставлена в очередь',
+          details: { type: input.type },
+        },
+        tx,
+      );
+
+      const created = options.jobs.findById(tx, jobId);
+      if (created === null) {
+        throw new Error('задача не сохранена');
+      }
+      return { job: toJobResponse(created), created: true };
+    });
+  }
+
   return {
     enqueue(input: JobCreateRequest): JobEnqueueResult {
-      const now = options.clock.now();
+      assertClientPayloadIsAllowed(input);
+      return enqueueJob(input);
+    },
 
-      return withTransaction(options.client, (tx) => {
-        const definition = findJobTypeDefinition(input.type);
-        if (definition === null) {
-          throw new DomainError('DOMAIN_VALIDATION_FAILED', {
-            details: { issues: [{ path: 'type', message: 'Неизвестный тип задачи.' }] },
-          });
-        }
-
-        if (options.workers.resolve(input.type) === null) {
-          throw new DomainError('RENDER_ADAPTER_UNAVAILABLE', {
-            details: { jobType: input.type },
-          });
-        }
-
-        if (input.idempotencyKey !== undefined) {
-          const existing = options.jobs.findByIdempotencyKey(
-            tx,
-            input.type,
-            input.idempotencyKey,
-          );
-          if (existing !== null) {
-            return { job: toJobResponse(existing), created: false };
-          }
-        }
-
-        const scope = resolveScope(tx, options, input);
-        assertCanonicalReferencesAreCurrent(tx, options, input.type, scope);
-        const snapshot = resolveProfileSnapshot(
-          tx,
-          options,
-          input,
-          definition.profileRole,
-          scope.projectId,
-        );
-        const payload = parsePayload(input);
-
-        const jobId = generateId();
-        const inputJson = JSON.stringify(
-          snapshot === null
-            ? payload
-            : {
-                ...payload,
-                outputProfileId: snapshot.id,
-                outputProfileRevision: snapshot.revision,
-                outputProfileSnapshot: snapshot,
-              },
-        );
-
-        options.jobs.insert(tx, {
-          id: jobId,
-          projectId: scope.projectId,
-          episodeId: scope.episodeId,
-          sceneId: scope.sceneId,
-          type: input.type,
-          status: 'queued',
-          progress: 0,
-          inputJson,
-          outputJson: null,
-          errorCode: null,
-          errorMessage: null,
-          attempts: 0,
-          maxAttempts: input.maxAttempts,
-          cancelRequestedAt: null,
-          workerId: null,
-          protocolVersion: null,
-          idempotencyKey: input.idempotencyKey ?? null,
-          createdAt: now,
-          startedAt: null,
-          finishedAt: null,
-          heartbeatAt: null,
-        });
-
-        appendJobLog(tx, options.logs, {
-          jobId,
-          level: 'info',
-          message: 'Задача поставлена в очередь',
-          data: { type: input.type },
-          createdAt: now,
-        });
-
-        options.audit.record(
-          {
-            ...(scope.projectId === null ? {} : { projectId: scope.projectId }),
-            actor: 'local_user',
-            action: 'job.created',
-            entityType: 'job',
-            entityId: jobId,
-            summary: 'Задача поставлена в очередь',
-            details: { type: input.type },
-          },
-          tx,
-        );
-
-        const created = options.jobs.findById(tx, jobId);
-        if (created === null) {
-          throw new Error('задача не сохранена');
-        }
-        return { job: toJobResponse(created), created: true };
-      });
+    enqueueProductionRender(input: JobCreateRequest): JobEnqueueResult {
+      return enqueueJob(input);
     },
 
     get(jobId: string): JobResponse {
@@ -603,6 +630,36 @@ function resolveProfileSnapshot(
     throw new DomainError('OUTPUT_PROFILE_ROLE_MISSING', { details: { role } });
   }
   return toProfileSnapshot(profile);
+}
+
+/**
+ * Проверяет, что полезная нагрузка клиента не подменяет снимок рендера.
+ *
+ * Production render (Stage 12) собирает backend: пути к материалам, тайминги и
+ * растр кадра приходят из композиции сцены, а не из запроса клиента. Публичная
+ * постановка задачи с зарезервированными полями отклоняется.
+ *
+ * Проверка относится только к `render_scene`: имена полей (`durationMs`,
+ * `width`, `layers`) обычные, и другие типы задач используют их по делу.
+ */
+function assertClientPayloadIsAllowed(input: JobCreateRequest): void {
+  if (input.type !== 'render_scene') {
+    return;
+  }
+  const reserved = PRODUCTION_RENDER_PAYLOAD_KEYS.filter((key) => key in input.payload);
+  if (reserved.length === 0) {
+    return;
+  }
+  throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+    message:
+      'Полезная нагрузка production render задаётся сервером: поставьте рендер через сцену.',
+    details: {
+      issues: reserved.map((key) => ({
+        path: `payload.${key}`,
+        message: 'Поле снимка рендера недоступно клиенту.',
+      })),
+    },
+  });
 }
 
 /** Проверяет полезную нагрузку по схеме типа задачи. */

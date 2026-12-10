@@ -16,6 +16,7 @@ import type {
   JobResponse,
   SceneCanonicalReferenceResponse,
   SceneCharacterResponse,
+  SceneRenderResponse,
   SceneResponse,
 } from '@mig-studio/contracts';
 
@@ -26,6 +27,7 @@ import { useStudioStore } from '../../shared/state/studio';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
 import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue';
+import SceneComposer from './SceneComposer.vue';
 import SceneEditor from './SceneEditor.vue';
 
 const props = defineProps<{
@@ -384,6 +386,39 @@ async function refreshJob(): Promise<void> {
   }
 }
 
+/**
+ * Принимает результат постановки сцены.
+ *
+ * Рендер ставит модуль производства, а не клиент: страница только показывает
+ * задачу и следит за её состоянием.
+ */
+function onSceneRendered(rendered: SceneRenderResponse): void {
+  job.value = {
+    id: rendered.jobId,
+    projectId: props.projectId,
+    episodeId: props.episodeId,
+    sceneId: rendered.sceneId,
+    type: 'render_scene',
+    status: 'queued',
+    progress: 0,
+    input: {},
+    output: null,
+    errorCode: null,
+    errorMessage: null,
+    attempts: 0,
+    maxAttempts: 1,
+    cancelRequestedAt: null,
+    workerId: null,
+    protocolVersion: null,
+    createdAt: new Date().toISOString(),
+    startedAt: null,
+    finishedAt: null,
+    heartbeatAt: null,
+  };
+  jobError.value = null;
+  startPolling();
+}
+
 function reload(): void {
   void workspace.reload();
   void references.reload();
@@ -719,6 +754,25 @@ onBeforeUnmount(stopPolling);
           {{ bindError.message }}
           <span class="studio-error__code">{{ bindError.code }}</span>
         </p>
+      </div>
+    </div>
+
+    <div v-if="selectedScene !== null" class="studio-panel">
+      <div class="studio-panel__header">
+        <h2 class="studio-panel__title">Постановка сцены</h2>
+        <span class="studio-panel__note">
+          Слои, реплики, локальный голос и рендер 1920×1080
+        </span>
+      </div>
+
+      <div class="studio-panel__body">
+        <SceneComposer
+          :project-id="projectId"
+          :scene-id="selectedScene.id"
+          :duration-seconds="selectedScene.durationSeconds"
+          :scene-characters="sceneCharactersData ?? []"
+          @rendered="onSceneRendered"
+        />
       </div>
     </div>
 

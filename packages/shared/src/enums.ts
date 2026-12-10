@@ -111,6 +111,32 @@ export const SCENE_READINESS_STATUS_VALUES = [
 export type SceneReadinessStatus = (typeof SCENE_READINESS_STATUS_VALUES)[number];
 
 /**
+ * Тип слоя композиции сцены (Stage 12).
+ *
+ * Слои хранятся в документе композиции сцены (`scenes.metadata_json`), а не в
+ * отдельных таблицах: слой — часть описания сцены, а не самостоятельная
+ * сущность.
+ */
+export const SCENE_LAYER_KIND_VALUES = ['background', 'character', 'prop'] as const;
+export type SceneLayerKind = (typeof SCENE_LAYER_KIND_VALUES)[number];
+
+/**
+ * Шаблон анимации слоя (Stage 12).
+ *
+ * Шаблоны описывают движение, вычисляемое по времени кадра: `idle` — дыхание,
+ * `talking` — движение во время речи, `gesture_*` — базовые жесты.
+ */
+export const SCENE_ANIMATION_VALUES = [
+  'static',
+  'idle',
+  'talking',
+  'gesture_wave',
+  'gesture_point',
+  'gesture_nod',
+] as const;
+export type SceneAnimation = (typeof SCENE_ANIMATION_VALUES)[number];
+
+/**
  * Статус задачи: `jobs.status` (§4.12).
  *
  * `jobs.type` НЕ ограничивается CHECK-constraint'ом: новые worker types должны

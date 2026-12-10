@@ -363,6 +363,52 @@ release-гейты реализованы как отдельные процед
 `docs/specs/archives/021-stage-11-offline-backup-release.md`. Статус:
 **FOUNDATION CLOSED**.
 
+### 5.10. Статус Stage 12: First Episode Pipeline (10.12.2026)
+
+Foundation закрыт на этапе 11; этап 12 закрывает первый производственный срез
+внутри Roadmap «Animation and Render»: студия не только описывает сцену, но и
+собирает из неё настоящий MP4 1920×1080 (16:9) с изображением, анимацией и
+локальным звуком.
+
+| Подэтап | Реализация | Проверка |
+|---|---|---|
+| Композиция сцены | `apps/backend/src/modules/production` (`composition-repository.ts`, `production-service.ts`), `packages/contracts/src/production.ts` | `tests/stage12-composition.test.mjs` |
+| Локальный голос | `apps/backend/src/modules/production/voice-generation.ts` (Piper Python → Piper CLI → SAPI) | `tests/stage12-production-pipeline.test.mjs` |
+| Сборка кадра | `workers/media-worker/src/render-scene.ts` (FFmpeg), `apps/backend/src/modules/production/render-snapshot.ts` | `tests/stage12-production-pipeline.test.mjs` (ffprobe) |
+| Интерфейс постановки | `apps/frontend/src/modules/episodes/SceneComposer.vue` | `tests/e2e/production.spec.ts` |
+
+Ключевые решения этапа:
+
+1. **Композиция — структурированный документ** в `scenes.metadata_json` под
+   зарезервированным ключом `composition`; схема БД не менялась (22 таблицы),
+   доступ скрыт за портом `CompositionRepository`. Общий `PATCH /scenes/:sceneId`
+   этот ключ не принимает.
+2. **Снимок рендера** собирает backend: клиент задаёт только состав сцены,
+   а пути материалов, растр, частоту кадров и тайминги определяет сервер.
+   Публичный `POST /jobs` не может подменить production payload.
+3. **Настоящий MP4**: H.264 (`libx264`), `yuv420p`, AAC, `+faststart`,
+   1920×1080; анимация — выражения позиции по времени в `overlay`, звук —
+   `adelay` + `amix`. Готовый файл проверяется `ffprobe` до переименования:
+   пустой или обрезанный кадр результатом не считается.
+4. **Локальный голос**: Piper (Python-сборка), Piper CLI, системный SAPI;
+   при недоступности движков — честный отказ, альтернатива — ручной импорт
+   аудио через Asset Manager. Фиктивных аудиофайлов не создаётся.
+5. **Реальные материалы**: только Asset Manager и Canonical Workflow по точным
+   `approved`-версиям; слой персонажа требует ровно один источник.
+6. **Отсутствие инструмента не ломает студию**: без FFmpeg постановка рендера
+   отклоняется с `RENDER_ENGINE_UNAVAILABLE`, Integration Registry показывает
+   фактическую доступность движков.
+
+Проверки этапа: `npm test` — 322 pass / 0 fail / 1 skipped (323),
+`npm test --workspace @mig-studio/frontend` — 17/17, `npm run typecheck` — 9/9,
+`npm run build` — 9/9, `npm run check:deps` — 11/11, `npm run check:sqlite` — 17/17,
+`npm run check:offline` — 6/6, `npm audit` — 0 уязвимостей,
+`npm run test:e2e` — 15/15 (включая browser E2E производства).
+
+Отчёт: `docs/reports/STAGE_12_REPORT.md`; спецификация:
+`docs/specs/archives/022-stage-12-first-episode-pipeline.md`. Статус:
+**PRODUCTION SLICE READY**.
+
 ## 6. Стратегия тестирования
 
 ### 6.1. Уровни
@@ -706,6 +752,17 @@ E2E не является единственным источником пров
 - interrupted render можно безопасно повторить;
 - output manifest воспроизводим.
 
+### Что уже сделано этапом 12 (10.12.2026)
+
+Первый производственный срез внутри этого этапа закрыт: сцена описывается
+композицией, локальный голос синтезируется на машине, FFmpeg собирает кадр
+1920×1080 (16:9) со звуком, результат проверяется `ffprobe` и воспроизводится
+повторно. Не закрыты этим этапом: Remotion-композиции и episode assembly,
+OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, scene cache
+и render provenance. Ограничения текущего конвейера: 2D-слои из загруженных
+изображений с шаблонной анимацией, ручной тайминг реплик, один профиль выдачи
+на рендер.
+
 ## 10. Этап 5: Quality, Archive and Scale
 
 ### Цель
@@ -783,12 +840,19 @@ E2E не является единственным источником пров
 - операция удаления перестала иметь терминальное состояние: несовпадение checksum больше не приводит к `aborted`, а строка операции застревает в `moving`;
 - восстановление начало перезаписывать существующий файл или возвращать файл без сверки checksum;
 - удаление проекта начало падать с `CHECK constraint failed` вместо отказа по внешнему ключу;
-- для нового замечания ревью нет test case в `docs/TEST_SPECIFICATION.md`.
+- для нового замечания ревью нет test case в `docs/TEST_SPECIFICATION.md`;
+- рендер вернул фиктивный или пустой файл: результат не проходит проверку `ffprobe` до публикации;
+- клиент может подменить снимок production render через публичный `POST /jobs`;
+- общий `PATCH /scenes/:sceneId` принимает зарезервированный ключ `composition`.
 
 Статус гейтов на 10.12.2026 (этап 11): нарушенных гейтов нет. Разбор «гейт →
 проверка → результат» приведён в `docs/reports/STAGE_11_REPORT.md`; полный прогон:
 `npm test`, `npm run typecheck`, `npm run build`, `npm run check:deps`,
 `npm run check:sqlite`, `npm run check:offline`, `npm audit`, `npm run test:e2e`.
+
+Статус гейтов на 10.12.2026 (этап 12): нарушенных гейтов нет. Разбор «гейт →
+проверка → результат» приведён в `docs/reports/STAGE_12_REPORT.md`; полный прогон —
+тот же список команд плюс browser E2E производства (`tests/e2e/production.spec.ts`).
 
 ## 13. Ближайшие решения для согласования
 

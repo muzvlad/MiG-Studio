@@ -23,6 +23,7 @@ import {
 } from '../modules/episodes/index.js';
 import { registerJobRoutes } from '../modules/jobs/index.js';
 import { registerIntegrationRoutes, registerVoiceRoutes } from '../modules/integrations/index.js';
+import { registerProductionRoutes } from '../modules/production/index.js';
 import { registerProjectRoutes } from '../modules/projects/index.js';
 import {
   generateRequestId,
@@ -137,7 +138,12 @@ export function buildApp(options: BuildAppOptions): BackendApp {
   });
   registerDeletionRoutes(app, { deletion: composition.deletion });
   registerStorageDiagnosticsRoutes(app, { diagnostics: composition.storageDiagnostics });
-  registerJobRoutes(app, { jobs: composition.jobs, manager: composition.jobManager });
+  registerJobRoutes(app, {
+    jobs: composition.jobs,
+    manager: composition.jobManager,
+    layout: composition.jobLayout,
+  });
+  registerProductionRoutes(app, { production: composition.production });
 
   registerIntegrationRoutes(app, { integrations: composition.integrations });
   registerVoiceRoutes(app, { voices: composition.voices });

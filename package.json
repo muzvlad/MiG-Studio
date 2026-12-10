@@ -30,7 +30,7 @@
     "start": "npm run start --workspace @mig-studio/backend",
     "build:frontend": "npm run build --workspace @mig-studio/frontend",
     "preview:frontend": "npm run preview --workspace @mig-studio/frontend",
-    "test:e2e": "npm run build --workspace @mig-studio/frontend && npm run build --workspace @mig-studio/backend && playwright test",
+    "test:e2e": "npm run build && playwright test",
     "backup": "npm run build --workspace @mig-studio/database && node scripts/backup.mjs",
     "restore": "node scripts/restore.mjs",
     "verify:backup": "node scripts/verify-backup.mjs",

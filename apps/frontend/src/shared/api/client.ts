@@ -37,11 +37,15 @@ import {
   outputProfileResponseSchema,
   projectListResponseSchema,
   projectResponseSchema,
+  productionEnginesResponseSchema,
   productionSettingsResponseSchema,
   sceneCanonicalReferenceListResponseSchema,
   sceneCanonicalReferenceResponseSchema,
   sceneCharacterListResponseSchema,
+  sceneCompositionResponseSchema,
+  sceneDialogueVoiceResponseSchema,
   sceneListResponseSchema,
+  sceneRenderResponseSchema,
   sceneResponseSchema,
   storageDiagnosticsResponseSchema,
   versionResponseSchema,
@@ -80,12 +84,17 @@ import {
   type ProjectCreateRequest,
   type ProjectResponse,
   type ProjectUpdateRequest,
+  type ProductionEnginesResponse,
   type ProductionSettingsResponse,
   type ProductionSettingsUpdateRequest,
   type SceneCanonicalReferenceCreateRequest,
   type SceneCanonicalReferenceResponse,
   type SceneCharacterResponse,
+  type SceneCompositionResponse,
+  type SceneCompositionUpdateRequest,
   type SceneCreateRequest,
+  type SceneDialogueVoiceResponse,
+  type SceneRenderResponse,
   type SceneResponse,
   type SceneUpdateRequest,
   type StorageDiagnosticsResponse,
@@ -206,6 +215,29 @@ export interface ApiClient {
     characterId: string,
     role: string,
   ): Promise<void>;
+
+  /** Композиция сцены: слои, размещение и реплики. */
+  getSceneComposition(sceneId: string, signal?: AbortSignal): Promise<SceneCompositionResponse>;
+  /** Сохраняет композицию сцены. */
+  updateSceneComposition(
+    sceneId: string,
+    input: SceneCompositionUpdateRequest,
+  ): Promise<SceneCompositionResponse>;
+  /** Генерирует локальный голос реплики. */
+  generateSceneVoice(
+    sceneId: string,
+    lineId: string,
+    input: { readonly voiceModelId?: string; readonly text?: string },
+  ): Promise<SceneDialogueVoiceResponse>;
+  /** Ставит рендер сцены в очередь. */
+  renderScene(
+    sceneId: string,
+    input: { readonly outputProfileId?: string; readonly durationSeconds?: number },
+  ): Promise<SceneRenderResponse>;
+  /** Состояние локальных движков производства. */
+  getProductionEngines(signal?: AbortSignal): Promise<ProductionEnginesResponse>;
+  /** Адрес файла результата задачи для просмотра и скачивания. */
+  getJobResultUrl(jobId: string, fileName: string): string;
 
   listCharacters(projectId: string, signal?: AbortSignal): Promise<CharacterResponse[]>;
   createCharacter(projectId: string, input: CharacterCreateRequest): Promise<CharacterResponse>;
@@ -554,6 +586,35 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         z.unknown(),
       );
     },
+
+    getSceneComposition: (sceneId, signal) =>
+      request(
+        'GET',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/composition`,
+        sceneCompositionResponseSchema,
+        undefined,
+        signal,
+      ),
+    updateSceneComposition: (sceneId, input) =>
+      request(
+        'PUT',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/composition`,
+        sceneCompositionResponseSchema,
+        input,
+      ),
+    generateSceneVoice: (sceneId, lineId, input) =>
+      request(
+        'POST',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/dialogue/${encodeURIComponent(lineId)}/voice`,
+        sceneDialogueVoiceResponseSchema,
+        input,
+      ),
+    renderScene: (sceneId, input) =>
+      request('POST', `/api/v1/scenes/${encodeURIComponent(sceneId)}/render`, sceneRenderResponseSchema, input),
+    getProductionEngines: (signal) =>
+      request('GET', '/api/v1/production/engines', productionEnginesResponseSchema, undefined, signal),
+    getJobResultUrl: (jobId, fileName) =>
+      `${baseUrl}/api/v1/jobs/${encodeURIComponent(jobId)}/results/${encodeURIComponent(fileName)}`,
 
     listCharacters: (projectId, signal) =>
       request(

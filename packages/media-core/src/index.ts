@@ -59,3 +59,19 @@ export {
   type BuiltManifest,
   type ManifestFileEntry,
 } from './manifest.js';
+
+export {
+  FFMPEG_PATH_ENV,
+  FFPROBE_PATH_ENV,
+  LOCAL_TOOLS_DIRECTORY,
+  PIPER_PATH_ENV,
+  findFfmpeg,
+  findFfprobe,
+  findPiper,
+  findPiperVoicesRoot,
+  findWorkspaceRoot,
+  listPiperVoiceModels,
+  resolveVoiceModelPath,
+  type ExternalTool,
+  type VoiceModelLookup,
+} from './external-tools.js';

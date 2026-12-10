@@ -5,12 +5,17 @@
  * и вызывает один use case: доменные правила живут в сервисе модуля, а
  * выполнением задачи управляет Job Manager.
  */
+import { extname } from 'node:path';
+
 import { jobCreateRequestSchema } from '@mig-studio/contracts';
+import { assertNoFollow } from '@mig-studio/media-core';
 import { JOB_STATUS_VALUES, JOB_TYPE_VALUES } from '@mig-studio/shared';
 
 import type { BackendApp } from '../../backend-app.js';
 import { parseDomainBody, parseIdParam } from '../../http/domain-input.js';
+import { sendFileWithRange } from '../../http/file-response.js';
 import { DomainError } from '../domain-error.js';
+import type { JobLayout } from './job-layout.js';
 import type { JobManager } from './job-manager.js';
 import type { JobListFilter } from './job-repository.js';
 import type { JobService } from './job-service.js';
@@ -19,7 +24,24 @@ import type { JobService } from './job-service.js';
 export interface JobRoutesOptions {
   readonly jobs: JobService;
   readonly manager: JobManager;
+  /** Раскладка каталогов задач: финальный путь результата вычисляет backend. */
+  readonly layout: JobLayout;
 }
+
+/** Типы содержимого опубликованных результатов. */
+const RESULT_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+};
 
 /** Регистрирует маршруты домена задач. */
 export function registerJobRoutes(app: BackendApp, options: JobRoutesOptions): void {
@@ -53,6 +75,70 @@ export function registerJobRoutes(app: BackendApp, options: JobRoutesOptions): v
     const jobId = parseIdParam(request.params, 'jobId');
     return options.manager.cancel(jobId);
   });
+
+  app.get('/api/v1/jobs/:jobId/results/:fileName', async (request, reply) => {
+    const jobId = parseIdParam(request.params, 'jobId');
+    const fileName = parseResultFileName(request.params, 'fileName');
+    const job = options.jobs.get(jobId);
+
+    // Файл отдаётся только если backend опубликовал его в результате задачи:
+    // произвольный путь по запросу не открывается.
+    const expectedPath = options.layout.resultFileRelative(jobId, fileName);
+    const published = readPublishedFiles(job.output).find((file) => file.path === expectedPath);
+    if (published === undefined) {
+      throw new DomainError('NOT_FOUND');
+    }
+
+    const absolutePath = options.layout.resultFilePath(jobId, fileName);
+    assertNoFollow(absolutePath);
+
+    return sendFileWithRange(request, reply, absolutePath, {
+      contentType:
+        RESULT_CONTENT_TYPES[extname(fileName).toLowerCase()] ?? 'application/octet-stream',
+      cacheControl: 'no-store',
+    });
+  });
+}
+
+/**
+ * Разбирает имя файла результата.
+ *
+ * Имя — это один сегмент пути внутри каталога результата: подкаталоги и
+ * обход каталога отклоняются, а не нормализуются.
+ */
+function parseResultFileName(params: unknown, name: string): string {
+  if (typeof params !== 'object' || params === null) {
+    throw new DomainError('NOT_FOUND');
+  }
+  const value = (params as Record<string, unknown>)[name];
+  if (typeof value !== 'string' || value === '' || value.length > 200) {
+    throw new DomainError('NOT_FOUND');
+  }
+  if (value.includes('/') || value.includes('\\') || value === '.' || value === '..') {
+    throw new DomainError('NOT_FOUND');
+  }
+  return value;
+}
+
+/** Читает список опубликованных файлов из результата задачи. */
+function readPublishedFiles(output: Record<string, unknown> | null): readonly {
+  readonly path: string;
+  readonly size: number;
+}[] {
+  if (output === null) {
+    return [];
+  }
+  const files = output['files'];
+  if (!Array.isArray(files)) {
+    return [];
+  }
+  return files.filter(
+    (item): item is { readonly path: string; readonly size: number } =>
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as Record<string, unknown>)['path'] === 'string' &&
+      typeof (item as Record<string, unknown>)['size'] === 'number',
+  );
 }
 
 /** Разбирает фильтр списка задач из query-параметров. */

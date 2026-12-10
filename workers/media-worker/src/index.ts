@@ -18,13 +18,14 @@ import { WORKER_PROTOCOL_VERSION } from '@mig-studio/contracts';
 import type { BackendMessage, WorkerMessage, WorkerRun } from '@mig-studio/contracts';
 
 import { createWorkerProtocol, type WorkerProtocol } from './protocol.js';
+import { terminateActiveRender } from './render-scene.js';
 import { TaskFailure, executeTask } from './tasks.js';
 
 /** Идентификатор worker'а в handshake. */
 const WORKER_ID = 'media-worker';
 
 /** Возможности worker'а: типы задач, которые он выполняет. */
-const CAPABILITIES = ['diagnostic.demo', 'render_scene'];
+const CAPABILITIES = ['diagnostic.demo', 'diagnostic.publish', 'render_scene'];
 
 /** Интервал heartbeat: не реже одного раза в 15 секунд (§10.5.4). */
 const HEARTBEAT_INTERVAL_MS = 10_000;
@@ -67,6 +68,9 @@ async function main(): Promise<void> {
   };
 
   const protocol = createWorkerProtocol({ input: process.stdin, output: process.stdout });
+
+  // Аварийный выход не должен оставлять процесс FFmpeg работать в фоне.
+  process.on('exit', terminateActiveRender);
 
   const send = (message: WorkerMessage): void => {
     protocol.send(message);
@@ -128,6 +132,9 @@ async function handleBackendMessage(
 
   if (message.type === 'cancel') {
     state.cancelled = true;
+    // FFmpeg останавливается до выхода: иначе процесс кодирования продолжил бы
+    // работать в фоне после отмены задачи.
+    terminateActiveRender();
     if (state.run !== null) {
       send({
         type: 'cancelled',
@@ -163,6 +170,7 @@ async function runTask(
     await executeTask({
       run,
       attemptTempPath,
+      storageRoot: state.storageRoot,
       send,
       isCancelled: () => state.cancelled,
     });

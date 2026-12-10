@@ -103,6 +103,13 @@ import {
   type ProductionSettingsService,
   type ProjectService,
 } from '../modules/projects/index.js';
+import {
+  createCompositionRepository,
+  createProductionAssetImporter,
+  createProductionService,
+  createVoiceGenerationService,
+  type ProductionService,
+} from '../modules/production/index.js';
 import { createAppSettingsRepository } from '../modules/settings/index.js';
 
 /** Зависимости композиции доменного ядра. */
@@ -167,6 +174,8 @@ export interface BackendComposition {
   readonly voices: VoiceModelService;
   /** Сводка студии: проект, эпизоды, задачи, инструменты. */
   readonly dashboard: DashboardService;
+  /** Производственный конвейер сцены: композиция, голос, рендер. */
+  readonly production: ProductionService;
   /** Собирает диагностику master-профилей для стартового отчёта. */
   collectOutputProfileDiagnostics(): OutputProfileDiagnostic[];
 }
@@ -365,6 +374,29 @@ export function createBackendComposition(
     },
   });
 
+  // Производственный конвейер сцены (Stage 12): композиция хранится в
+  // метаданных сцены, голос синтезируется локально, рендер ставится в Job
+  // Manager со снимком, собранным backend'ом.
+  const production = createProductionService({
+    client: options.client,
+    compositions: createCompositionRepository(),
+    scenes: sceneRepository,
+    sceneCharacters: sceneCharacterRepository,
+    assets: assetRepository,
+    canonical: canonicalRepository,
+    voices: createVoiceModelRepository(),
+    profiles: outputProfileRepository,
+    settings: productionSettingsRepository,
+    importer: createProductionAssetImporter((projectId, files, request) =>
+      assetImporter.importFiles(projectId, files, request),
+    ),
+    jobs: jobService,
+    voice: createVoiceGenerationService({ repoRoot: process.cwd() }),
+    audit,
+    clock: options.clock,
+    storageRoot: options.storageRoot,
+  });
+
   return {
     audit,
     storage,
@@ -375,6 +407,7 @@ export function createBackendComposition(
     integrations,
     voices,
     dashboard,
+    production,
     projects: createProjectService({
       client: options.client,
       projects: projectRepository,
