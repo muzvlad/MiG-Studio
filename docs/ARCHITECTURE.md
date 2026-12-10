@@ -1359,6 +1359,32 @@ npm ci
 
 Восстановление сначала проходит в отдельный каталог и проверяет checksums канонических файлов. Автоматическая перезапись рабочей студии при restore запрещена.
 
+Фактическая реализация (этап 11):
+
+| Процедура | Команда | Поведение |
+|---|---|---|
+| Backup | `npm run backup -- --out <каталог>` | SQLite backup API + `integrity_check` на копии; копирование `projects`, `assets`, `renders` с пропуском symlink; запись `manifest.json` |
+| Проверка | `npm run verify:backup -- --backup <каталог>` | read-only сверка размера и SHA-256 каждого файла манифеста |
+| Restore | `npm run restore -- --backup <каталог> --to <каталог>` | сверка checksum до и после копирования; цель — только новый или пустой каталог |
+| Диагностика | `npm run diagnostics` | отчёт по storage и БД без изменения состояния |
+| Setup | `npm run setup` | факты окружения для воспроизводимой установки |
+| Offline-гейт | `npm run check:offline` | проверка предусловий `npm ci --offline` |
+
+Ограничения:
+
+- каталог backup не может находиться внутри рабочего storage root: backup
+  пользовательских данных хранится отдельно от данных, которые он копирует;
+- pre-migration копия SQLite из `scripts/migrate.mjs` остаётся отдельной
+  процедурой и не подменяется production backup;
+- `storage/cache`, `storage/temp` и `storage/quarantine` в backup не входят: это
+  воспроизводимые и временные данные, карантин живёт по собственной политике
+  хранения (ADR-046);
+- manifest имеет формат `mig-studio-backup-v1`: время создания, версия схемы,
+  результат `integrity_check`, счётчики и для каждого файла относительный путь,
+  размер и SHA-256;
+- offline-установка опирается на source + заранее подготовленный npm `_cacache` +
+  `npm ci --offline`; portable single-file поставка не реализуется (раздел 16.1).
+
 ## 14. Безопасность локального приложения
 
 ### 14.1. Browser HTTP perimeter

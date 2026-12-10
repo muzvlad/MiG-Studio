@@ -241,6 +241,12 @@ Render Adapter остаётся обязательным интерфейсом 
 52. Каждое состояние операции удаления имеет владельца: несовпадение checksum и другие неповторяемые ошибки переводят операцию в `aborted` с откатом перемещённых файлов и следом в `audit_logs`; повторяемая ошибка перемещения повторяется ограниченное число раз; `FILE_IN_USE` оставляет файл в карантине и помечает операцию невосстановимой; восстановление не перезаписывает существующий файл (`QUARANTINE_RESTORE_TARGET_EXISTS`) и проверяет checksum до возврата (`QUARANTINE_CHECKSUM_MISMATCH`) (REQ-45).
 53. Удаление проекта при живых jobs отклоняется ограничением внешнего ключа, а не падает с `CHECK constraint failed`: `jobs.project_id` использует `ON DELETE NO ACTION`, а порядок «открепить jobs (`project_id`, `episode_id`, `scene_id` → `NULL`) → удалить проект» в одной транзакции обязателен (REQ-46).
 
+Статус критериев: все 53 критерия закрыты и имеют проверяемую проверку. Матрица
+«критерий → реализация → проверка → статус» приведена в
+`docs/reports/STAGE_11_REPORT.md`; этап 11 (10.12.2026) закрыл последние два —
+offline-установку (критерий 19) и приёмочную проверку resource guard'а и heavy
+concurrency (критерий 20).
+
 ### 5.4. Статус Stage 2: Data foundation (07.12.2026)
 
 Подэтапы 1.3 и 1.23 закрыты в части инфраструктуры хранения: реализованы схема 22 таблиц, миграция `0000_foundation`, lifecycle подключения с документированными PRAGMA, transaction helpers, диагностика и тестовый набор на реальных временных SQLite-файлах. Доменные CRUD-сервисы, HTTP-слой и Worker Protocol остаются на последующих этапах.
@@ -312,6 +318,50 @@ Render Adapter остаётся обязательным интерфейсом 
 Открытые вопросы для владельца: этап TC-15-06/TC-15-07 (fake render adapter на этапе 5 или этап Roadmap «Animation and Render»); этап Roadmap для экспорта проекта (часть TC-10-07); подтверждение закрытия browser-level TC-16-10…TC-16-12 на этапе 6.
 
 Отчёт: `docs/reports/STAGE_04_REPORT.md`; спецификация: `docs/specs/archives/014-stage-4-backend-domain.md`. Статус: **READY FOR STAGE 5**.
+
+### 5.9. Статус Stage 11: Offline, backup, license gates и release gates (10.12.2026)
+
+Foundation закрыт целиком. Этап 11 не менял доменную модель и не редактировал
+применённые миграции: production backup/restore, offline-установка, диагностика и
+release-гейты реализованы как отдельные процедуры вокруг уже существующего ядра.
+
+| Подэтап | Реализация | Проверка |
+|---|---|---|
+| 1.15 Offline source install | `scripts/setup.mjs`, `scripts/check-offline-install.mjs`, `npm run check:offline` | `tests/stage11-scripts.test.mjs`, `npm run check:offline` (6/6) |
+| 1.22 Backup и restore | `scripts/backup.mjs`, `scripts/restore.mjs`, `scripts/verify-backup.mjs`, `scripts/lib/backup-utils.mjs` | `tests/stage11-backup-restore.test.mjs` |
+| 1.14 Release gates и документация | `docs/reports/STAGE_11_REPORT.md`, `docs/specs/archives/021-stage-11-offline-backup-release.md`, `README.md` | полный прогон гейтов (таблица ниже) |
+
+Ключевые решения этапа:
+
+1. **Production backup** — согласованная копия SQLite через SQLite backup API
+   (`packages/database/src/connection/backup-database.ts`) с `integrity_check`,
+   каталоги `storage/projects`, `storage/assets`, `storage/renders` и
+   `manifest.json` формата `mig-studio-backup-v1` (SHA-256, размер, версия схемы).
+   Каталог backup обязан находиться вне рабочего storage root. Это отдельный
+   механизм: pre-migration копия `scripts/migrate.mjs` осталась своей задачей.
+2. **Restore** — только в новый или пустой каталог, с проверкой SHA-256 каждого
+   файла до и после копирования; рабочая студия не перезаписывается никогда.
+3. **Offline-установка** — source + заранее подготовленный npm `_cacache` +
+   `npm ci --offline`; portable single-file поставка не реализуется. Root
+   `npm ci` не ставит Remotion/React, renderer изолирован в
+   `optional/remotion-renderer` со своим lockfile.
+4. **Диагностика** — `scripts/diagnostics.mjs` (отчёт по storage и БД, без
+   изменений состояния) и `scripts/setup.mjs` (факты окружения). Семантика
+   `GET /api/v1/diagnostics/storage` не менялась: canonical и manifests не считаются
+   orphan-файлами (закреплено тестом Stage 8).
+5. **Приёмка resource guard'а** — `tests/stage11-resource-guard.test.mjs`: heavy
+   concurrency равен 1, запуск при недостатке RAM/disk блокируется с
+   `RESOURCE_GUARD_FAILED`.
+
+Проверки этапа: `npm test` — 311 pass / 0 fail / 1 skipped (312),
+`npm test --workspace @mig-studio/frontend` — 17/17, `npm run typecheck` — 9/9,
+`npm run build` — 9/9, `npm run check:deps` — 11/11, `npm run check:sqlite` — 17/17,
+`npm run check:offline` — 6/6, `npm audit` — 0 уязвимостей,
+`npm run test:e2e` (свободные порты 3231/4341) — 14/14.
+
+Отчёт: `docs/reports/STAGE_11_REPORT.md`; спецификация:
+`docs/specs/archives/021-stage-11-offline-backup-release.md`. Статус:
+**FOUNDATION CLOSED**.
 
 ## 6. Стратегия тестирования
 
@@ -734,6 +784,11 @@ E2E не является единственным источником пров
 - восстановление начало перезаписывать существующий файл или возвращать файл без сверки checksum;
 - удаление проекта начало падать с `CHECK constraint failed` вместо отказа по внешнему ключу;
 - для нового замечания ревью нет test case в `docs/TEST_SPECIFICATION.md`.
+
+Статус гейтов на 10.12.2026 (этап 11): нарушенных гейтов нет. Разбор «гейт →
+проверка → результат» приведён в `docs/reports/STAGE_11_REPORT.md`; полный прогон:
+`npm test`, `npm run typecheck`, `npm run build`, `npm run check:deps`,
+`npm run check:sqlite`, `npm run check:offline`, `npm audit`, `npm run test:e2e`.
 
 ## 13. Ближайшие решения для согласования
 

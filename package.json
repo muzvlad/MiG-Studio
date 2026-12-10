@@ -30,7 +30,13 @@
     "start": "npm run start --workspace @mig-studio/backend",
     "build:frontend": "npm run build --workspace @mig-studio/frontend",
     "preview:frontend": "npm run preview --workspace @mig-studio/frontend",
-    "test:e2e": "npm run build --workspace @mig-studio/frontend && npm run build --workspace @mig-studio/backend && playwright test"
+    "test:e2e": "npm run build --workspace @mig-studio/frontend && npm run build --workspace @mig-studio/backend && playwright test",
+    "backup": "npm run build --workspace @mig-studio/database && node scripts/backup.mjs",
+    "restore": "node scripts/restore.mjs",
+    "verify:backup": "node scripts/verify-backup.mjs",
+    "diagnostics": "npm run build --workspace @mig-studio/database && node scripts/diagnostics.mjs",
+    "setup": "node scripts/setup.mjs",
+    "check:offline": "node scripts/check-offline-install.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

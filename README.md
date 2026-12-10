@@ -36,9 +36,28 @@ npm run start:backend  # backend из собранного dist без watch
 Проверки:
 
 ```powershell
-npm test        # проверки границ зависимостей (node --test)
+npm test        # unit/integration тесты (node --test)
+npm run typecheck
+npm run build
 npm run check:deps
+npm run check:sqlite
+npm run check:offline  # предусловия офлайн-установки (npm ci --offline)
+npm run test:e2e
 ```
+
+Backup/restore/diagnostics:
+
+```powershell
+npm run setup        # зафиксировать факты окружения для offline/install
+npm run diagnostics  # локальная диагностика storage/БД
+npm run backup -- --out D:\backups\mig-studio-YYYYMMDD
+npm run verify:backup -- --backup D:\backups\mig-studio-YYYYMMDD
+npm run restore -- --backup D:\backups\mig-studio-YYYYMMDD --to D:\restore\mig-studio
+```
+
+Backup включает согласованную копию SQLite (backup API) и каталоги `storage/projects`, `storage/assets`, `storage/renders`, а также `manifest.json` с checksum'ами и версией схемы. Restore выполняется только в новый/пустой каталог вне рабочего storage root.
+
+Офлайн-установка: source + заранее подготовленный npm `_cacache` + `npm ci --offline`. Portable single-file поставка не реализуется; Remotion вынесен в `optional/remotion-renderer` со своим lockfile и не ставится root-установкой. Гейт `npm run check:offline` проверяет предусловия этого пути.
 
 Frontend обращается к backend по same-origin (`/api/v1/...`); в dev-режиме Vite проксирует
 `/api` на `http://127.0.0.1:3210`. Адрес API переопределяется переменной сборки
