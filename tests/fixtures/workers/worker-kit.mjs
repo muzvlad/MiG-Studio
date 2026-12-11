@@ -6,7 +6,9 @@
  * потерянный heartbeat, результат вне temp-каталога, подмена fencing token),
  * которые невозможно получить от корректного встроенного worker'а.
  */
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { join } from 'node:path';
 
 /** Создаёт fixture-worker'а. */
 export function createFixtureWorker(options = {}) {
@@ -41,10 +43,10 @@ export function createFixtureWorker(options = {}) {
 
     if (message.type === 'hello-ack') {
       state.accepted = message.accepted === true;
+      options.onHelloAck?.(message, { state, send });
       if (!state.accepted) {
         process.exit(2);
       }
-      options.onHelloAck?.(message, { state, send });
       return;
     }
 
@@ -64,15 +66,33 @@ export function createFixtureWorker(options = {}) {
     }
   });
 
-  send({
-    type: 'hello',
-    protocolVersion: state.protocolVersion,
-    workerId: options.workerId ?? 'fixture-worker',
-    attemptId: state.attemptId,
-    fencingToken: state.fencingToken,
-    capabilities: options.capabilities ?? ['diagnostic.demo'],
-    token: state.token,
-  });
+  const sendHello = () => {
+    send({
+      type: 'hello',
+      protocolVersion: state.protocolVersion,
+      workerId: options.workerId ?? 'fixture-worker',
+      attemptId: state.attemptId,
+      fencingToken: state.fencingToken,
+      capabilities: options.capabilities ?? ['diagnostic.demo'],
+      token: state.token,
+    });
+  };
+
+  if (options.helloGate === undefined) {
+    sendHello();
+  } else {
+    // Handshake откладывается до появления файла-сигнала: путь разрешается
+    // относительно рабочего каталога worker\'а — это temp-каталог попытки.
+    const gate = join(process.cwd(), options.helloGate);
+    const timer = setInterval(() => {
+      if (!existsSync(gate)) {
+        return;
+      }
+      clearInterval(timer);
+      sendHello();
+    }, 10);
+    timer.unref();
+  }
 
   process.stdin.resume();
 

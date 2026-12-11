@@ -109,6 +109,7 @@ export async function createHarness(options = {}) {
     client: temporary.connection.client,
     clock,
     storageRoot: temporary.storageRoot,
+    logger,
     ...(options.workers === undefined ? {} : { workers: options.workers }),
     ...(options.jobTimeouts === undefined ? {} : { jobTimeouts: options.jobTimeouts }),
     ...(options.resourceGuard === undefined ? {} : { resourceGuard: options.resourceGuard }),

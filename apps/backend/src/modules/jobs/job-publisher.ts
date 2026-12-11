@@ -50,7 +50,8 @@ export type PublicationOutcome =
   | { readonly kind: 'published'; readonly outputJson: string }
   | { readonly kind: 'rejected'; readonly code: string; readonly reason: string }
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'failed'; readonly code: string; readonly message: string };
+  | { readonly kind: 'failed'; readonly code: string; readonly message: string }
+  | { readonly kind: 'error'; readonly code: string; readonly message: string };
 
 /** Запрос на публикацию результата. */
 export interface PublicationRequest {
@@ -58,6 +59,11 @@ export interface PublicationRequest {
   readonly attemptId: string;
   readonly fencingToken: number;
   readonly output: readonly WorkerResultFile[];
+}
+
+/** Минимальный логгер публикатора. */
+export interface JobPublisherLogger {
+  error(bindings: Record<string, unknown>, message?: string): void;
 }
 
 /** Зависимости публикации. */
@@ -70,16 +76,40 @@ export interface JobPublisherOptions {
   readonly storageRoot: string;
   readonly clock: Clock;
   readonly audit: AuditModule;
+  /** Логгер технических сбоев публикации; стек и SQL остаются в серверном логе. */
+  readonly logger?: JobPublisherLogger;
 }
 
 /**
  * Публикует результат попытки.
+ *
+ * Публикация — доменный исход, а не авария процесса: технический сбой (БД,
+ * файловая система, неожиданное исключение) превращается в исход `error`, а не
+ * в исключение наружу. Необработанный reject останавливал бы весь backend в
+ * момент публикации и терял активных worker'ов.
  *
  * Порядок проверок зафиксирован документацией и не переставляется: отказ
  * определяется первой неуспешной проверкой, поэтому код отказа не зависит от
  * порядка обхода.
  */
 export async function publishAttemptResult(
+  options: JobPublisherOptions,
+  request: PublicationRequest,
+): Promise<PublicationOutcome> {
+  try {
+    return await runPublication(options, request);
+  } catch (error: unknown) {
+    reportPublicationFailure(options, request, error);
+    return {
+      kind: 'error',
+      code: 'INTERNAL_ERROR',
+      message: 'Не удалось опубликовать результат задачи',
+    };
+  }
+}
+
+/** Тело публикации: проверки, захват права и перемещение файлов. */
+async function runPublication(
   options: JobPublisherOptions,
   request: PublicationRequest,
 ): Promise<PublicationOutcome> {
@@ -120,6 +150,44 @@ export async function publishAttemptResult(
   }
 
   return captureAndMove(options, state.job, state.attempt, files.entries, composition.check);
+}
+
+/**
+ * Фиксирует технический сбой публикации.
+ *
+ * В журнал задачи попадает только безопасное сообщение и код: стек, SQL и
+ * абсолютные пути остаются в серверном логе и наружу не выходят. Если и
+ * запись в журнал невозможна (база недоступна), сбой всё равно не приводит к
+ * исключению: процесс backend'а продолжает работать.
+ */
+function reportPublicationFailure(
+  options: JobPublisherOptions,
+  request: PublicationRequest,
+  error: unknown,
+): void {
+  options.logger?.error(
+    {
+      event: 'job_publication.failed',
+      jobId: request.jobId,
+      attemptId: request.attemptId,
+      err: error,
+    },
+    'публикация результата задачи завершилась ошибкой',
+  );
+
+  try {
+    appendStandaloneJobLog(options.client, options.logs, {
+      jobId: request.jobId,
+      level: 'error',
+      message: 'Публикация результата завершилась внутренней ошибкой',
+      data: { code: 'INTERNAL_ERROR' },
+      attemptId: request.attemptId,
+      createdAt: options.clock.now(),
+    });
+  } catch {
+    // База недоступна: запись в журнал невозможна. Исход публикации уже
+    // сформирован, процесс backend'а продолжает работу.
+  }
 }
 
 /**

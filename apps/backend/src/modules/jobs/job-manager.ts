@@ -24,7 +24,7 @@ import {
 } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient } from '@mig-studio/database';
 import { removeDirectory } from '@mig-studio/media-core';
-import type { JobType } from '@mig-studio/shared';
+import { JOB_TYPE_VALUES, type JobType } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import type { AuditModule } from '../audit/audit-module.js';
@@ -131,6 +131,8 @@ interface ActiveSession {
   readonly session: WorkerSession;
   readonly terminal: Deferred;
   lastHeartbeatAt: number;
+  /** Момент последней отправки `ping`: ограничивает частоту пингов. */
+  lastPingAt: number;
   /** Код отказа handshake; `null` — handshake не отклонялся. */
   handshakeRejection: ApiErrorCode | null;
   /** Признак, что терминальное состояние задачи уже зафиксировано. */
@@ -310,14 +312,28 @@ class JobManagerImpl implements JobManager {
     return this.options.service.get(jobId);
   }
 
-  /** Один тик планировщика: проверка потерянных worker'ов и запуск очереди. */
+  /**
+   * Один тик планировщика: проверка потерянных worker'ов и запуск очереди.
+   *
+   * Подзадачи изолированы: сбой одной не отменяет остальные. Иначе отказ в
+   * `pingWorkers` отменял бы проверку потерянных worker'ов и запуск очереди,
+   * а отказ повторялся бы каждый тик.
+   */
   private tick(): void {
+    this.runSafely('ping_workers', () => this.pingWorkers());
+    this.runSafely('reap_lost_workers', () => this.reapLostWorkers());
+    this.runSafely('start_queued_jobs', () => this.startQueuedJobs());
+  }
+
+  /** Выполняет подзадачу тика, не позволяя её сбою отменить остальные. */
+  private runSafely(step: string, action: () => void): void {
     try {
-      this.pingWorkers();
-      this.reapLostWorkers();
-      this.startQueuedJobs();
+      action();
     } catch (error: unknown) {
-      this.logError({ event: 'job_manager.tick_failed' }, 'тик планировщика не выполнен');
+      this.logError(
+        { event: 'job_manager.tick_step_failed', step },
+        'подзадача тика планировщика не выполнена',
+      );
       void error;
     }
   }
@@ -327,7 +343,8 @@ class JobManagerImpl implements JobManager {
    *
    * `ping` отправляется не чаще интервала heartbeat: ответ worker'а —
    * полноценный heartbeat, поэтому живой worker не попадает в таймаут
-   * (§10.5.4).
+   * (§10.5.4). Частота ограничена двумя отметками: последним heartbeat и
+   * последним ping, иначе молчащий worker получал бы ping каждый тик.
    */
   private pingWorkers(): void {
     const now = this.options.clock.now();
@@ -336,10 +353,12 @@ class JobManagerImpl implements JobManager {
       if (session.settled || session.workerExited) {
         continue;
       }
-      if (now - session.lastHeartbeatAt < this.timeouts.heartbeatIntervalMs) {
+      const lastActivity = Math.max(session.lastHeartbeatAt, session.lastPingAt);
+      if (now - lastActivity < this.timeouts.heartbeatIntervalMs) {
         continue;
       }
 
+      session.lastPingAt = now;
       session.session.send({
         type: 'ping',
         protocolVersion: WORKER_PROTOCOL_VERSION,
@@ -568,6 +587,7 @@ class JobManagerImpl implements JobManager {
       session,
       terminal: deferred,
       lastHeartbeatAt: now,
+      lastPingAt: 0,
       handshakeRejection: null,
       settled: false,
       workerExited: false,
@@ -628,6 +648,28 @@ class JobManagerImpl implements JobManager {
       return;
     }
 
+    try {
+      this.dispatchLine(session, line);
+    } catch (error: unknown) {
+      // Ошибка обработки сообщения не должна останавливать backend: она
+      // фиксируется в журнале, worker продолжает работать.
+      this.logError(
+        {
+          event: 'job_manager.message_failed',
+          jobId: session.jobId,
+          attemptId: session.attemptId,
+          err: error,
+        },
+        'сообщение worker\'а не обработано',
+      );
+      this.logJobEntrySafely(session, 'error', 'Сообщение worker\'а не обработано', {
+        code: 'INTERNAL_ERROR',
+      });
+    }
+  }
+
+  /** Разбирает строку протокола и передаёт её обработчику сообщений. */
+  private dispatchLine(session: ActiveSession, line: string): void {
     const parsed = parseWorkerLine(line);
 
     if (parsed.kind === 'unknown' || parsed.kind === 'invalid') {
@@ -669,7 +711,11 @@ class JobManagerImpl implements JobManager {
       case 'completed': {
         const completion = this.handleCompleted(session, message.output);
         session.completion = completion;
-        void completion;
+        // Отклонённый промис не наблюдается: необработанный reject останавливал
+        // бы весь backend в момент публикации.
+        void completion.catch((error: unknown) => {
+          this.handleCompletionFailure(session, error);
+        });
         return;
       }
       case 'failed':
@@ -699,6 +745,20 @@ class JobManagerImpl implements JobManager {
     }
 
     if (message.protocolVersion !== WORKER_PROTOCOL_VERSION) {
+      this.rejectHandshake(session, 'WORKER_PROTOCOL_MISMATCH');
+      return;
+    }
+
+    const job = this.readJob(session.jobId);
+    if (job === null) {
+      // Задача удалена до handshake: worker не должен получать команду на
+      // несуществующую задачу.
+      this.rejectHandshake(session, 'ATTEMPT_NOT_PUBLISHABLE');
+      return;
+    }
+    if (!isJobType(job.type)) {
+      // Тип задачи не входит в реестр протокола: команда `run` была бы
+      // подменой типа, которую worker не понимает.
       this.rejectHandshake(session, 'WORKER_PROTOCOL_MISMATCH');
       return;
     }
@@ -748,17 +808,16 @@ class JobManagerImpl implements JobManager {
       accepted: true,
     });
 
-    const job = this.readJob(session.jobId);
     session.session.send({
       type: 'run',
       protocolVersion: WORKER_PROTOCOL_VERSION,
       jobId: session.jobId,
-      jobType: (job?.type ?? 'diagnostic.demo') as JobType,
+      jobType: job.type,
       attempt: session.attemptNumber,
       attemptId: session.attemptId,
       fencingToken: session.fencingToken,
       attemptTempDir: tempDir,
-      payload: job === null ? {} : parseJsonObject(job.inputJson),
+      payload: parseJsonObject(job.inputJson),
       env: { MIG_STORAGE_ROOT: this.options.storageRoot },
     });
   }
@@ -777,20 +836,42 @@ class JobManagerImpl implements JobManager {
       errorCode: code,
     });
 
-    appendStandaloneJobLog(this.options.client, this.options.logs, {
-      jobId: session.jobId,
-      level: 'error',
-      message: 'Handshake worker\'а отклонён',
-      data: { code },
-      attemptId: session.attemptId,
-      createdAt: this.options.clock.now(),
-    });
+    // Запись в журнал не должна прерывать отклонение: задача могла быть
+    // удалена, и её журнал удалён каскадом вместе с ней.
+    this.logJobEntrySafely(session, 'error', 'Handshake worker\'а отклонён', { code });
 
     // Процесс завершается сам с кодом 2; если он не завершился, его
     // принудительно останавливает таймер.
     setTimeout(() => {
       session.session.terminate();
     }, 1_000).unref();
+  }
+
+  /**
+   * Записывает событие в журнал задачи, не позволяя сбою базы его отменить.
+   *
+   * Журнал задачи может быть недоступен: задача удалена (её журнал удалён
+   * каскадом) или база занята. Отказ worker\'а не должен из-за этого
+   * превращаться в исключение наружу.
+   */
+  private logJobEntrySafely(
+    session: ActiveSession,
+    level: 'debug' | 'info' | 'warn' | 'error',
+    message: string,
+    data: Readonly<Record<string, unknown>>,
+  ): void {
+    try {
+      appendStandaloneJobLog(this.options.client, this.options.logs, {
+        jobId: session.jobId,
+        level,
+        message,
+        data,
+        attemptId: session.attemptId,
+        createdAt: this.options.clock.now(),
+      });
+    } catch {
+      // Журнал недоступен: событие не фиксируется, но обработка продолжается.
+    }
   }
 
   /** Проверяет, что сообщение адресовано текущей попытке. */
@@ -890,14 +971,139 @@ class JobManagerImpl implements JobManager {
         this.cleanupTempDir(session.attemptId);
         return;
       case 'rejected':
+        if (this.isPublicationCaptured(session.attemptId)) {
+          // Право публикации захвачено, но результат не принят: файлы могли
+          // быть перемещены частично. Манифест сохранён, результат доводит
+          // startup-recovery (§6.9.1).
+          this.finishCapturedPublication(session);
+          return;
+        }
         // Публикация отклонена: попытка остаётся в состоянии `running`,
         // состояние задачи не меняется (§6.9.1). Разрешит попытку
         // heartbeat timeout или отмена пользователя.
         session.publicationRejected = true;
         return;
+      case 'error':
+        // Технический сбой публикации: это исход задачи, а не авария
+        // процесса. Публикатор уже записал ошибку в журнал задачи.
+        this.handlePublicationFailure(session, toApiErrorCode(outcome.code), outcome.message);
+        return;
       default:
         return;
     }
+  }
+
+  /**
+   * Единая точка обработки отказа публикации.
+   *
+   * Отказ публикации — исход задачи, а не авария процесса: backend продолжает
+   * работать, остальные задачи в очереди не затрагиваются.
+   */
+  private handleCompletionFailure(session: ActiveSession, error: unknown): void {
+    if (session.settled) {
+      return;
+    }
+
+    this.logError(
+      {
+        event: 'job_manager.publication_failed',
+        jobId: session.jobId,
+        attemptId: session.attemptId,
+        err: error,
+      },
+      'публикация результата задачи завершилась ошибкой',
+    );
+
+    try {
+      this.handlePublicationFailure(
+        session,
+        'INTERNAL_ERROR',
+        'Не удалось опубликовать результат задачи',
+      );
+    } catch (failure: unknown) {
+      this.logError(
+        {
+          event: 'job_manager.publication_failure_unresolved',
+          jobId: session.jobId,
+          attemptId: session.attemptId,
+          err: failure,
+        },
+        'не удалось зафиксировать отказ публикации',
+      );
+    }
+  }
+
+  /**
+   * Разрешает задачу после технического сбоя публикации.
+   *
+   * Сбой до захвата права публикации безопасен: ничего не перемещено, поэтому
+   * действует общая retry-политика — задача возвращается в очередь, а при
+   * исчерпанных попытках переводится в `failed`.
+   *
+   * Сбой после захвата права публикации оставляет попытку в состоянии
+   * `publishing` с durable-манифестом: её доводит startup-recovery (§6.9.1).
+   * Такая попытка не переочередивается — иначе recovery потерял бы манифест,
+   * а перемещённые файлы остались бы без владельца.
+   */
+  private handlePublicationFailure(
+    session: ActiveSession,
+    code: ApiErrorCode,
+    message: string,
+  ): void {
+    if (session.settled) {
+      return;
+    }
+
+    if (this.isPublicationCaptured(session.attemptId)) {
+      this.finishCapturedPublication(session);
+      return;
+    }
+
+    const job = this.readJobSafely(session.jobId);
+    if (job === null) {
+      this.finishSession(session);
+      return;
+    }
+
+    if (job.attempts < job.maxAttempts) {
+      this.requeueJob(session, code, message);
+      return;
+    }
+
+    this.failJob(session.jobId, session.attemptId, 'RETRY_LIMIT_EXCEEDED', message, code);
+    this.finishSession(session);
+    this.cleanupTempDir(session.attemptId);
+  }
+
+  /**
+   * Освобождает сессию публикации, оставляя результат на восстановление.
+   *
+   * Попытка остаётся в состоянии `publishing` с durable-манифестом, задача
+   * остаётся в `running`: следующий запуск backend'а доводит публикацию по
+   * манифесту (§6.9.1, §10.5.5). Temp-каталог не удаляется — recovery
+   * использует его как источник неперемещённых файлов.
+   */
+  private finishCapturedPublication(session: ActiveSession): void {
+    this.logError(
+      {
+        event: 'job_manager.publication_interrupted',
+        jobId: session.jobId,
+        attemptId: session.attemptId,
+      },
+      'публикация прервана, результат разберёт восстановление при следующем запуске',
+    );
+    this.finishSession(session);
+  }
+
+  /**
+   * Проверяет, захвачено ли право публикации.
+   *
+   * Попытка в состоянии `publishing` перешла через захват права публикации:
+   * durable-манифест сохранён, а часть файлов могла быть перемещена.
+   */
+  private isPublicationCaptured(attemptId: string): boolean {
+    const attempt = this.readAttemptSafely(attemptId);
+    return attempt !== null && attempt.status === 'publishing';
   }
 
   /** Обрабатывает нормализованную ошибку worker'а. */
@@ -961,9 +1167,15 @@ class JobManagerImpl implements JobManager {
 
     if (session.completion !== null) {
       const completion = session.completion;
-      void completion.then(() => {
-        this.resolveExit(session, result);
-      });
+      void completion.then(
+        () => {
+          this.resolveExit(session, result);
+        },
+        (error: unknown) => {
+          this.handleCompletionFailure(session, error);
+          this.resolveExit(session, result);
+        },
+      );
       return;
     }
 
@@ -1171,6 +1383,7 @@ class JobManagerImpl implements JobManager {
       storageRoot: this.options.storageRoot,
       clock: this.options.clock,
       audit: this.options.audit,
+      ...(this.options.logger === undefined ? {} : { logger: this.options.logger }),
     };
   }
 
@@ -1284,6 +1497,24 @@ class JobManagerImpl implements JobManager {
     );
   }
 
+  /** Читает задачу из БД, не позволяя сбою базы прервать обработку ошибки. */
+  private readJobSafely(jobId: string): JobRecord | null {
+    try {
+      return this.readJob(jobId);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Читает попытку из БД, не позволяя сбою базы прервать обработку ошибки. */
+  private readAttemptSafely(attemptId: string): JobAttemptRecord | null {
+    try {
+      return this.readAttempt(attemptId);
+    } catch {
+      return null;
+    }
+  }
+
   /** Ищет сессию по идентификатору попытки. */
   private findSessionByAttempt(attemptId: string): ActiveSession | null {
     for (const session of this.sessions.values()) {
@@ -1325,6 +1556,18 @@ function toApiErrorCode(value: string): ApiErrorCode {
   return (API_ERROR_CODE_VALUES as readonly string[]).includes(value)
     ? (value as ApiErrorCode)
     : 'INTERNAL_ERROR';
+}
+
+/**
+ * Проверяет, что тип задачи входит в протокол worker'а.
+ *
+ * `jobs.type` не ограничен CHECK-constraint'ом: новые типы добавляются без
+ * изменения базовой таблицы. Но команда `run` worker'а содержит тип из
+ * протокола, поэтому значение вне перечня означает расхождение, а не «любой
+ * тип по умолчанию».
+ */
+function isJobType(value: string): value is JobType {
+  return (JOB_TYPE_VALUES as readonly string[]).includes(value);
 }
 
 /**

@@ -83,6 +83,7 @@ import {
   createJobService,
   type JobLayout,
   type JobManager,
+  type JobManagerLogger,
   type JobManagerTimeouts,
   type JobService,
   type ResourceGuardOptions,
@@ -144,6 +145,13 @@ export interface BackendCompositionOptions {
    * только на метаданные и журнал, а не на объём переносимых файлов (ADR-053).
    */
   readonly quarantineSpaceReserveBytes?: number;
+  /**
+   * Логгер технических событий Job Manager.
+   *
+   * Без него модуль не пишет события планировщика и сбоев публикации: ошибки
+   * остаются только в журнале задачи, а диагностика планировщика невозможна.
+   */
+  readonly logger?: JobManagerLogger;
 }
 
 /** Собранные сервисы доменного ядра. */
@@ -346,6 +354,7 @@ export function createBackendComposition(
     service: jobService,
     ...(options.jobTimeouts === undefined ? {} : { timeouts: options.jobTimeouts }),
     ...(options.resourceGuard === undefined ? {} : { resourceGuard: options.resourceGuard }),
+    ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
 
   // Integration Registry и voice-модели: статус внешних инструментов и

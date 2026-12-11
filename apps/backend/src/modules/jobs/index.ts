@@ -71,6 +71,7 @@ export {
   applyCancellation,
   applySubjectFailure,
   publishAttemptResult,
+  type JobPublisherLogger,
   type JobPublisherOptions,
   type PublicationManifest,
   type PublicationOutcome,
