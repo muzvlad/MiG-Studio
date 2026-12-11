@@ -129,6 +129,13 @@ export interface DeletionServiceOptions {
   readonly maxMoveAttempts?: number;
   /** Запас свободного места при preflight карантина. */
   readonly quarantineSpaceReserveBytes?: number;
+  /**
+   * Сбрасывает кэш диагностики хранилища.
+   *
+   * После операции над файлами состав storage меняется: кэш должен быть
+   * сброшен, иначе следующая диагностика покажет устаревший результат.
+   */
+  readonly invalidateStorageDiagnostics?: () => void;
 }
 
 /** Отчёт startup-recovery карантина. */
@@ -323,7 +330,9 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
    * Перемещает файл манифеста в карантин.
    *
    * Повторяемая ошибка перемещения допускает ограниченное число попыток;
-   * неповторяемые ошибки немедленно прерывают операцию.
+   * неповторяемые ошибки немедленно прерывают операцию. Успешное перемещение
+   * не пишет состояние в базу: переходы `pending → moved` фиксируются
+   * пачкой после цикла перемещений.
    */
   async function moveEntry(
     row: ManifestRow,
@@ -334,7 +343,8 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
 
     if (!pathExists(source)) {
       if (pathExists(destination)) {
-        markEntry(row.id, 'moved');
+        // Файл уже в карантине: предыдущая попытка переместила его, но база
+        // не успела зафиксировать состояние.
         return { ok: true };
       }
       markEntry(row.id, 'missing');
@@ -350,7 +360,6 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
         : { ok: false, code: 'QUARANTINE_MOVE_FAILED_RETRYABLE' };
     }
 
-    markEntry(row.id, 'moved');
     return { ok: true };
   }
 
@@ -367,6 +376,11 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
         ...(extra.verifiedAt === undefined ? {} : { verifiedAt: extra.verifiedAt }),
       }),
     );
+  }
+
+  /** Сбрасывает кэш диагностики хранилища: состав файлов изменился. */
+  function invalidateStorageDiagnostics(): void {
+    options.invalidateStorageDiagnostics?.();
   }
 
   /**
@@ -611,12 +625,19 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
   /**
    * Перемещает файлы манифеста в карантин и подтверждает их checksum.
    *
+   * Манифест читается один раз после цикла перемещений и складывается в карту
+   * по идентификатору: проверка идёт по памяти, а не по чтению базы на каждую
+   * строку. Переходы состояния записываются пачками — одна транзакция на
+   * операцию, а не по одной на файл.
+   *
    * @returns код ошибки операции либо `null` при успехе
    */
   async function moveAndVerify(
     operationId: string,
     rows: readonly ManifestRow[],
   ): Promise<string | null> {
+    const movedEntryIds: number[] = [];
+
     for (const row of rows) {
       if (row.moveState === 'verified' || row.moveState === 'deleted' || row.moveState === 'restored') {
         continue;
@@ -637,13 +658,22 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
       }
 
       if (!result.ok) {
+        // Перемещённые файлы фиксируются до возврата: манифест должен
+        // отражать фактическое состояние карантина.
+        flushMovedEntries(movedEntryIds);
         return result.code;
       }
+      movedEntryIds.push(row.id);
     }
 
+    flushMovedEntries(movedEntryIds);
+
     // Проверка целостности: checksum пересчитывается по файлу в карантине.
+    const currentById = new Map(manifestRows(operationId).map((entry) => [entry.id, entry]));
+    const verifiedEntries: { readonly entryId: number; readonly verifiedAt: number }[] = [];
+
     for (const row of rows) {
-      const current = manifestRows(operationId).find((entry) => entry.id === row.id);
+      const current = currentById.get(row.id);
       if (current === undefined || current.moveState === 'verified') {
         continue;
       }
@@ -653,20 +683,48 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
 
       const quarantineFile = resolveStoragePath(options.storageRoot, current.quarantinePath);
       if (!pathExists(quarantineFile)) {
+        // Уже подтверждённые файлы фиксируются до возврата: манифест должен
+        // отражать фактическое состояние карантина, иначе откат их не вернёт.
+        flushVerifiedEntries(verifiedEntries);
         markEntry(current.id, 'missing');
         return 'FILE_ALREADY_MISSING';
       }
 
       const checksum = await hashFile(quarantineFile);
       if (checksum !== current.checksumSha256) {
+        flushVerifiedEntries(verifiedEntries);
         markEntry(current.id, 'failed');
         return 'DESTINATION_CHECKSUM_MISMATCH';
       }
 
-      markEntry(current.id, 'verified', { verifiedAt: options.clock.now() });
+      verifiedEntries.push({ entryId: current.id, verifiedAt: options.clock.now() });
     }
 
+    flushVerifiedEntries(verifiedEntries);
+
     return null;
+  }
+
+  /** Фиксирует состояние `moved` для перемещённых записей одной транзакцией. */
+  function flushMovedEntries(entryIds: readonly number[]): void {
+    if (entryIds.length === 0) {
+      return;
+    }
+    withTransaction(options.client, (tx) =>
+      options.operations.markManifestEntriesMoved(tx, entryIds, options.clock.now()),
+    );
+  }
+
+  /** Фиксирует состояние `verified` для подтверждённых записей одной транзакцией. */
+  function flushVerifiedEntries(
+    entries: readonly { readonly entryId: number; readonly verifiedAt: number }[],
+  ): void {
+    if (entries.length === 0) {
+      return;
+    }
+    withTransaction(options.client, (tx) =>
+      options.operations.markManifestEntriesVerified(tx, entries),
+    );
   }
 
   /**
@@ -1394,6 +1452,7 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
       });
 
       const operation = requireOperation(operationId);
+      invalidateStorageDiagnostics();
       return toOperationResponse(operation, operationLabel(operation));
     },
 
@@ -1405,10 +1464,12 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
      */
     async restore(operationId: string): Promise<DeletionActionResponse> {
       const operation = requireOperation(operationId);
-      if (operation.state === 'restoring') {
-        return restoreOperation(operationId, true);
-      }
-      return restoreOperation(operationId);
+      const response =
+        operation.state === 'restoring'
+          ? await restoreOperation(operationId, true)
+          : await restoreOperation(operationId);
+      invalidateStorageDiagnostics();
+      return response;
     },
 
     /**
@@ -1422,10 +1483,12 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
     ): Promise<DeletionCleanupResponse | DeletionActionResponse> {
       if (operationId !== undefined) {
         const operation = requireOperation(operationId);
-        if (operation.state === 'deleting') {
-          return purgeOperation(operationId, true);
-        }
-        return purgeOperation(operationId);
+        const response =
+          operation.state === 'deleting'
+            ? await purgeOperation(operationId, true)
+            : await purgeOperation(operationId);
+        invalidateStorageDiagnostics();
+        return response;
       }
 
       const policy = withTransaction(options.client, (tx) => options.policy.read(tx));
@@ -1466,6 +1529,7 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
         }
       }
 
+      invalidateStorageDiagnostics();
       return {
         processedOperationIds,
         skippedOperationIds,

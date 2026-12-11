@@ -145,6 +145,9 @@ export const DEFAULT_OUTPUT_PROFILES = [
  * `quarantine_policy` намеренно НЕ создаётся: срок хранения и квота карантина
  * не назначены владельцем (ADR-046), а до их выбора автоочистка не выполняется.
  *
+ * `log_retention_days` — срок хранения `job_logs` и `audit_logs` в днях
+ * (ADR-057). Журнал операций удаления и карантина ротации не подлежит.
+ *
  * `tool_paths` содержит пустые значения: путь к executable задаёт пользователь,
  * абсолютные пути в БД не попадают.
  */
@@ -159,5 +162,8 @@ export function buildAppSettings(projectId) {
       key: 'import_limits',
       value: { max_file_bytes: 1073741824, max_batch_bytes: 5368709120 },
     },
+    // Срок хранения журналов: 180 дней. Журнал операций удаления и карантина
+    // ротации не подлежит и хранится бессрочно (ADR-057).
+    { key: 'log_retention_days', value: 180 },
   ];
 }

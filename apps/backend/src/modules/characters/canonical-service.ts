@@ -58,6 +58,9 @@ import { canonicalVersionRelativePath } from './canonical-storage.js';
 /** Актор локальной студии: отдельный пользователь в студии не предусмотрен. */
 const LOCAL_ACTOR = 'local_user';
 
+/** Имя персонажа, если строка персонажа не найдена: ответ остаётся корректным. */
+const DEFAULT_CHARACTER_NAME = 'Персонаж';
+
 /** Зависимости сервиса канонического workflow. */
 export interface CanonicalServiceOptions {
   readonly client: DatabaseClient;
@@ -137,13 +140,46 @@ export function createCanonicalService(options: CanonicalServiceOptions): Canoni
     return version;
   }
 
+  /**
+   * Данные для ответа по списку канонических материалов.
+   *
+   * Связанные данные читаются пачками: имена персонажей, версии материалов и
+   * projection-строки. Число запросов не зависит от размера библиотеки.
+   */
+  interface CanonicalAssetsData {
+    readonly characterNames: ReadonlyMap<string, string>;
+    readonly versionsByAsset: ReadonlyMap<string, readonly CanonicalVersionRecord[]>;
+    readonly assetIdsByVersion: ReadonlyMap<string, string>;
+  }
+
+  /** Читает связанные данные канонических материалов пачками. */
+  function readAssetsData(
+    executor: TransactionClient,
+    assets: readonly CanonicalAssetRecord[],
+  ): CanonicalAssetsData {
+    const characterIds = [...new Set(assets.map((asset) => asset.characterId))];
+    const characterNames = options.characters.findNamesByIds(executor, characterIds);
+
+    const versionsByAsset = options.canonical.listVersionsByAssets(
+      executor,
+      assets.map((asset) => asset.id),
+    );
+
+    const versionIds = [...versionsByAsset.values()].flatMap((versions) =>
+      versions.map((version) => version.id),
+    );
+    const assetIdsByVersion = options.assets.findIdsByCanonicalVersions(executor, versionIds);
+
+    return { characterNames, versionsByAsset, assetIdsByVersion };
+  }
+
   /** Собирает ответ канонического материала вместе с историей версий. */
   function buildResponse(
-    executor: TransactionClient,
     asset: CanonicalAssetRecord,
     characterName: string,
+    versions: readonly CanonicalVersionRecord[],
+    assetIdsByVersion: ReadonlyMap<string, string>,
   ): CanonicalAssetResponse {
-    const versions = options.canonical.listVersionsByAsset(executor, asset.id);
     const approvedVersionId = versions.find((version) => version.status === 'approved')?.id ?? null;
 
     return {
@@ -156,7 +192,7 @@ export function createCanonicalService(options: CanonicalServiceOptions): Canoni
       description: asset.description,
       status: asset.status,
       approvedVersionId,
-      versions: versions.map((version) => toVersionResponse(executor, version)),
+      versions: versions.map((version) => toVersionResponse(version, assetIdsByVersion)),
       createdAt: toIso(asset.createdAt),
       updatedAt: toIso(asset.updatedAt),
     };
@@ -164,10 +200,10 @@ export function createCanonicalService(options: CanonicalServiceOptions): Canoni
 
   /** Преобразует строку версии в ответ API. */
   function toVersionResponse(
-    executor: TransactionClient,
     version: CanonicalVersionRecord,
+    assetIdsByVersion: ReadonlyMap<string, string>,
   ): CanonicalVersionResponse {
-    const assetId = options.assets.findIdByCanonicalVersion(executor, version.id);
+    const assetId = assetIdsByVersion.get(version.id);
     return {
       id: version.id,
       canonicalAssetId: version.canonicalAssetId,
@@ -260,16 +296,31 @@ export function createCanonicalService(options: CanonicalServiceOptions): Canoni
       return withTransaction(options.client, (tx) => {
         requireActiveProject(options.projects, tx, projectId);
 
-        return options.canonical
-          .listAssetsByProject(tx, projectId)
-          .map((asset) => buildResponse(tx, asset, readCharacterName(tx, asset.characterId)));
+        const assets = options.canonical.listAssetsByProject(tx, projectId);
+        const data = readAssetsData(tx, assets);
+
+        return assets.map((asset) =>
+          buildResponse(
+            asset,
+            data.characterNames.get(asset.characterId) ?? DEFAULT_CHARACTER_NAME,
+            data.versionsByAsset.get(asset.id) ?? [],
+            data.assetIdsByVersion,
+          ),
+        );
       });
     },
 
     get(canonicalAssetId: string): CanonicalAssetResponse {
       return withTransaction(options.client, (tx) => {
         const asset = requireCanonicalAsset(tx, canonicalAssetId);
-        return buildResponse(tx, asset, readCharacterName(tx, asset.characterId));
+        const data = readAssetsData(tx, [asset]);
+
+        return buildResponse(
+          asset,
+          data.characterNames.get(asset.characterId) ?? DEFAULT_CHARACTER_NAME,
+          data.versionsByAsset.get(asset.id) ?? [],
+          data.assetIdsByVersion,
+        );
       });
     },
 
@@ -461,7 +512,14 @@ export function createCanonicalService(options: CanonicalServiceOptions): Canoni
 
       return withTransaction(options.client, (tx) => {
         const asset = requireCanonicalAsset(tx, prepared.canonicalAssetId);
-        return buildResponse(tx, asset, prepared.characterName);
+        const data = readAssetsData(tx, [asset]);
+
+        return buildResponse(
+          asset,
+          prepared.characterName,
+          data.versionsByAsset.get(asset.id) ?? [],
+          data.assetIdsByVersion,
+        );
       });
     },
 
@@ -954,12 +1012,6 @@ export function createCanonicalService(options: CanonicalServiceOptions): Canoni
       throw new DomainError('CROSS_PROJECT_REFERENCE');
     }
     return character;
-  }
-
-  /** Возвращает имя персонажа для отображения. */
-  function readCharacterName(executor: TransactionClient, characterId: string): string {
-    const character = options.characters.findById(executor, characterId);
-    return character?.name ?? 'Персонаж';
   }
 
   /** Возвращает ассет-источник версии или отказывает. */

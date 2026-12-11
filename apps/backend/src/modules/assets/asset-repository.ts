@@ -47,12 +47,19 @@ export interface NewAssetRecord {
   readonly updatedAt: number;
 }
 
+/** Предел выборки ассетов по умолчанию: страница библиотеки не растёт бесконечно. */
+export const DEFAULT_ASSET_LIST_LIMIT = 500;
+
 /** Фильтры выборки ассетов проекта. */
 export interface AssetListFilter {
   readonly category?: AssetCategory;
   readonly status?: ApprovalStatus;
   readonly episodeId?: string;
   readonly search?: string;
+  /** Максимальное число возвращаемых ассетов. */
+  readonly limit?: number;
+  /** Число пропускаемых ассетов. */
+  readonly offset?: number;
 }
 
 /** Связь ассета со сценой. */
@@ -119,14 +126,18 @@ export interface AssetRepository {
     excludedAssetId: string | null,
   ): Map<string, string[]>;
   /**
-   * Возвращает связи ревизий проекта: предшественник → преемник.
+   * Возвращает связи ревизий проекта: ассет → ассет, который его заменяет.
    *
    * Ревизия обычного ассета хранится в `assets.metadata_json`: отдельной
    * таблицы для неё нет, поэтому связь собирается чтением метаданных.
+   *
+   * Возвращаются только преемники перечисленных ассетов: чтение всех
+   * ассетов проекта ради одной страницы каталога не нужно.
    */
-  findRevisionLinks(
+  findRevisionSuccessors(
     executor: TransactionClient,
     projectId: string,
+    assetIds: readonly string[],
   ): Map<string, string>;
   /**
    * Возвращает пути файлов всех ассетов студии.
@@ -161,6 +172,16 @@ export interface AssetRepository {
    * хранит путь и checksum того же файла.
    */
   findIdByCanonicalVersion(executor: TransactionClient, versionId: string): string | null;
+  /**
+   * Возвращает идентификаторы projection-строк по списку версий.
+   *
+   * Ключ карты — идентификатор версии, значение — идентификатор ассета.
+   * Версия без projection-строки в карте отсутствует.
+   */
+  findIdsByCanonicalVersions(
+    executor: TransactionClient,
+    versionIds: readonly string[],
+  ): Map<string, string>;
 }
 
 /** Порт связи ассетов со сценами. */
@@ -179,4 +200,11 @@ export interface AssetSceneLinkRepository {
   deleteByAsset(executor: TransactionClient, assetId: string): void;
   /** Возвращает связи ассета. */
   listByAsset(executor: TransactionClient, assetId: string): AssetSceneLink[];
+  /**
+   * Возвращает связи перечисленных ассетов одним запросом.
+   *
+   * Каталог читается постранично: запрос на каждый ассет превращал чтение
+   * страницы в N+1 (ADR-057).
+   */
+  listByAssets(executor: TransactionClient, assetIds: readonly string[]): AssetSceneLink[];
 }

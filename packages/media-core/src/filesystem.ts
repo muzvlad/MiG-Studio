@@ -10,7 +10,8 @@
  * (ADR-048): символическая ссылка в любом компоненте делает операцию
  * небезопасной.
  */
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, unlinkSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, unlinkSync, type Dirent, type Stats } from 'node:fs';
+import { lstat as lstatAsync, readdir as readdirAsync } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { assertNoFollow, canonicalizeRelativePath, resolveStoragePath } from './paths.js';
@@ -249,4 +250,87 @@ function walk(directoryAbsolute: string, prefix: string, entries: StorageFileEnt
       modifiedAt: stats.mtimeMs,
     });
   }
+}
+
+/**
+ * Перечисляет файлы дерева каталогов внутри storage без блокировки event loop.
+ *
+ * Обход асинхронный: десятки тысяч файлов не останавливают обработку других
+ * запросов. Файл, исчезнувший во время обхода, пропускается — параллельное
+ * удаление не роняет диагностику (ADR-057).
+ *
+ * Символические ссылки и специальные файлы не перечисляются: их назначение
+ * не читается, а путь не является файлом (ADR-048).
+ */
+export async function listStorageFilesAsync(
+  storageRoot: string,
+  rootPath: string,
+): Promise<StorageFileEntry[]> {
+  const rootRelative = canonicalizeRelativePath(rootPath);
+  const rootAbsolute = resolveStoragePath(storageRoot, rootRelative);
+  assertNoFollow(rootAbsolute);
+
+  const entries: StorageFileEntry[] = [];
+  await walkAsync(rootAbsolute, '', entries);
+  entries.sort((left, right) => (left.relativePath < right.relativePath ? -1 : 1));
+  return entries;
+}
+
+/** Обходит каталог асинхронно и собирает обычные файлы. */
+async function walkAsync(
+  directoryAbsolute: string,
+  prefix: string,
+  entries: StorageFileEntry[],
+): Promise<void> {
+  let children: Dirent[];
+  try {
+    children = await readdirAsync(directoryAbsolute, { withFileTypes: true });
+  } catch (error: unknown) {
+    // Каталог исчез или оказался недоступен: обход продолжается, а потерянный
+    // путь не приводит к отказу диагностики.
+    if (isMissingPathError(error)) {
+      return;
+    }
+    throw error;
+  }
+
+  for (const child of children) {
+    const childRelative = prefix === '' ? child.name : `${prefix}/${child.name}`;
+    const childAbsolute = join(directoryAbsolute, child.name);
+
+    if (child.isSymbolicLink()) {
+      continue;
+    }
+
+    if (child.isDirectory()) {
+      await walkAsync(childAbsolute, childRelative, entries);
+      continue;
+    }
+
+    let stats: Stats;
+    try {
+      stats = await lstatAsync(childAbsolute);
+    } catch (error: unknown) {
+      if (isMissingPathError(error)) {
+        continue;
+      }
+      throw error;
+    }
+
+    if (stats.isSymbolicLink() || !stats.isFile()) {
+      continue;
+    }
+
+    entries.push({
+      relativePath: childRelative,
+      sizeBytes: stats.size,
+      modifiedAt: stats.mtimeMs,
+    });
+  }
+}
+
+/** Проверяет, что путь исчез: `ENOENT` или `ENOTDIR`. */
+function isMissingPathError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }

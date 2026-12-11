@@ -1,7 +1,7 @@
 /**
  * Реализация порта `characters` поверх Drizzle.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import { characters, type TransactionClient } from '@mig-studio/database';
 import type { ApprovalStatus } from '@mig-studio/shared';
@@ -47,6 +47,28 @@ export function createCharacterRepository(): CharacterRepository {
         .from(characters)
         .where(eq(characters.projectId, projectId))
         .all();
+    },
+
+    findNamesByIds(
+      executor: TransactionClient,
+      characterIds: readonly string[],
+    ): Map<string, string> {
+      const namesById = new Map<string, string>();
+      if (characterIds.length === 0) {
+        return namesById;
+      }
+
+      const rows = executor
+        .select({ id: characters.id, name: characters.name })
+        .from(characters)
+        .where(inArray(characters.id, [...characterIds]))
+        .all();
+
+      for (const row of rows) {
+        namesById.set(row.id, row.name);
+      }
+
+      return namesById;
     },
 
     update(

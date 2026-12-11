@@ -93,6 +93,7 @@ test('seed: создаёт проект, Bible, Production Settings, два пр
     const keys = settings.map((setting) => setting.key);
     assert.ok(keys.includes('active_project_id'));
     assert.ok(keys.includes('import_limits'));
+    assert.ok(keys.includes('log_retention_days'), 'срок хранения журналов задан по умолчанию');
     assert.ok(
       !keys.includes('quarantine_policy'),
       'политика карантина не создаётся: срок хранения не назначен владельцем',
@@ -166,7 +167,7 @@ test('seed: повторный запуск идемпотентен', () => {
     assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM production_settings').get().n, 1);
     assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM output_profiles').get().n, 2);
     assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM integrations').get().n, 5);
-    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM app_settings').get().n, 6);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM app_settings').get().n, 7);
     assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM audit_logs').get().n, 1);
 
     connection.close();

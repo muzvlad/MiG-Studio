@@ -101,6 +101,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
 
       try {
         await composition.jobManager.stop();
+        await composition.maintenance.stop();
         await app.close();
       } finally {
         connection.close();
@@ -110,6 +111,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
 
     try {
       await composition.jobManager.start();
+      await composition.maintenance.start();
       await runDeletionRecovery(logger, composition);
       await quarantineOrphanFiles(logger, composition);
       await app.listen({ host: config.host, port: config.port });
@@ -177,7 +179,7 @@ async function quarantineOrphanFiles(
   logger: pino.Logger,
   composition: BackendComposition,
 ): Promise<void> {
-  const report = composition.storageDiagnostics.scan();
+  const report = await composition.storageDiagnostics.scan();
   const thresholdMs = report.orphanMaxAgeHours * 60 * 60 * 1000;
 
   const stale = report.orphans.filter((orphan) => {

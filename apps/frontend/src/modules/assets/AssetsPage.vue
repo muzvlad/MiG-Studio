@@ -44,17 +44,36 @@ const CATEGORY_LABELS: Readonly<Record<string, string>> = {
   other: 'Прочее',
 };
 
+/** Размер страницы выборки ассетов: сервер ограничивает ответ. */
+const ASSET_PAGE_SIZE = 500;
+
 const assets = useResource<AssetResponse[]>({
-  loader: (signal) =>
-    api.listAssets(
-      props.projectId,
-      {
-        ...(categoryFilter.value === '' ? {} : { category: categoryFilter.value }),
-        ...(statusFilter.value === '' ? {} : { status: statusFilter.value }),
-        ...(searchFilter.value === '' ? {} : { search: searchFilter.value }),
-      },
-      signal,
-    ),
+  // Библиотека читается постранично: сервер отдаёт ограниченный ответ, а
+  // страница собирает все страницы, чтобы пользователь видел полный состав.
+  loader: async (signal) => {
+    const collected: AssetResponse[] = [];
+    let offset = 0;
+
+    for (;;) {
+      const page = await api.listAssets(
+        props.projectId,
+        {
+          ...(categoryFilter.value === '' ? {} : { category: categoryFilter.value }),
+          ...(statusFilter.value === '' ? {} : { status: statusFilter.value }),
+          ...(searchFilter.value === '' ? {} : { search: searchFilter.value }),
+          limit: ASSET_PAGE_SIZE,
+          offset,
+        },
+        signal,
+      );
+      collected.push(...page);
+
+      if (page.length < ASSET_PAGE_SIZE) {
+        return collected;
+      }
+      offset += page.length;
+    }
+  },
   isEmpty: (value) => value.length === 0,
 });
 

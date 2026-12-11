@@ -114,6 +114,16 @@ export interface CanonicalRepository {
     executor: TransactionClient,
     canonicalAssetId: string,
   ): CanonicalVersionRecord[];
+  /**
+   * Возвращает версии нескольких канонических материалов одним чтением.
+   *
+   * Ключ карты — идентификатор материала, значение — его версии от новых к
+   * старым. Материал без версий в карте отсутствует.
+   */
+  listVersionsByAssets(
+    executor: TransactionClient,
+    canonicalAssetIds: readonly string[],
+  ): Map<string, CanonicalVersionRecord[]>;
   /** Возвращает утверждённую версию канонического материала или `null`. */
   findApprovedVersion(
     executor: TransactionClient,

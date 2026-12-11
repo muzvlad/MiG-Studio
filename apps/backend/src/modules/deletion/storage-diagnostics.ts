@@ -16,10 +16,11 @@
  * каталоги проекта `canonical` и `manifests` в проверку не входят: у них нет
  * корня в allowlist удаления.
  */
-import { readdirSync, type Dirent } from 'node:fs';
+import { type Dirent } from 'node:fs';
+import { readdir as readdirAsync } from 'node:fs/promises';
 
 import type { OrphanFile } from '@mig-studio/contracts';
-import { listStorageFiles, resolveStoragePath } from '@mig-studio/media-core';
+import { listStorageFilesAsync, resolveStoragePath } from '@mig-studio/media-core';
 import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
 
 import type { Clock } from '../../infrastructure/clock.js';
@@ -33,6 +34,9 @@ import {
 
 /** Порог возраста orphan-файла для переноса в карантин: 24 часа. */
 export const ORPHAN_MAX_AGE_HOURS = 24;
+
+/** Срок жизни кэша диагностики: повторное открытие страницы не обходит диск. */
+export const STORAGE_DIAGNOSTICS_CACHE_TTL_MS = 30_000;
 
 /** Шаблон UUID: идентификаторы домена формируются сервером. */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,6 +70,8 @@ export interface StorageDiagnosticsOptions {
   readonly storageRoot: string;
   /** Порог возраста файла для переноса в карантин, в часах. */
   readonly orphanMaxAgeHours?: number;
+  /** Срок жизни кэша отчёта, в миллисекундах. */
+  readonly cacheTtlMs?: number;
 }
 
 /** Результат проверки хранилища. */
@@ -81,7 +87,9 @@ export interface StorageDiagnosticsReport {
 /** Служба диагностики файлового хранилища. */
 export interface StorageDiagnosticsService {
   /** Проверяет storage и возвращает найденные orphan-файлы. */
-  scan(): StorageDiagnosticsReport;
+  scan(): Promise<StorageDiagnosticsReport>;
+  /** Сбрасывает кэш: следующая проверка пересчитывает состав storage. */
+  invalidate(): void;
 }
 
 /** Создаёт службу диагностики хранилища. */
@@ -89,36 +97,58 @@ export function createStorageDiagnosticsService(
   options: StorageDiagnosticsOptions,
 ): StorageDiagnosticsService {
   const orphanMaxAgeHours = options.orphanMaxAgeHours ?? ORPHAN_MAX_AGE_HOURS;
+  const cacheTtlMs = options.cacheTtlMs ?? STORAGE_DIAGNOSTICS_CACHE_TTL_MS;
+
+  let cached: { readonly report: StorageDiagnosticsReport; readonly expiresAt: number } | null = null;
 
   return {
-    scan(): StorageDiagnosticsReport {
-      const owners = withTransaction(options.client, (tx) => ({
-        assetPaths: new Set(options.owners.listAssetStoredPaths(tx)),
-        sceneIds: new Set(options.owners.listSceneIds(tx)),
-        episodeIds: new Set(options.owners.listEpisodeIds(tx)),
-      }));
-
+    async scan(): Promise<StorageDiagnosticsReport> {
       const now = options.clock.now();
-      const orphans: OrphanFile[] = [];
-
-      for (const file of collectOrphanFiles(options.storageRoot, owners)) {
-        const ageHours = Math.max(0, (now - file.modifiedAt) / (60 * 60 * 1000));
-        orphans.push({
-          relativePath: file.relativePath,
-          sizeBytes: file.sizeBytes,
-          modifiedAt: toIsoTimestamp(file.modifiedAt),
-          ageHours: Math.round(ageHours * 100) / 100,
-          // Факт переноса в карантин фиксирует операция удаления: пока её нет,
-          // файл остаётся на месте.
-          quarantined: false,
-        });
+      if (cached !== null && cached.expiresAt > now) {
+        return cached.report;
       }
 
-      orphans.sort((left, right) => (left.relativePath < right.relativePath ? -1 : 1));
+      const report = await scanStorage(options, orphanMaxAgeHours, now);
+      cached = { report, expiresAt: now + cacheTtlMs };
+      return report;
+    },
 
-      return { orphans, orphanMaxAgeHours, checkedAt: now };
+    invalidate(): void {
+      cached = null;
     },
   };
+}
+
+/** Проверяет storage и собирает отчёт об orphan-файлах. */
+async function scanStorage(
+  options: StorageDiagnosticsOptions,
+  orphanMaxAgeHours: number,
+  now: number,
+): Promise<StorageDiagnosticsReport> {
+  const owners = withTransaction(options.client, (tx) => ({
+    assetPaths: new Set(options.owners.listAssetStoredPaths(tx)),
+    sceneIds: new Set(options.owners.listSceneIds(tx)),
+    episodeIds: new Set(options.owners.listEpisodeIds(tx)),
+  }));
+
+  const orphans: OrphanFile[] = [];
+
+  for (const file of await collectOrphanFiles(options.storageRoot, owners)) {
+    const ageHours = Math.max(0, (now - file.modifiedAt) / (60 * 60 * 1000));
+    orphans.push({
+      relativePath: file.relativePath,
+      sizeBytes: file.sizeBytes,
+      modifiedAt: toIsoTimestamp(file.modifiedAt),
+      ageHours: Math.round(ageHours * 100) / 100,
+      // Факт переноса в карантин фиксирует операция удаления: пока её нет,
+      // файл остаётся на месте.
+      quarantined: false,
+    });
+  }
+
+  orphans.sort((left, right) => (left.relativePath < right.relativePath ? -1 : 1));
+
+  return { orphans, orphanMaxAgeHours, checkedAt: now };
 }
 
 /**
@@ -132,18 +162,21 @@ export function createStorageDiagnosticsService(
  * `canonical` и `manifests`, а также каталог результатов задач и temp
  * в проверку не входят: у них нет корня в allowlist удаления, и их файлы
  * принадлежат другому workflow, а не сценам и эпизодам.
+ *
+ * Обход асинхронный: проверка не блокирует обработку других запросов
+ * (ADR-057).
  */
-export function collectOrphanFiles(
+export async function collectOrphanFiles(
   storageRoot: string,
   owners: {
     readonly assetPaths: ReadonlySet<string>;
     readonly sceneIds: ReadonlySet<string>;
     readonly episodeIds: ReadonlySet<string>;
   },
-): OrphanStorageFile[] {
+): Promise<OrphanStorageFile[]> {
   const orphans: OrphanStorageFile[] = [];
 
-  for (const file of listStorageFiles(storageRoot, ASSETS_DIRECTORY_NAME)) {
+  for (const file of await listStorageFilesAsync(storageRoot, ASSETS_DIRECTORY_NAME)) {
     const relativePath = `${ASSETS_DIRECTORY_NAME}/${file.relativePath}`;
     if (owners.assetPaths.has(relativePath)) {
       continue;
@@ -155,14 +188,14 @@ export function collectOrphanFiles(
     });
   }
 
-  for (const projectId of listProjectDirectories(storageRoot)) {
+  for (const projectId of await listProjectDirectories(storageRoot)) {
     for (const [kind, entityIds] of [
       [SCENES_DIRECTORY_NAME, owners.sceneIds],
       [EPISODES_DIRECTORY_NAME, owners.episodeIds],
     ] as const) {
       const root = `${PROJECTS_DIRECTORY_NAME}/${projectId}/${kind}`;
 
-      for (const file of listStorageFiles(storageRoot, root)) {
+      for (const file of await listStorageFilesAsync(storageRoot, root)) {
         // Путь внутри каталога вида: `<entity-id>/<файл…>`. Файл без каталога
         // сущности не имеет владельца по построению.
         const [entityId, ...rest] = file.relativePath.split('/');
@@ -187,12 +220,12 @@ export function collectOrphanFiles(
  * Имя каталога должно быть UUID: иначе это не каталог проекта, а посторонний
  * файл, и его содержимое не имеет отношения к доменным сущностям.
  */
-export function listProjectDirectories(storageRoot: string): string[] {
+export async function listProjectDirectories(storageRoot: string): Promise<string[]> {
   const projectsRoot = resolveStoragePath(storageRoot, PROJECTS_DIRECTORY_NAME);
 
   let entries: Dirent[];
   try {
-    entries = readdirSync(projectsRoot, { withFileTypes: true });
+    entries = await readdirAsync(projectsRoot, { withFileTypes: true });
   } catch {
     return [];
   }

@@ -37,6 +37,16 @@ export interface CharacterRepository extends CharacterStatusReader {
   ): CharacterRecord | null;
   /** Возвращает персонажей проекта. */
   listByProject(executor: TransactionClient, projectId: string): CharacterRecord[];
+  /**
+   * Возвращает имена персонажей по списку идентификаторов.
+   *
+   * Ключ карты — идентификатор персонажа, значение — имя. Персонаж, которого
+   * нет в списке, в карте отсутствует.
+   */
+  findNamesByIds(
+    executor: TransactionClient,
+    characterIds: readonly string[],
+  ): Map<string, string>;
   /** Обновляет персонажа. */
   update(
     executor: TransactionClient,

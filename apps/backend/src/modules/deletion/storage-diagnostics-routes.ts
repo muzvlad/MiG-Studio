@@ -24,7 +24,7 @@ export function registerStorageDiagnosticsRoutes(
   options: StorageDiagnosticsRoutesOptions,
 ): void {
   app.get('/api/v1/diagnostics/storage', async () => {
-    const report = options.diagnostics.scan();
+    const report = await options.diagnostics.scan();
     return storageDiagnosticsResponseSchema.parse({
       orphans: report.orphans,
       orphanMaxAgeHours: report.orphanMaxAgeHours,

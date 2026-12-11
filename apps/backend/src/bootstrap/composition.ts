@@ -122,6 +122,14 @@ import {
   type VoiceGenerationService,
 } from '../modules/production/index.js';
 import { createAppSettingsRepository } from '../modules/settings/index.js';
+import {
+  createLogPruneRepository,
+  createLogRetentionPolicyRepository,
+  createLogRetentionService,
+  createMaintenanceScheduler,
+  type LogRetentionService,
+  type MaintenanceScheduler,
+} from '../modules/maintenance/index.js';
 
 /** Зависимости композиции доменного ядра. */
 export interface BackendCompositionOptions {
@@ -197,6 +205,10 @@ export interface BackendComposition {
   readonly jobs: JobService;
   /** Job Manager: планировщик, worker-сессии, retry, отмена. */
   readonly jobManager: JobManager;
+  /** Планировщик планового обслуживания: очистка журналов раз в сутки. */
+  readonly maintenance: MaintenanceScheduler;
+  /** Процедура очистки старых записей журналов. */
+  readonly logRetention: LogRetentionService;
   /** Registry worker-процессов. */
   readonly workers: WorkerRegistry;
   /** Раскладка каталогов задач. */
@@ -223,6 +235,7 @@ export function createBackendComposition(
     clock: options.clock,
   });
   const storage = createStorageLayout(options.storageRoot);
+  const appSettingsRepository = createAppSettingsRepository();
 
   const projectRepository = createProjectRepository();
   const bibleRepository = createBibleRepository();
@@ -275,6 +288,21 @@ export function createBackendComposition(
       assetRepository.findIdsByStoredPaths(executor, storedPaths, excludedAssetId),
   };
 
+  // Диагностика хранилища сравнивает файлы на диске с метаданными: файл без
+  // владельца не описан ни одной строкой `assets`, `scenes` или `episodes`.
+  // Служба создаётся до операций над файлами: её кэш сбрасывается после
+  // импорта и удаления.
+  const storageDiagnostics = createStorageDiagnosticsService({
+    client: options.client,
+    owners: {
+      listAssetStoredPaths: (executor) => assetRepository.listStoredPaths(executor),
+      listSceneIds: (executor) => sceneRepository.listIds(executor),
+      listEpisodeIds: (executor) => episodeRepository.listIds(executor),
+    },
+    clock: options.clock,
+    storageRoot: options.storageRoot,
+  });
+
   const deletionService = createDeletionService({
     client: options.client,
     operations: deletionRepository,
@@ -283,6 +311,7 @@ export function createBackendComposition(
     audit,
     clock: options.clock,
     storageRoot: options.storageRoot,
+    invalidateStorageDiagnostics: () => storageDiagnostics.invalidate(),
     ...(options.freeSpaceReader === undefined
       ? {}
       : { freeSpaceReader: options.freeSpaceReader }),
@@ -304,20 +333,8 @@ export function createBackendComposition(
     audit,
     clock: options.clock,
     storageRoot: options.storageRoot,
+    invalidateStorageDiagnostics: () => storageDiagnostics.invalidate(),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
-  });
-
-  // Диагностика хранилища сравнивает файлы на диске с метаданными: файл без
-  // владельца не описан ни одной строкой `assets`, `scenes` или `episodes`.
-  const storageDiagnostics = createStorageDiagnosticsService({
-    client: options.client,
-    owners: {
-      listAssetStoredPaths: (executor) => assetRepository.listStoredPaths(executor),
-      listSceneIds: (executor) => sceneRepository.listIds(executor),
-      listEpisodeIds: (executor) => episodeRepository.listIds(executor),
-    },
-    clock: options.clock,
-    storageRoot: options.storageRoot,
   });
 
   const assetService = createAssetService({
@@ -376,12 +393,27 @@ export function createBackendComposition(
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
 
+  // Плановое обслуживание: очистка старых записей журналов раз в сутки.
+  // Дата последнего запуска хранится в `app_settings`, поэтому перезапуск
+  // студии не превращает ежедневную процедуру в ежеминутную.
+  const logRetention = createLogRetentionService({
+    client: options.client,
+    policy: createLogRetentionPolicyRepository(),
+    logs: createLogPruneRepository(),
+  });
+  const maintenance = createMaintenanceScheduler({
+    client: options.client,
+    retention: logRetention,
+    settings: appSettingsRepository,
+    clock: options.clock,
+    ...(options.logger === undefined ? {} : { logger: options.logger }),
+  });
+
   // Движки производства: генерация голоса и доступность FFmpeg. Проверка
   // инструментов ленивая: статус обновляется по явной команде и при старте
   // (§10.6), а запросы API не запускают процессы.
   const voiceGeneration =
     options.voiceGeneration ?? createVoiceGenerationService({ repoRoot: process.cwd() });
-  const appSettingsRepository = createAppSettingsRepository();
   const ffmpegAvailability =
     options.ffmpegAvailability ??
     createFfmpegAvailability({
@@ -478,6 +510,8 @@ export function createBackendComposition(
     jobLayout,
     jobs: jobService,
     jobManager,
+    maintenance,
+    logRetention,
     integrations,
     voices,
     dashboard,

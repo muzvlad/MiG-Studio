@@ -1,7 +1,7 @@
 /**
  * Реализация порта журнала восстанавливаемого удаления поверх Drizzle.
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { deletionManifestEntries, deletionOperations, type TransactionClient } from '@mig-studio/database';
 import type { DeletionState } from '@mig-studio/shared';
@@ -171,6 +171,46 @@ export function createDeletionRepository(): DeletionRepository {
         .update(deletionManifestEntries)
         .set(values)
         .where(eq(deletionManifestEntries.id, entryId))
+        .run();
+    },
+
+    markManifestEntriesMoved(
+      executor: TransactionClient,
+      entryIds: readonly number[],
+      movedAt: number,
+    ): void {
+      if (entryIds.length === 0) {
+        return;
+      }
+      executor
+        .update(deletionManifestEntries)
+        .set({ moveState: 'moved', movedAt })
+        .where(inArray(deletionManifestEntries.id, [...entryIds]))
+        .run();
+    },
+
+    markManifestEntriesVerified(
+      executor: TransactionClient,
+      entries: readonly { readonly entryId: number; readonly verifiedAt: number }[],
+    ): void {
+      if (entries.length === 0) {
+        return;
+      }
+
+      // Отметка времени у каждой записи своя, поэтому значения перечисляются
+      // в CASE: один UPDATE вместо записи на каждую строку.
+      const cases = sql.join(
+        entries.map((entry) => sql`WHEN ${entry.entryId} THEN ${entry.verifiedAt}`),
+        sql` `,
+      );
+
+      executor
+        .update(deletionManifestEntries)
+        .set({
+          moveState: 'verified',
+          verifiedAt: sql`CASE ${deletionManifestEntries.id} ${cases} ELSE ${deletionManifestEntries.verifiedAt} END`,
+        })
+        .where(inArray(deletionManifestEntries.id, entries.map((entry) => entry.entryId)))
         .run();
     },
   };

@@ -138,4 +138,29 @@ export interface DeletionRepository {
       readonly verifiedAt?: number | null;
     },
   ): void;
+  /**
+   * Переводит несколько записей манифеста в состояние `moved` одним запросом.
+   *
+   * Переходы `pending → moved` и `moved → verified` записываются пачками:
+   * операция над файлами порождает одну транзакцию на операцию, а не по одной
+   * на файл (`docs/reports/CODE_REVIEW_2026-12-10.md` §3.11).
+   *
+   * Отметка времени перемещения общая для пачки: файлы перемещаются в рамках
+   * одной операции, и время фиксируется после завершения цикла перемещений.
+   */
+  markManifestEntriesMoved(
+    executor: TransactionClient,
+    entryIds: readonly number[],
+    movedAt: number,
+  ): void;
+  /**
+   * Подтверждает несколько записей манифеста одним запросом.
+   *
+   * Отметка времени подтверждения у каждой записи своя: файл подтверждён в
+   * момент, когда его checksum совпал с манифестом.
+   */
+  markManifestEntriesVerified(
+    executor: TransactionClient,
+    entries: readonly { readonly entryId: number; readonly verifiedAt: number }[],
+  ): void;
 }

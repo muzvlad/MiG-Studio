@@ -35,6 +35,7 @@ export {
   copyFileExclusive,
   freeSpaceBytes,
   listStorageFiles,
+  listStorageFilesAsync,
   pathExists,
   removeDirectory,
   removeDirectoryIfEmpty,

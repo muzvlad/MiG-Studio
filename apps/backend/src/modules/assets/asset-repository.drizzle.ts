@@ -1,19 +1,20 @@
 /**
  * Реализация портов каталога ассетов и связей со сценами поверх Drizzle.
  */
-import { and, eq, inArray, like } from 'drizzle-orm';
+import { and, asc, eq, inArray, like } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 
 import { assets, sceneAssets, type TransactionClient } from '@mig-studio/database';
 
-import type {
-  AssetListFilter,
-  AssetRecord,
-  AssetRepository,
-  AssetSceneLink,
-  AssetSceneLinkRepository,
-  NewAssetRecord,
-  NewAssetSceneLink,
+import {
+  DEFAULT_ASSET_LIST_LIMIT,
+  type AssetListFilter,
+  type AssetRecord,
+  type AssetRepository,
+  type AssetSceneLink,
+  type AssetSceneLinkRepository,
+  type NewAssetRecord,
+  type NewAssetSceneLink,
 } from './asset-repository.js';
 
 /** Создаёт repository таблицы `assets`. */
@@ -61,11 +62,16 @@ export function createAssetRepository(): AssetRepository {
         conditions.push(like(assets.name, `%${escapeLikePattern(filter.search)}%`));
       }
 
-      return executor
+      const query = executor
         .select()
         .from(assets)
         .where(and(...conditions))
-        .orderBy(assets.createdAt, assets.id)
+        .orderBy(asc(assets.createdAt), asc(assets.id));
+
+      // Выборка ограничена: ответ не растёт с размером библиотеки.
+      return query
+        .limit(filter.limit ?? DEFAULT_ASSET_LIST_LIMIT)
+        .offset(filter.offset ?? 0)
         .all();
     },
 
@@ -149,26 +155,42 @@ export function createAssetRepository(): AssetRepository {
       return usage;
     },
 
-    findRevisionLinks(
+    findRevisionSuccessors(
       executor: TransactionClient,
       projectId: string,
+      assetIds: readonly string[],
     ): Map<string, string> {
+      const successors = new Map<string, string>();
+      if (assetIds.length === 0) {
+        return successors;
+      }
+
+      // Преемник ассета хранит ссылку на предшественника в `metadata_json`.
+      // Выборка ограничена перечисленными ассетами: чтение всех ассетов
+      // проекта ради одной страницы каталога не нужно.
       const rows = executor
         .select({
           id: assets.id,
           supersedesAssetId: sql<string | null>`json_extract(${assets.metadataJson}, '$.revision.supersedesAssetId')`,
         })
         .from(assets)
-        .where(eq(assets.projectId, projectId))
+        .where(
+          and(
+            eq(assets.projectId, projectId),
+            inArray(
+              sql<string | null>`json_extract(${assets.metadataJson}, '$.revision.supersedesAssetId')`,
+              [...assetIds],
+            ),
+          ),
+        )
         .all();
 
-      const links = new Map<string, string>();
       for (const row of rows) {
         if (row.supersedesAssetId !== null && row.supersedesAssetId !== '') {
-          links.set(row.supersedesAssetId, row.id);
+          successors.set(row.supersedesAssetId, row.id);
         }
       }
-      return links;
+      return successors;
     },
 
     listStoredPaths(executor: TransactionClient): string[] {
@@ -208,6 +230,35 @@ export function createAssetRepository(): AssetRepository {
         .get();
       return row?.id ?? null;
     },
+
+    findIdsByCanonicalVersions(
+      executor: TransactionClient,
+      versionIds: readonly string[],
+    ): Map<string, string> {
+      const assetIdsByVersion = new Map<string, string>();
+      if (versionIds.length === 0) {
+        return assetIdsByVersion;
+      }
+
+      const rows = executor
+        .select({ id: assets.id, canonicalVersionId: assets.canonicalVersionId })
+        .from(assets)
+        .where(inArray(assets.canonicalVersionId, [...versionIds]))
+        .all();
+
+      for (const row of rows) {
+        if (row.canonicalVersionId === null) {
+          continue;
+        }
+        // Первая projection-строка выигрывает: одиночный поиск версии тоже
+        // возвращает одну строку, поэтому поведение не меняется.
+        if (!assetIdsByVersion.has(row.canonicalVersionId)) {
+          assetIdsByVersion.set(row.canonicalVersionId, row.id);
+        }
+      }
+
+      return assetIdsByVersion;
+    },
   };
 }
 
@@ -244,6 +295,20 @@ export function createAssetSceneLinkRepository(): AssetSceneLinkRepository {
 
     listByAsset(executor: TransactionClient, assetId: string): AssetSceneLink[] {
       return executor.select().from(sceneAssets).where(eq(sceneAssets.assetId, assetId)).all();
+    },
+
+    listByAssets(
+      executor: TransactionClient,
+      assetIds: readonly string[],
+    ): AssetSceneLink[] {
+      if (assetIds.length === 0) {
+        return [];
+      }
+      return executor
+        .select()
+        .from(sceneAssets)
+        .where(inArray(sceneAssets.assetId, [...assetIds]))
+        .all();
     },
   };
 }

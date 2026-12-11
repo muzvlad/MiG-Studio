@@ -12,12 +12,36 @@ import { z } from 'zod';
 
 import { APPROVAL_STATUS_VALUES, ASSET_CATEGORY_VALUES } from '@mig-studio/shared';
 
+/**
+ * Целое число из query-строки.
+ *
+ * Query-строка всегда приходит строкой, а числовые параметры выборки
+ * (`limit`, `offset`) приводятся к числу на границе контракта.
+ */
+const intQuerySchema = z.preprocess((value) => {
+  if (value === undefined || value === '') {
+    return undefined;
+  }
+  if (typeof value === 'number') {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const parsed = Number(value);
+    return Number.isInteger(parsed) ? parsed : value;
+  }
+  return value;
+}, z.number().int().optional());
+
 /** Фильтры выборки ассетов проекта. */
 export const assetListQuerySchema = z.object({
   category: z.enum(ASSET_CATEGORY_VALUES).optional(),
   status: z.enum(APPROVAL_STATUS_VALUES).optional(),
   episodeId: z.uuid().optional(),
   search: z.string().trim().min(1).max(200).optional(),
+  /** Максимальное число ассетов в ответе. */
+  limit: intQuerySchema.pipe(z.number().int().min(1).max(500).optional()),
+  /** Число пропускаемых ассетов. */
+  offset: intQuerySchema.pipe(z.number().int().min(0).optional()),
 });
 
 /** Фильтры выборки ассетов проекта. */

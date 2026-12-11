@@ -85,21 +85,22 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
     return asset;
   }
 
-  /** Собирает ответ ассета вместе со связями и ревизиями. */
+  /**
+   * Собирает ответ ассета вместе со связями и ревизиями.
+   *
+   * Связи со сценами и преемник по ревизии передаются готовыми: страница
+   * каталога читается одним запросом на каждый вид связей, а не по запросу на
+   * каждый ассет (ADR-057).
+   */
   function buildResponse(
-    executor: TransactionClient,
     asset: AssetRecord,
     links: ReadonlyMap<string, string>,
+    sceneIds: readonly string[],
   ): AssetResponse {
-    const sceneIds = options.sceneLinks
-      .listByAsset(executor, asset.id)
-      .map((link) => link.sceneId)
-      .sort();
-
     const metadata = parseAssetMetadata(asset.metadataJson);
     return toAssetResponse(
       asset,
-      sceneIds,
+      [...sceneIds].sort(),
       {
         data: metadata.data,
         revision: {
@@ -109,6 +110,23 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
         media: metadata.media,
       },
     );
+  }
+
+  /** Возвращает идентификаторы сцен, связанных с ассетом. */
+  function readSceneIds(executor: TransactionClient, assetId: string): string[] {
+    return options.sceneLinks
+      .listByAsset(executor, assetId)
+      .map((link) => link.sceneId)
+      .sort();
+  }
+
+  /** Возвращает преемников по ревизиям для перечисленных ассетов. */
+  function readRevisionSuccessors(
+    executor: TransactionClient,
+    projectId: string,
+    assetIds: readonly string[],
+  ): Map<string, string> {
+    return options.assets.findRevisionSuccessors(executor, projectId, assetIds);
   }
 
   return {
@@ -121,18 +139,40 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
           ...(query.status === undefined ? {} : { status: query.status }),
           ...(query.episodeId === undefined ? {} : { episodeId: query.episodeId }),
           ...(query.search === undefined ? {} : { search: query.search }),
+          ...(query.limit === undefined ? {} : { limit: query.limit }),
+          ...(query.offset === undefined ? {} : { offset: query.offset }),
         });
 
-        const links = options.assets.findRevisionLinks(tx, projectId);
-        return records.map((asset) => buildResponse(tx, asset, links));
+        if (records.length === 0) {
+          return [];
+        }
+
+        const assetIds = records.map((record) => record.id);
+        const links = readRevisionSuccessors(tx, projectId, assetIds);
+
+        // Связи со сценами читаются одним запросом: страница каталога не
+        // превращается в N+1 (ADR-057).
+        const sceneIdsByAsset = new Map<string, string[]>();
+        for (const link of options.sceneLinks.listByAssets(tx, assetIds)) {
+          const sceneIds = sceneIdsByAsset.get(link.assetId);
+          if (sceneIds === undefined) {
+            sceneIdsByAsset.set(link.assetId, [link.sceneId]);
+            continue;
+          }
+          sceneIds.push(link.sceneId);
+        }
+
+        return records.map((asset) =>
+          buildResponse(asset, links, sceneIdsByAsset.get(asset.id) ?? []),
+        );
       });
     },
 
     get(assetId: string): AssetResponse {
       return withTransaction(options.client, (tx) => {
         const asset = requireAsset(tx, assetId);
-        const links = options.assets.findRevisionLinks(tx, asset.projectId);
-        return buildResponse(tx, asset, links);
+        const links = readRevisionSuccessors(tx, asset.projectId, [asset.id]);
+        return buildResponse(asset, links, readSceneIds(tx, asset.id));
       });
     },
 
@@ -240,8 +280,8 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
         );
 
         const updated = requireAsset(tx, assetId);
-        const links = options.assets.findRevisionLinks(tx, asset.projectId);
-        return buildResponse(tx, updated, links);
+        const links = readRevisionSuccessors(tx, asset.projectId, [asset.id]);
+        return buildResponse(updated, links, readSceneIds(tx, asset.id));
       });
     },
 
@@ -276,8 +316,8 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
         }
 
         const updated = requireAsset(tx, assetId);
-        const links = options.assets.findRevisionLinks(tx, asset.projectId);
-        return buildResponse(tx, updated, links);
+        const links = readRevisionSuccessors(tx, asset.projectId, [asset.id]);
+        return buildResponse(updated, links, readSceneIds(tx, asset.id));
       });
     },
 
@@ -321,8 +361,8 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
         }
 
         const updated = requireAsset(tx, assetId);
-        const links = options.assets.findRevisionLinks(tx, asset.projectId);
-        return buildResponse(tx, updated, links);
+        const links = readRevisionSuccessors(tx, asset.projectId, [asset.id]);
+        return buildResponse(updated, links, readSceneIds(tx, asset.id));
       });
     },
 
@@ -347,8 +387,8 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
         );
 
         const updated = requireAsset(tx, assetId);
-        const links = options.assets.findRevisionLinks(tx, asset.projectId);
-        return buildResponse(tx, updated, links);
+        const links = readRevisionSuccessors(tx, asset.projectId, [asset.id]);
+        return buildResponse(updated, links, readSceneIds(tx, asset.id));
       });
     },
 
@@ -382,7 +422,7 @@ function assertRevisionLinkIsValid(
     throw new DomainError('ASSET_VERSION_CONFLICT');
   }
 
-  const links = repository.findRevisionLinks(executor, projectId);
+  const links = repository.findRevisionSuccessors(executor, projectId, [predecessorId]);
   const successor = links.get(predecessorId);
   if (successor !== undefined && successor !== assetId) {
     throw new DomainError('ASSET_VERSION_CONFLICT');

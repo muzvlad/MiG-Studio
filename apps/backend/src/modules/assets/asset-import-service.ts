@@ -121,6 +121,13 @@ export interface AssetImportServiceOptions {
   readonly durationReader?: (absolutePath: string) => Promise<number | null>;
   /** Логгер технических событий импорта. */
   readonly logger?: AssetImportLogger;
+  /**
+   * Сбрасывает кэш диагностики хранилища.
+   *
+   * После импорта состав файлов storage меняется: кэш должен быть сброшен,
+   * иначе следующая диагностика покажет устаревший результат.
+   */
+  readonly invalidateStorageDiagnostics?: () => void;
 }
 
 /** Сервис потокового импорта ассетов. */
@@ -201,6 +208,9 @@ export function createAssetImportService(
           message: 'В запросе импорта нет ни одного файла.',
         });
       }
+
+      // Состав storage изменился: кэш диагностики сбрасывается.
+      options.invalidateStorageDiagnostics?.();
 
       return { items, totalBytes: batchBytes };
     },

@@ -1,7 +1,7 @@
 /**
  * Реализация портов канонических материалов и их версий поверх Drizzle.
  */
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { canonicalAssetVersions, canonicalAssets, type TransactionClient } from '@mig-studio/database';
 
@@ -119,6 +119,34 @@ export function createCanonicalRepository(): CanonicalRepository {
         .where(eq(canonicalAssetVersions.canonicalAssetId, canonicalAssetId))
         .orderBy(desc(canonicalAssetVersions.versionNumber))
         .all();
+    },
+
+    listVersionsByAssets(
+      executor: TransactionClient,
+      canonicalAssetIds: readonly string[],
+    ): Map<string, CanonicalVersionRecord[]> {
+      const versionsByAsset = new Map<string, CanonicalVersionRecord[]>();
+      if (canonicalAssetIds.length === 0) {
+        return versionsByAsset;
+      }
+
+      const rows = executor
+        .select()
+        .from(canonicalAssetVersions)
+        .where(inArray(canonicalAssetVersions.canonicalAssetId, [...canonicalAssetIds]))
+        .orderBy(desc(canonicalAssetVersions.versionNumber))
+        .all();
+
+      for (const row of rows) {
+        const bucket = versionsByAsset.get(row.canonicalAssetId);
+        if (bucket === undefined) {
+          versionsByAsset.set(row.canonicalAssetId, [row]);
+          continue;
+        }
+        bucket.push(row);
+      }
+
+      return versionsByAsset;
     },
 
     findApprovedVersion(

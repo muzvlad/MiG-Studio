@@ -129,6 +129,10 @@ export interface AssetListFilter {
   readonly status?: string;
   readonly episodeId?: string;
   readonly search?: string;
+  /** Максимальное число ассетов в одном ответе. */
+  readonly limit?: number;
+  /** Число пропускаемых ассетов. */
+  readonly offset?: number;
 }
 
 /** Параметры импорта ассетов. */
@@ -870,6 +874,12 @@ function buildAssetQuery(filter: AssetListFilter | undefined): string {
   }
   if (filter.search !== undefined && filter.search !== '') {
     params.set('search', filter.search);
+  }
+  if (filter.limit !== undefined) {
+    params.set('limit', String(filter.limit));
+  }
+  if (filter.offset !== undefined) {
+    params.set('offset', String(filter.offset));
   }
 
   const query = params.toString();

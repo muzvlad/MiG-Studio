@@ -48,10 +48,16 @@ export function createJobRepository(): JobRepository {
         .select()
         .from(jobs)
         .where(conditions.length === 0 ? undefined : and(...conditions))
-        .orderBy(desc(jobs.createdAt));
+        // Вторичная сортировка по id делает порядок однозначным при равных
+        // `created_at`: страницы выборки не пересекаются.
+        .orderBy(desc(jobs.createdAt), desc(jobs.id));
 
-      const rows = query.all();
-      return filter.limit === undefined ? rows : rows.slice(0, filter.limit);
+      // Лимит применяется в SQL: таблица `jobs` растёт с каждой задачей, а
+      // чтение всей таблицы ради нескольких строк — лишняя работа диска.
+      if (filter.limit !== undefined) {
+        return query.limit(filter.limit).all();
+      }
+      return query.all();
     },
 
     listQueuedByTypes(executor: TransactionClient, types: readonly string[]): JobRecord[] {

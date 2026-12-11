@@ -241,6 +241,41 @@ export function countRows(harness, table) {
   return row.count;
 }
 
+/**
+ * Перехватывает SQL-команды, выполняемые через better-sqlite3.
+ *
+ * Подмена `prepare` перехватывает текст запроса: проверяется, что предел
+ * применён в SQL, а не в JavaScript, и что число обращений к таблице не
+ * растёт вместе с числом строк.
+ */
+export function captureSql(harness) {
+  const sqlite = harness.temporary.connection.sqlite;
+  const original = sqlite.prepare.bind(sqlite);
+  const statements = [];
+
+  sqlite.prepare = (sql) => {
+    statements.push(sql);
+    return original(sql);
+  };
+
+  return {
+    /** Все перехваченные команды. */
+    statements,
+    /** Количество команд, подходящих под шаблон. */
+    count(pattern) {
+      return statements.filter((statement) => pattern.test(statement)).length;
+    },
+    /** Очищает собранные команды. */
+    reset() {
+      statements.length = 0;
+    },
+    /** Возвращает исходное поведение `prepare`. */
+    stop() {
+      sqlite.prepare = original;
+    },
+  };
+}
+
 /** Заголовки изменяющего запроса: perimeter требует `X-Mig-Request`. */
 export const MUTATION_HEADERS = { 'x-mig-request': '1' };
 
