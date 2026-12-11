@@ -25,13 +25,14 @@ import { CANONICAL_KIND_VALUES, type CanonicalKind } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
+import { isSameJson } from '../../infrastructure/json-equality.js';
 import { DomainError } from '../domain-error.js';
 import type { AuditModule } from '../audit/audit-module.js';
 import type { JobDependencyRepository } from '../jobs/job-dependency-repository.js';
 import type { CharacterStatusReader } from '../characters/character-repository.js';
 import type { CanonicalRepository } from '../characters/canonical-repository.js';
 import { COMPOSITION_METADATA_KEY } from '../production/composition-repository.js';
-import { requireActiveProject } from '../projects/project-access.js';
+import { requireActiveProject, requireReadableProject } from '../projects/project-access.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
 import type { EpisodeRepository } from './episode-repository.js';
 import type { SceneCharacterRepository } from './scene-character-repository.js';
@@ -113,15 +114,19 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
 
   return {
     listByEpisode(episodeId: string): SceneResponse[] {
-      return withTransaction(options.client, (tx) =>
-        options.scenes.listByEpisode(tx, episodeId).map(toSceneResponse),
-      );
+      return withTransaction(options.client, (tx) => {
+        const episode = requireEpisode(options.episodes, tx, episodeId);
+        requireReadableProject(options.projects, tx, episode.projectId);
+        return options.scenes.listByEpisode(tx, episodeId).map(toSceneResponse);
+      });
     },
 
     get(sceneId: string): SceneResponse {
-      return withTransaction(options.client, (tx) =>
-        toSceneResponse(requireScene(options.scenes, tx, sceneId)),
-      );
+      return withTransaction(options.client, (tx) => {
+        const scene = requireScene(options.scenes, tx, sceneId);
+        requireReadableProject(options.projects, tx, scene.projectId);
+        return toSceneResponse(scene);
+      });
     },
 
     create(episodeId: string, input: SceneCreateRequest): SceneResponse {
@@ -200,6 +205,34 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
           assertSortOrderIsFree(options.scenes, tx, scene.episodeId, input.sortOrder, sceneId);
         }
 
+        // Фактически записанные метаданные вычисляются один раз: в БД уходит
+        // это же значение, и в ответе возвращается оно, а не переданный
+        // запрос. Так ответ совпадает с сохранённой строкой (ADR-058).
+        const nextMetadata =
+          input.metadata === undefined
+            ? undefined
+            : mergeSceneMetadata(scene.metadataJson, input.metadata);
+
+        const current = toSceneResponse(scene);
+        const next: SceneResponse = {
+          ...current,
+          ...(input.sortOrder === undefined ? {} : { sortOrder: input.sortOrder }),
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.description === undefined ? {} : { description: input.description }),
+          ...(input.durationSeconds === undefined
+            ? {}
+            : { durationSeconds: input.durationSeconds }),
+          ...(input.scriptText === undefined ? {} : { scriptText: input.scriptText }),
+          ...(input.readinessStatus === undefined
+            ? {}
+            : { readinessStatus: input.readinessStatus }),
+          ...(input.notes === undefined ? {} : { notes: input.notes }),
+          ...(nextMetadata === undefined ? {} : { metadata: nextMetadata }),
+          updatedAt: toIsoTimestamp(now),
+        };
+
+        // В аудит попадают только действительно изменившиеся поля: идемпотентный
+        // PATCH не должен выглядеть как изменение.
         const changedFields: string[] = [];
         for (const field of [
           'sortOrder',
@@ -209,11 +242,13 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
           'scriptText',
           'readinessStatus',
           'notes',
-          'metadata',
         ] as const) {
-          if (input[field] !== undefined) {
+          if (next[field] !== current[field]) {
             changedFields.push(field);
           }
+        }
+        if (nextMetadata !== undefined && !isSameJson(nextMetadata, current.metadata)) {
+          changedFields.push('metadata');
         }
 
         options.scenes.update(tx, sceneId, {
@@ -228,9 +263,7 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
             ? {}
             : { readinessStatus: input.readinessStatus }),
           ...(input.notes === undefined ? {} : { notes: input.notes }),
-          ...(input.metadata === undefined
-            ? {}
-            : { metadataJson: JSON.stringify(mergeSceneMetadata(scene.metadataJson, input.metadata)) }),
+          ...(nextMetadata === undefined ? {} : { metadataJson: JSON.stringify(nextMetadata) }),
           updatedAt: now,
         });
 
@@ -247,22 +280,7 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
           tx,
         );
 
-        return {
-          ...toSceneResponse(scene),
-          ...(input.sortOrder === undefined ? {} : { sortOrder: input.sortOrder }),
-          ...(input.title === undefined ? {} : { title: input.title }),
-          ...(input.description === undefined ? {} : { description: input.description }),
-          ...(input.durationSeconds === undefined
-            ? {}
-            : { durationSeconds: input.durationSeconds }),
-          ...(input.scriptText === undefined ? {} : { scriptText: input.scriptText }),
-          ...(input.readinessStatus === undefined
-            ? {}
-            : { readinessStatus: input.readinessStatus }),
-          ...(input.notes === undefined ? {} : { notes: input.notes }),
-          ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
-          updatedAt: toIsoTimestamp(now),
-        };
+        return next;
       });
     },
 
@@ -322,7 +340,8 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
 
     listCharacters(sceneId: string): SceneCharacterResponse[] {
       return withTransaction(options.client, (tx) => {
-        requireScene(options.scenes, tx, sceneId);
+        const scene = requireScene(options.scenes, tx, sceneId);
+        requireReadableProject(options.projects, tx, scene.projectId);
 
         return options.sceneCharacters.listByScene(tx, sceneId).map((link) => ({
           characterId: link.characterId,
@@ -333,7 +352,8 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
 
     listCanonicalReferences(sceneId: string): SceneCanonicalReferenceResponse[] {
       return withTransaction(options.client, (tx) => {
-        requireScene(options.scenes, tx, sceneId);
+        const scene = requireScene(options.scenes, tx, sceneId);
+        requireReadableProject(options.projects, tx, scene.projectId);
 
         return options.sceneCanonicalReferences
           .listByScene(tx, sceneId)

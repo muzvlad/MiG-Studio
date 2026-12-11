@@ -25,7 +25,7 @@ import { DomainError } from '../domain-error.js';
 import type { AuditModule } from '../audit/audit-module.js';
 import type { JobDependencyRepository } from '../jobs/job-dependency-repository.js';
 import type { ActiveProfileReader } from '../projects/output-profile-repository.js';
-import { requireActiveProject } from '../projects/project-access.js';
+import { requireActiveProject, requireReadableProject } from '../projects/project-access.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
 import type { EpisodeAssetReferenceRepository } from './episode-asset-repository.js';
 import type { EpisodeRecord, EpisodeRepository } from './episode-repository.js';
@@ -85,9 +85,10 @@ export function createEpisodeService(options: EpisodeServiceOptions): EpisodeSer
 
   return {
     listByProject(projectId: string): EpisodeResponse[] {
-      return withTransaction(options.client, (tx) =>
-        options.episodes.listByProject(tx, projectId).map(toEpisodeResponse),
-      );
+      return withTransaction(options.client, (tx) => {
+        requireReadableProject(options.projects, tx, projectId);
+        return options.episodes.listByProject(tx, projectId).map(toEpisodeResponse);
+      });
     },
 
     get(episodeId: string): EpisodeResponse {
@@ -182,10 +183,31 @@ export function createEpisodeService(options: EpisodeServiceOptions): EpisodeSer
           }
         }
 
-        const primaryProfileRole = input.primaryProfileRole ?? episode.primaryProfileRole;
-        const secondaryProfileRole = input.secondaryProfileRole ?? episode.secondaryProfileRole;
-        requireActiveProfile(options.outputProfiles, tx, episode.projectId, primaryProfileRole);
-        requireActiveProfile(options.outputProfiles, tx, episode.projectId, secondaryProfileRole);
+        // Роль проверяется только когда она реально назначается: переданное
+        // значение, отличное от текущего. Правка названия или описания не
+        // должна зависеть от состояния профиля выдачи (ADR-058).
+        if (
+          input.primaryProfileRole !== undefined &&
+          input.primaryProfileRole !== episode.primaryProfileRole
+        ) {
+          requireActiveProfile(
+            options.outputProfiles,
+            tx,
+            episode.projectId,
+            input.primaryProfileRole,
+          );
+        }
+        if (
+          input.secondaryProfileRole !== undefined &&
+          input.secondaryProfileRole !== episode.secondaryProfileRole
+        ) {
+          requireActiveProfile(
+            options.outputProfiles,
+            tx,
+            episode.projectId,
+            input.secondaryProfileRole,
+          );
+        }
 
         const changedFields: string[] = [];
         for (const field of [

@@ -24,3 +24,4 @@ export {
   createStorageLayout,
   type StorageLayout,
 } from './storage-layout.js';
+export { isSameJson } from './json-equality.js';

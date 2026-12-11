@@ -1,7 +1,7 @@
 /**
  * Реализация порта `episodes` поверх Drizzle.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 
 import { episodes, type TransactionClient } from '@mig-studio/database';
 import type { EpisodeStatus } from '@mig-studio/shared';
@@ -52,6 +52,24 @@ export function createEpisodeRepository(): EpisodeRepository {
         .from(episodes)
         .where(eq(episodes.projectId, projectId))
         .all();
+    },
+
+    countByProfileRole(
+      executor: TransactionClient,
+      projectId: string,
+      role: string,
+    ): number {
+      const row = executor
+        .select({ count: sql<number>`count(*)` })
+        .from(episodes)
+        .where(
+          and(
+            eq(episodes.projectId, projectId),
+            or(eq(episodes.primaryProfileRole, role), eq(episodes.secondaryProfileRole, role)),
+          ),
+        )
+        .get();
+      return row?.count ?? 0;
     },
 
     update(

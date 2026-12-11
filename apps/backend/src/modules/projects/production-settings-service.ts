@@ -15,10 +15,11 @@ import type { MasterAspectRatio } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
+import { isSameJson } from '../../infrastructure/json-equality.js';
 import { DomainError } from '../domain-error.js';
 import type { AuditModule } from '../audit/audit-module.js';
-import { requireActiveProject, readProjectStatus } from './project-access.js';
-import type { ProductionSettingsRepository } from './production-settings-repository.js';
+import { requireActiveProject, requireReadableProject } from './project-access.js';
+import type { ProductionSettingsRecord, ProductionSettingsRepository } from './production-settings-repository.js';
 import type { ProjectStatusReader } from './project-repository.js';
 
 /** Единственный допустимый master-формат Foundation (ADR-044). */
@@ -51,7 +52,7 @@ export function createProductionSettingsService(
   return {
     get(projectId: string): ProductionSettingsResponse {
       return withTransaction(options.client, (tx) => {
-        readProjectStatus(options.projects, tx, projectId);
+        requireReadableProject(options.projects, tx, projectId);
         const settings = options.productionSettings.findByProject(tx, projectId);
         if (settings === null) {
           throw new DomainError('NOT_FOUND');
@@ -65,7 +66,6 @@ export function createProductionSettingsService(
       input: ProductionSettingsUpdateRequest,
     ): ProductionSettingsResponse {
       const masterAspectRatio = input.masterAspectRatio;
-      assertMasterFormatImmutable(input);
       assertMasterAspectRatio(masterAspectRatio);
       const now = options.clock.now();
 
@@ -76,26 +76,46 @@ export function createProductionSettingsService(
           throw new DomainError('NOT_FOUND');
         }
 
+        assertMasterFormatImmutable(input, settings);
+
+        const nextRenderSettings =
+          input.renderSettings ?? parseSection(settings.renderSettingsJson);
+        const nextExportSettings =
+          input.exportSettings ?? parseSection(settings.exportSettingsJson);
+        const nextProductionSettings =
+          input.productionSettings ?? parseSection(settings.productionSettingsJson);
+
+        // В аудит попадают только действительно изменившиеся поля: идемпотентный
+        // PATCH не должен выглядеть как изменение (ADR-058).
         const changedFields: string[] = [];
-        if (input.fps !== undefined) {
+        if (input.fps !== undefined && input.fps !== settings.fps) {
           changedFields.push('fps');
         }
-        if (input.masterWidth !== undefined) {
+        if (input.masterWidth !== undefined && input.masterWidth !== settings.masterWidth) {
           changedFields.push('masterWidth');
         }
-        if (input.masterHeight !== undefined) {
+        if (input.masterHeight !== undefined && input.masterHeight !== settings.masterHeight) {
           changedFields.push('masterHeight');
         }
-        if (masterAspectRatio !== undefined) {
+        if (masterAspectRatio !== undefined && masterAspectRatio !== settings.masterAspectRatio) {
           changedFields.push('masterAspectRatio');
         }
-        if (input.renderSettings !== undefined) {
+        if (
+          input.renderSettings !== undefined &&
+          !isSameSection(input.renderSettings, parseSection(settings.renderSettingsJson))
+        ) {
           changedFields.push('renderSettings');
         }
-        if (input.exportSettings !== undefined) {
+        if (
+          input.exportSettings !== undefined &&
+          !isSameSection(input.exportSettings, parseSection(settings.exportSettingsJson))
+        ) {
           changedFields.push('exportSettings');
         }
-        if (input.productionSettings !== undefined) {
+        if (
+          input.productionSettings !== undefined &&
+          !isSameSection(input.productionSettings, parseSection(settings.productionSettingsJson))
+        ) {
           changedFields.push('productionSettings');
         }
 
@@ -135,12 +155,9 @@ export function createProductionSettingsService(
           masterWidth: input.masterWidth ?? settings.masterWidth,
           masterHeight: input.masterHeight ?? settings.masterHeight,
           masterAspectRatio: masterAspectRatio ?? settings.masterAspectRatio,
-          renderSettings:
-            input.renderSettings ?? parseSection(settings.renderSettingsJson),
-          exportSettings:
-            input.exportSettings ?? parseSection(settings.exportSettingsJson),
-          productionSettings:
-            input.productionSettings ?? parseSection(settings.productionSettingsJson),
+          renderSettings: nextRenderSettings,
+          exportSettings: nextExportSettings,
+          productionSettings: nextProductionSettings,
           updatedAt: toIsoTimestamp(now),
         };
       });
@@ -151,14 +168,30 @@ export function createProductionSettingsService(
 /**
  * Проверяет неизменность master-формата (ADR-044).
  *
- * Проверка выполняется до транзакции: отклонённый запрос не меняет состояние
- * и не оставляет audit-запись.
+ * Отказ срабатывает на фактическом изменении растра, а не на самом факте
+ * передачи полей: клиент, который отправляет форму целиком, меняет FPS и
+ * получает текущий растр обратно, а не `MASTER_FORMAT_IMMUTABLE`.
  */
-function assertMasterFormatImmutable(input: ProductionSettingsUpdateRequest): void {
-  const rasterChanged = input.masterWidth !== undefined || input.masterHeight !== undefined;
+function assertMasterFormatImmutable(
+  input: ProductionSettingsUpdateRequest,
+  settings: ProductionSettingsRecord,
+): void {
+  const rasterChanged =
+    (input.masterWidth !== undefined && input.masterWidth !== settings.masterWidth) ||
+    (input.masterHeight !== undefined && input.masterHeight !== settings.masterHeight);
   if (rasterChanged) {
     throw new DomainError('MASTER_FORMAT_IMMUTABLE');
   }
+}
+
+/**
+ * Сравнивает разделы настроек по содержимому.
+ *
+ * Порядок ключей не считается изменением: раздел с теми же значениями в
+ * другом порядке — тот же раздел.
+ */
+function isSameSection(left: unknown, right: unknown): boolean {
+  return isSameJson(left, right);
 }
 
 /**

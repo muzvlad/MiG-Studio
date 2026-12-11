@@ -206,6 +206,11 @@ export const scenes = sqliteTable(
  * Связь персонажа со сценой не может пересечь границу проектов: composite FK
  * на `scenes` фиксирует проект сцены, composite FK на `characters` требует,
  * чтобы персонаж принадлежал тому же проекту.
+ *
+ * Два внешних ключа на `scenes` — не дублирование: составной
+ * (`project_id`, `scene_id`) проверяет границу проекта, простой (`scene_id`)
+ * даёт каскадное удаление связей вместе со сценой. Составной ключ проверяет
+ * ссылку, простой — жизненный цикл строки (ADR-033, ADR-039).
  */
 export const sceneCharacters = sqliteTable(
   'scene_characters',
@@ -223,6 +228,7 @@ export const sceneCharacters = sqliteTable(
       table.sceneId,
       table.characterId,
     ),
+    // Граница проекта: строка связи принадлежит проекту своей сцены.
     foreignKey({
       columns: [table.projectId, table.sceneId],
       foreignColumns: [scenes.projectId, scenes.id],
@@ -230,6 +236,7 @@ export const sceneCharacters = sqliteTable(
     })
       .onDelete('cascade')
       .onUpdate('no action'),
+    // Каскад: удаление сцены уносит её связи с персонажами.
     foreignKey({
       columns: [table.sceneId],
       foreignColumns: [scenes.id],
@@ -251,6 +258,10 @@ export const sceneCharacters = sqliteTable(
  * `scene_assets` — ассеты, используемые сценой (§4.10).
  *
  * `ON DELETE RESTRICT` не позволяет удалить ассет, пока он связан со сценой.
+ *
+ * Два внешних ключа на `scenes` — не дублирование: составной
+ * (`project_id`, `scene_id`) проверяет границу проекта, простой (`scene_id`)
+ * даёт каскадное удаление связей вместе со сценой (ADR-033, ADR-039).
  */
 export const sceneAssets = sqliteTable(
   'scene_assets',
@@ -264,6 +275,7 @@ export const sceneAssets = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.sceneId, table.assetId] }),
     index('idx_scene_assets_asset').on(table.assetId),
+    // Граница проекта: строка связи принадлежит проекту своей сцены.
     foreignKey({
       columns: [table.projectId, table.sceneId],
       foreignColumns: [scenes.projectId, scenes.id],
@@ -271,6 +283,7 @@ export const sceneAssets = sqliteTable(
     })
       .onDelete('cascade')
       .onUpdate('no action'),
+    // Каскад: удаление сцены уносит её связи с ассетами.
     foreignKey({
       columns: [table.sceneId],
       foreignColumns: [scenes.id],

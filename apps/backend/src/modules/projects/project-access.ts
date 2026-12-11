@@ -4,6 +4,11 @@
  * Модули эпизодов, сцен и персонажей должны знать, что проект существует и не
  * архивирован (ADR-038). Им нужен только статус, поэтому зависимость узкая:
  * чтение проекта не открывает доступ к остальным его сущностям.
+ *
+ * Политика доступа к архивному проекту едина для всех модулей (ADR-058):
+ * чтение разрешено, запись запрещена. Поэтому чтение проверяет только
+ * существование проекта (`requireReadableProject`), а запись — активный
+ * статус (`requireActiveProject`).
  */
 import type { ProjectStatus } from '@mig-studio/shared';
 import type { TransactionClient } from '@mig-studio/database';
@@ -22,6 +27,20 @@ export function readProjectStatus(
     throw new DomainError('NOT_FOUND');
   }
   return status;
+}
+
+/**
+ * Проверяет, что проект существует и доступен для чтения.
+ *
+ * Архивный проект читается: архив означает «сделано, но не в работе», а не
+ * «недоступно». Политика одинакова для всех модулей (ADR-058).
+ */
+export function requireReadableProject(
+  reader: ProjectStatusReader,
+  executor: TransactionClient,
+  projectId: string,
+): void {
+  readProjectStatus(reader, executor, projectId);
 }
 
 /**

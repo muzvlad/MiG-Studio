@@ -13,6 +13,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { DomainError } from '../domain-error.js';
+
 /** Спецификация запуска процесса worker'а. */
 export interface WorkerLaunchSpec {
   /** Исполняемый файл: путь к программе, а не shell-команда. */
@@ -112,6 +114,9 @@ export function createMediaWorkerDescriptor(): WorkerDescriptor {
  * `MIG_MEDIA_WORKER_PATH` имеет приоритет: пользователь может указать
  * собранный worker'а в другом месте. Иначе entrypoint ищется в корне
  * workspace по соседнему каталогу `workers/media-worker`.
+ *
+ * Отсутствие worker'а — доменный отказ с известным кодом: причина попадает в
+ * журнал как доменная ошибка, а не как «неизвестная» (ADR-058).
  */
 export function resolveMediaWorkerEntry(): string {
   const override = process.env[MEDIA_WORKER_PATH_ENV];
@@ -121,12 +126,16 @@ export function resolveMediaWorkerEntry(): string {
 
   const workspaceRoot = findWorkspaceRoot();
   if (workspaceRoot === null) {
-    throw new Error('не удалось определить корень workspace для запуска worker\'а');
+    throw new DomainError('RENDER_ADAPTER_UNAVAILABLE', {
+      message: 'Не удалось определить корень workspace для запуска worker\'а.',
+    });
   }
 
   const entry = join(workspaceRoot, 'workers', 'media-worker', 'dist', 'index.js');
   if (!existsSync(entry)) {
-    throw new Error('worker не собран: выполните `npm run build --workspace @mig-studio/media-worker`');
+    throw new DomainError('RENDER_ADAPTER_UNAVAILABLE', {
+      message: 'worker не собран: выполните `npm run build --workspace @mig-studio/media-worker`',
+    });
   }
   return entry;
 }

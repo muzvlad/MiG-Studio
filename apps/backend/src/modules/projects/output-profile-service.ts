@@ -22,7 +22,7 @@ import type {
   OutputProfileUpdateRequest,
 } from '@mig-studio/contracts';
 import { reframePolicySchema, subtitleSettingsSchema } from '@mig-studio/contracts';
-import { withTransaction, type DatabaseClient } from '@mig-studio/database';
+import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
 import type {
   OutputProfileAspectRatio,
   OutputProfileRole,
@@ -32,7 +32,7 @@ import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
 import { DomainError } from '../domain-error.js';
 import type { AuditModule } from '../audit/audit-module.js';
-import { requireActiveProject } from './project-access.js';
+import { requireActiveProject, requireReadableProject } from './project-access.js';
 import type { OutputProfileRecord, OutputProfileRepository } from './output-profile-repository.js';
 import type { ProductionSettingsRepository } from './production-settings-repository.js';
 import type { ProjectStatusReader } from './project-repository.js';
@@ -57,10 +57,28 @@ export interface OutputProfileServiceOptions {
   readonly outputProfiles: OutputProfileRepository;
   readonly productionSettings: ProductionSettingsRepository;
   readonly projects: ProjectStatusReader;
+  /** Чтение ссылок эпизодов на роль профиля выдачи. */
+  readonly episodeUsage: EpisodeProfileUsageReader;
   readonly audit: AuditModule;
   readonly clock: Clock;
   /** Подменяемый генератор идентификатора для детерминированных тестов. */
   readonly generateId?: () => string;
+}
+
+/**
+ * Узкий порт чтения ссылок эпизодов на роль профиля выдачи.
+ *
+ * Эпизод хранит роль, а не идентификатор профиля: активный профиль роли в
+ * проекте один, поэтому архивирование профиля ломает все эпизоды этой роли.
+ * Порт объявлен в модуле проектов, реализация — в модуле эпизодов.
+ */
+export interface EpisodeProfileUsageReader {
+  /** Возвращает число эпизодов проекта, ссылающихся на роль. */
+  countEpisodesByProfileRole(
+    executor: TransactionClient,
+    projectId: string,
+    role: string,
+  ): number;
 }
 
 /** Сервис профилей выдачи. */
@@ -107,15 +125,17 @@ export function createOutputProfileService(
 
   return {
     list(projectId: string): OutputProfileResponse[] {
-      return withTransaction(options.client, (tx) =>
-        options.outputProfiles.listByProject(tx, projectId).map(toOutputProfileResponse),
-      );
+      return withTransaction(options.client, (tx) => {
+        requireReadableProject(options.projects, tx, projectId);
+        return options.outputProfiles.listByProject(tx, projectId).map(toOutputProfileResponse);
+      });
     },
 
     get(projectId: string, profileId: string): OutputProfileResponse {
-      return withTransaction(options.client, (tx) =>
-        toOutputProfileResponse(requireProfile(options.outputProfiles, tx, projectId, profileId)),
-      );
+      return withTransaction(options.client, (tx) => {
+        requireReadableProject(options.projects, tx, projectId);
+        return toOutputProfileResponse(requireProfile(options.outputProfiles, tx, projectId, profileId));
+      });
     },
 
     create(projectId: string, input: OutputProfileCreateRequest): OutputProfileResponse {
@@ -300,6 +320,21 @@ export function createOutputProfileService(
           const profile = requireProfile(options.outputProfiles, tx, projectId, profileId);
           if (profile.status === 'archived') {
             return toOutputProfileResponse(profile);
+          }
+
+          // Архивирование профиля, на который ссылается эпизод, оставляет
+          // эпизод без активного профиля своей роли: правка эпизода и
+          // постановка задачи перестают работать. Отказ понятнее поломки
+          // (ADR-058).
+          const usage = options.episodeUsage.countEpisodesByProfileRole(
+            tx,
+            projectId,
+            profile.role,
+          );
+          if (usage > 0) {
+            throw new DomainError('OUTPUT_PROFILE_IN_USE', {
+              details: { profileId, role: profile.role, episodeCount: usage },
+            });
           }
 
           options.outputProfiles.archive(tx, profileId, now);

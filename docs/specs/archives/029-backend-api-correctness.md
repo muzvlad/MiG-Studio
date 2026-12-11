@@ -1,6 +1,7 @@
 # Спецификация 029: Корректность доменных ответов backend API
 
-Статус: к выполнению (10.12.2026).
+Статус: выполнено (11.12.2026). Реализация: ADR-058, REQ-50, R-93,
+`docs/TEST_SPECIFICATION.md` TC-21-01…TC-21-06.
 
 Основание: код-ревью `docs/reports/CODE_REVIEW_2026-12-10.md` §3.16 (P2), §3.17
 (P2), §3.18 (шесть находок). Требования: `docs/ARCHITECTURE.md` §6.2 (REST API),
@@ -273,3 +274,35 @@ const rasterChanged =
 2. Что делать с эпизодом, у которого профиль роли архивирован: запрещать
    архивирование, переводить эпизод в отдельное состояние или оставлять
    как есть.
+
+## Результат выполнения (11.12.2026)
+
+Оба открытых вопроса закрыты консервативными решениями, не требующими
+изменения модели данных:
+
+- архивный проект читается во всех модулях, запись запрещена
+  (`requireReadableProject` на чтении, `requireActiveProject` на записи);
+- используемый профиль выдачи не архивируется: отказ `OUTPUT_PROFILE_IN_USE`
+  вместо отдельного состояния эпизода «профиль отсутствует».
+
+Реализовано:
+
+| Находка | Изменение |
+|---|---|
+| 1 | `episode-service.update` проверяет роль только при фактическом назначении; `output-profile-service.archive` считает ссылки эпизодов по роли (`EpisodeRepository.countByProfileRole`) и отклоняет архивирование `OUTPUT_PROFILE_IN_USE`; код добавлен в `packages/contracts/src/errors.ts`, `apps/backend/src/http/error-mapper.ts` и `docs/ARCHITECTURE.md` §6.3 |
+| 2 | `scene-service.update` отвечает сохранённым значением (`mergeSceneMetadata`), `changedFields` считается по факту изменения; сравнение JSON по содержимому — `apps/backend/src/infrastructure/json-equality.ts` |
+| 3 | Проверка существования проекта на чтении через `requireReadableProject` во всех модулях: `projects`, `episodes`, `scenes`, `characters/canonical`, `output-profiles`, `assets` |
+| 4 | `assertMasterFormatImmutable` сравнивает переданный растр с текущими значениями настроек |
+| 5 | `file-response.ts` читает размер через `readFileSize`: `ENOENT`/`ENOTDIR` дают `NOT_FOUND` (HTTP 404) |
+| 6 | `SAFE_MESSAGES` в `apps/backend/src/http/error-mapper.ts` содержит одну запись на строку |
+| 7 | `worker-registry.ts` бросает `DomainError('RENDER_ADAPTER_UNAVAILABLE')` |
+| 8 | `packages/database/src/schema/content-scope.ts`: добавлены поясняющие комментарии к дубльным внешним ключам `scene_characters` и `scene_assets`; схема не менялась |
+
+Проверки: `tests/episode-profile-validation.test.mjs`,
+`tests/scene-update-response.test.mjs`,
+`tests/project-archive-read-policy.test.mjs`,
+`tests/production-settings-idempotent-patch.test.mjs`,
+`tests/file-response-missing.test.mjs`. Полный прогон: 410 pass / 0 fail /
+1 skipped (411), `node scripts/workspace-tasks.mjs build` — 9/9,
+`node scripts/workspace-tasks.mjs typecheck` — 9/9,
+`node scripts/check-dependency-boundaries.mjs` — 11/11.

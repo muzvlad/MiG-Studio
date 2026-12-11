@@ -24,6 +24,19 @@ export interface EpisodeRepository {
   ): EpisodeRecord | null;
   /** Возвращает эпизоды проекта. */
   listByProject(executor: TransactionClient, projectId: string): EpisodeRecord[];
+  /**
+   * Считает эпизоды проекта, ссылающиеся на роль профиля выдачи.
+   *
+   * Роль, а не профиль: эпизод хранит роль (`primary_profile_role`,
+   * `secondary_profile_role`), а активный профиль роли в проекте один.
+   * Подсчёт выполняется в SQL, чтобы проверка использования профиля не
+   * читала всю коллекцию эпизодов (ADR-058).
+   */
+  countByProfileRole(
+    executor: TransactionClient,
+    projectId: string,
+    role: string,
+  ): number;
   /** Обновляет эпизод. */
   update(
     executor: TransactionClient,

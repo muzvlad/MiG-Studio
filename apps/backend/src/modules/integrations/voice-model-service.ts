@@ -17,7 +17,7 @@ import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
 import { DomainError } from '../domain-error.js';
 import type { AuditModule } from '../audit/audit-module.js';
-import { requireActiveProject, readProjectStatus } from '../projects/project-access.js';
+import { requireActiveProject, requireReadableProject } from '../projects/project-access.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
 import type { VoiceModelRecord, VoiceModelRepository } from './voice-model-repository.js';
 
@@ -78,8 +78,8 @@ export function createVoiceModelService(options: VoiceModelServiceOptions): Voic
       const projectId = query.projectId;
       if (projectId !== undefined) {
         withTransaction(options.client, (tx) => {
-          // project must exist; archived is readable
-          readProjectStatus(options.projects, tx, projectId);
+          // Проект должен существовать; архивный проект читается.
+          requireReadableProject(options.projects, tx, projectId);
         });
       }
       const items = withTransaction(options.client, (tx) =>

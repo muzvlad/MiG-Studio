@@ -17,6 +17,8 @@
 import { createReadStream, statSync } from 'node:fs';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { DomainError } from '../modules/domain-error.js';
+
 /** Параметры ответа с файлом. */
 export interface FileResponseOptions {
   readonly contentType: string;
@@ -27,6 +29,8 @@ export interface FileResponseOptions {
  * Отправляет файл целиком или запрошенный диапазон.
  *
  * Размер файла определяется на диске: клиент не может указать длину ответа.
+ * Отсутствующий файл — доменный отказ `404 NOT_FOUND`: пользователь удалил
+ * результат, карантин очищен или файл перемещён, и это не сбой сервера.
  */
 export function sendFileWithRange(
   request: FastifyRequest,
@@ -34,7 +38,7 @@ export function sendFileWithRange(
   path: string,
   options: FileResponseOptions,
 ): FastifyReply {
-  const size = statSync(path).size;
+  const size = readFileSize(path);
   const range = readRange(request.headers.range, size);
 
   reply.header('accept-ranges', 'bytes');
@@ -56,6 +60,23 @@ export function sendFileWithRange(
   reply.header('content-length', String(range.end - range.start + 1));
   reply.header('content-range', `bytes ${range.start}-${range.end}/${size}`);
   return reply.send(createReadStream(path, { start: range.start, end: range.end }));
+}
+
+/**
+ * Читает размер файла на диске.
+ *
+ * Исчезнувший путь — `404`, остальные ошибки чтения остаются сбоем сервера.
+ */
+function readFileSize(path: string): number {
+  try {
+    return statSync(path).size;
+  } catch (error: unknown) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new DomainError('NOT_FOUND');
+    }
+    throw error;
+  }
 }
 
 /**

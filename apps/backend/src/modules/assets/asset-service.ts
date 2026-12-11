@@ -21,7 +21,7 @@ import type { Clock } from '../../infrastructure/clock.js';
 import type { AuditModule } from '../audit/audit-module.js';
 import { DomainError } from '../domain-error.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
-import { requireActiveProject } from '../projects/project-access.js';
+import { requireActiveProject, requireReadableProject } from '../projects/project-access.js';
 import { parseAssetMetadata, serializeAssetMetadata } from './asset-metadata.js';
 import type {
   AssetRecord,
@@ -132,7 +132,7 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
   return {
     list(projectId: string, query: AssetListQuery): AssetResponse[] {
       return withTransaction(options.client, (tx) => {
-        requireActiveProject(options.projects, tx, projectId);
+        requireReadableProject(options.projects, tx, projectId);
 
         const records = options.assets.listByProject(tx, projectId, {
           ...(query.category === undefined ? {} : { category: query.category }),
@@ -171,6 +171,7 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
     get(assetId: string): AssetResponse {
       return withTransaction(options.client, (tx) => {
         const asset = requireAsset(tx, assetId);
+        requireReadableProject(options.projects, tx, asset.projectId);
         const links = readRevisionSuccessors(tx, asset.projectId, [asset.id]);
         return buildResponse(asset, links, readSceneIds(tx, asset.id));
       });

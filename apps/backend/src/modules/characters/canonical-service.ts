@@ -46,7 +46,7 @@ import type { AuditModule } from '../audit/audit-module.js';
 import { DomainError } from '../domain-error.js';
 import type { AssetRepository } from '../assets/asset-repository.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
-import { requireActiveProject } from '../projects/project-access.js';
+import { requireActiveProject, requireReadableProject } from '../projects/project-access.js';
 import type { CharacterRepository } from './character-repository.js';
 import type {
   CanonicalAssetRecord,
@@ -294,7 +294,7 @@ export function createCanonicalService(options: CanonicalServiceOptions): Canoni
   return {
     listByProject(projectId: string): CanonicalAssetResponse[] {
       return withTransaction(options.client, (tx) => {
-        requireActiveProject(options.projects, tx, projectId);
+        requireReadableProject(options.projects, tx, projectId);
 
         const assets = options.canonical.listAssetsByProject(tx, projectId);
         const data = readAssetsData(tx, assets);
@@ -313,6 +313,7 @@ export function createCanonicalService(options: CanonicalServiceOptions): Canoni
     get(canonicalAssetId: string): CanonicalAssetResponse {
       return withTransaction(options.client, (tx) => {
         const asset = requireCanonicalAsset(tx, canonicalAssetId);
+        requireReadableProject(options.projects, tx, asset.projectId);
         const data = readAssetsData(tx, [asset]);
 
         return buildResponse(

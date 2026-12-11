@@ -61,6 +61,7 @@ export {
   assertProjectStatus,
   readProjectStatus,
   requireActiveProject,
+  requireReadableProject,
 } from './project-access.js';
 
 export {

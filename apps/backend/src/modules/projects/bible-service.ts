@@ -13,7 +13,7 @@ import { toIsoTimestamp } from '../../infrastructure/clock.js';
 import { DomainError } from '../domain-error.js';
 import type { AuditModule } from '../audit/audit-module.js';
 import type { BibleRepository } from './bible-repository.js';
-import { requireActiveProject, readProjectStatus } from './project-access.js';
+import { requireActiveProject, requireReadableProject } from './project-access.js';
 import type { ProjectStatusReader } from './project-repository.js';
 
 /** Зависимости сервиса Bible. */
@@ -38,7 +38,7 @@ export function createBibleService(options: BibleServiceOptions): BibleService {
   return {
     get(projectId: string): BibleResponse {
       return withTransaction(options.client, (tx) => {
-        readProjectStatus(options.projects, tx, projectId);
+        requireReadableProject(options.projects, tx, projectId);
         const bible = options.bible.findByProject(tx, projectId);
         if (bible === null) {
           throw new DomainError('NOT_FOUND');

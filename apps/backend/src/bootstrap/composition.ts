@@ -546,6 +546,10 @@ export function createBackendComposition(
       outputProfiles: outputProfileRepository,
       productionSettings: productionSettingsRepository,
       projects: projectRepository,
+      episodeUsage: {
+        countEpisodesByProfileRole: (executor, projectId, role) =>
+          episodeRepository.countByProfileRole(executor, projectId, role),
+      },
       audit,
       clock: options.clock,
     }),

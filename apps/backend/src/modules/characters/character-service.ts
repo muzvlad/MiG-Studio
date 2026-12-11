@@ -17,7 +17,7 @@ import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
 import { DomainError } from '../domain-error.js';
 import type { AuditModule } from '../audit/audit-module.js';
-import { requireActiveProject } from '../projects/project-access.js';
+import { requireActiveProject, requireReadableProject } from '../projects/project-access.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
 import type { CharacterRecord, CharacterRepository } from './character-repository.js';
 
@@ -50,15 +50,18 @@ export function createCharacterService(options: CharacterServiceOptions): Charac
 
   return {
     listByProject(projectId: string): CharacterResponse[] {
-      return withTransaction(options.client, (tx) =>
-        options.characters.listByProject(tx, projectId).map(toCharacterResponse),
-      );
+      return withTransaction(options.client, (tx) => {
+        requireReadableProject(options.projects, tx, projectId);
+        return options.characters.listByProject(tx, projectId).map(toCharacterResponse);
+      });
     },
 
     get(characterId: string): CharacterResponse {
-      return withTransaction(options.client, (tx) =>
-        toCharacterResponse(requireCharacter(options.characters, tx, characterId)),
-      );
+      return withTransaction(options.client, (tx) => {
+        const character = requireCharacter(options.characters, tx, characterId);
+        requireReadableProject(options.projects, tx, character.projectId);
+        return toCharacterResponse(character);
+      });
     },
 
     create(projectId: string, input: CharacterCreateRequest): CharacterResponse {
