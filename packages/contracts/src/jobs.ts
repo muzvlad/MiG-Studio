@@ -237,12 +237,16 @@ export const jobListResponseSchema = z.object({
 /** Ответ на `GET /jobs`: список задач. */
 export type JobListResponse = z.infer<typeof jobListResponseSchema>;
 
-/** Ответ на `GET /jobs/:jobId/logs`: список записей журнала. */
+/** Ответ на `GET /jobs/:jobId/logs`: страница записей журнала. */
 export const jobLogListResponseSchema = z.object({
   items: z.array(jobLogResponseSchema),
+  /** Есть ли записи старше возвращённой страницы. */
+  hasMore: z.boolean(),
+  /** Курсор подгрузки истории: идентификатор самой старой записи страницы. */
+  nextBefore: z.number().int().min(1).nullable(),
 });
 
-/** Ответ на `GET /jobs/:jobId/logs`: список записей журнала. */
+/** Ответ на `GET /jobs/:jobId/logs`: страница записей журнала. */
 export type JobLogListResponse = z.infer<typeof jobLogListResponseSchema>;
 
 /** Ответ на `GET /jobs/:jobId/attempts`: список попыток. */

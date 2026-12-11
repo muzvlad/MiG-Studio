@@ -4,10 +4,13 @@
  * Композиция повторяется на всех страницах: загрузка, пустой результат,
  * доменная ошибка и недоступность backend. Помощник скрывает повторение, но
  * не владение состоянием: данные остаются у вызывающей страницы (§5.3).
+ *
+ * Отмена запроса не считается отказом: она переводит блок в состояние
+ * «загрузка», а не в «ошибка» (ADR-059).
  */
 import { onScopeDispose, ref, shallowRef, type Ref } from 'vue';
 
-import { ApiError, BACKEND_UNAVAILABLE_CODE, toApiError } from './errors';
+import { ApiError, BACKEND_UNAVAILABLE_CODE, REQUEST_ABORTED_CODE, toApiError } from './errors';
 
 /** Состояние загруженного блока. */
 export type ResourceState = 'loading' | 'ready' | 'empty' | 'error' | 'offline';
@@ -55,10 +58,11 @@ export function useResource<T>(options: ResourceOptions<T>): Resource<T> {
       data.value = value;
       state.value = options.isEmpty?.(value) === true ? 'empty' : 'ready';
     } catch (caught: unknown) {
-      if (isAbort(caught)) {
+      const apiError = toApiError(caught);
+      if (apiError.code === REQUEST_ABORTED_CODE) {
+        // Отмена — не отказ: состояние блока не меняется.
         return;
       }
-      const apiError = toApiError(caught);
       error.value = apiError;
       state.value = apiError.code === BACKEND_UNAVAILABLE_CODE ? 'offline' : 'error';
     }
@@ -69,9 +73,4 @@ export function useResource<T>(options: ResourceOptions<T>): Resource<T> {
   });
 
   return { state, error, data, reload };
-}
-
-/** Проверяет, что запрос был отменён самим приложением. */
-function isAbort(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError';
 }

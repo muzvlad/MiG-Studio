@@ -76,7 +76,7 @@ import {
   type HealthResponse,
   type JobAttemptResponse,
   type JobCreateRequest,
-  type JobLogResponse,
+  type JobLogListResponse,
   type JobResponse,
   type OutputProfileCreateRequest,
   type OutputProfileResponse,
@@ -106,13 +106,33 @@ import {
 } from '@mig-studio/contracts';
 import { z } from 'zod';
 
-import { ApiError, CONTRACT_MISMATCH_CODE, parseErrorResponse, toApiError } from './errors';
+import {
+  ApiError,
+  BACKEND_UNAVAILABLE_CODE,
+  CONTRACT_MISMATCH_CODE,
+  TransportError,
+  createAbortError,
+  isAbortError,
+  parseErrorResponse,
+  toApiError,
+} from './errors';
+
+/** Предел ожидания запроса по умолчанию, миллисекунды. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
 export interface ApiClientOptions {
   /** Базовый URL API. Пустая строка — same-origin. */
   readonly baseUrl: string;
   /** Подменяемая реализация `fetch` для тестов. */
   readonly fetchImpl?: typeof fetch;
+  /**
+   * Предел ожидания запроса в миллисекундах.
+   *
+   * Зависший backend не должен оставлять страницу без состояния и кнопки
+   * «повторить». Значение `0` отключает предел: его используют операции,
+   * время которых определяет содержимое, а не клиент (импорт файлов).
+   */
+  readonly requestTimeoutMs?: number;
 }
 
 /** Фильтр списка задач. */
@@ -141,6 +161,26 @@ export interface AssetImportOptions {
   readonly category?: string;
   readonly episodeId?: string;
   readonly description?: string;
+  /** Сигнал отмены загрузки: отмена прерывает передачу файлов. */
+  readonly signal?: AbortSignal;
+  /** Отчёт о прогрессе загрузки. */
+  readonly onProgress?: (progress: AssetImportProgress) => void;
+}
+
+/** Прогресс загрузки файлов импорта. */
+export interface AssetImportProgress {
+  /** Сколько байт отправлено. */
+  readonly loadedBytes: number;
+  /** Размер отправляемого объёма; `null` — размер неизвестен. */
+  readonly totalBytes: number | null;
+}
+
+/** Параметры страницы журнала задачи. */
+export interface JobLogListOptions {
+  /** Предел числа записей в ответе. */
+  readonly limit?: number;
+  /** Курсор: читать записи старше указанного идентификатора. */
+  readonly before?: number;
 }
 
 /** Клиент API студии. */
@@ -299,7 +339,11 @@ export interface ApiClient {
   enqueueJob(input: JobCreateRequest): Promise<JobResponse>;
   listJobs(filter?: JobListFilter, signal?: AbortSignal): Promise<JobResponse[]>;
   getJob(jobId: string, signal?: AbortSignal): Promise<JobResponse>;
-  listJobLogs(jobId: string, signal?: AbortSignal): Promise<JobLogResponse[]>;
+  listJobLogs(
+    jobId: string,
+    options?: JobLogListOptions,
+    signal?: AbortSignal,
+  ): Promise<JobLogListResponse>;
   listJobAttempts(jobId: string, signal?: AbortSignal): Promise<JobAttemptResponse[]>;
   cancelJob(jobId: string): Promise<JobResponse>;
 
@@ -314,6 +358,7 @@ export interface ApiClient {
 export function createApiClient(options: ApiClientOptions): ApiClient {
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
   async function request<T>(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
@@ -330,36 +375,79 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers['content-type'] = 'application/json';
     }
 
-    const request: RequestInit = { method, headers };
+    const init: RequestInit = { method, headers };
     if (body !== undefined) {
-      request.body = JSON.stringify(body);
-    }
-    if (signal !== undefined) {
-      request.signal = signal;
+      init.body = JSON.stringify(body);
     }
 
-    let response: Response;
+    // Собственный контроллер связывает предел ожидания с отменой вызывающего:
+    // запрос прерывается и по таймауту, и по сигналу страницы.
+    const controller = new AbortController();
+    const detach = linkAbortSignal(signal, controller);
+    let timedOut = false;
+    const timer =
+      requestTimeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, requestTimeoutMs)
+        : null;
+
     try {
-      response = await fetchImpl(`${baseUrl}${path}`, request);
-    } catch (error: unknown) {
-      throw toApiError(error);
-    }
-
-    const payload = await readPayload(response);
-
-    if (!response.ok) {
-      throw parseErrorResponse(response.status, payload);
-    }
-
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) {
-      throw new ApiError({
-        code: CONTRACT_MISMATCH_CODE,
-        message: 'Ответ сервера не соответствует контракту API.',
-        status: response.status,
+      const { response, payload } = await readResponse(`${baseUrl}${path}`, {
+        ...init,
+        signal: controller.signal,
       });
+
+      if (!response.ok) {
+        throw parseErrorResponse(response.status, payload);
+      }
+
+      const parsed = schema.safeParse(payload);
+      if (!parsed.success) {
+        throw new ApiError({
+          code: CONTRACT_MISMATCH_CODE,
+          message: 'Ответ сервера не соответствует контракту API.',
+          status: response.status,
+        });
+      }
+      return parsed.data;
+    } catch (error: unknown) {
+      if (timedOut && isAbortError(error)) {
+        throw new ApiError({
+          code: BACKEND_UNAVAILABLE_CODE,
+          message: `Backend не ответил за ${formatTimeout(requestTimeoutMs)}.`,
+          status: 0,
+        });
+      }
+      throw toApiError(error);
+    } finally {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      detach();
     }
-    return parsed.data;
+  }
+
+  /**
+   * Читает ответ и тело, отделяя сетевую ошибку от ошибок разбора.
+   *
+   * Ошибка транспорта помечается `TransportError`: её код — «backend
+   * недоступен», а не «ошибка в коде интерфейса».
+   */
+  async function readResponse(
+    url: string,
+    init: RequestInit,
+  ): Promise<{ readonly response: Response; readonly payload: unknown }> {
+    try {
+      const response = await fetchImpl(url, init);
+      return { response, payload: await readPayload(response) };
+    } catch (error: unknown) {
+      if (isAbortError(error)) {
+        throw error;
+      }
+      throw new TransportError(error);
+    }
   }
 
   /**
@@ -368,6 +456,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
    * Тело уходит multipart-потоком: браузер сам собирает `FormData`, поэтому
    * заголовок `content-type` с границей не выставляется вручную. Параметры
    * импорта передаются в query-строке — их порядок не зависит от файлов.
+   *
+   * Загрузка идёт через `XMLHttpRequest`: `fetch` не сообщает прогресс
+   * отправки, а импорт — самая тяжёлая операция студии (до 1 ГБ на файл).
+   * Общий предел ожидания к загрузке не применяется: её время определяет
+   * скорость диска, а не клиент.
    */
   async function uploadAssets(
     projectId: string,
@@ -390,27 +483,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     }
     const query = params.toString();
 
-    const init: RequestInit = {
-      method: 'POST',
-      headers: { accept: 'application/json', 'x-mig-request': '1' },
-      body: form,
-    };
+    const raw = await sendUpload(
+      `${baseUrl}/api/v1/projects/${encodeURIComponent(projectId)}/assets/import${
+        query === '' ? '' : `?${query}`
+      }`,
+      form,
+      options,
+    );
 
-    let response: Response;
-    try {
-      response = await fetchImpl(
-        `${baseUrl}/api/v1/projects/${encodeURIComponent(projectId)}/assets/import${
-          query === '' ? '' : `?${query}`
-        }`,
-        init,
-      );
-    } catch (error: unknown) {
-      throw toApiError(error);
-    }
-
-    const payload = await readPayload(response);
-    if (!response.ok) {
-      throw parseErrorResponse(response.status, payload);
+    const payload = parsePayload(raw.body);
+    if (raw.status < 200 || raw.status >= 300) {
+      throw parseErrorResponse(raw.status, payload);
     }
 
     const parsed = assetImportResponseSchema.safeParse(payload);
@@ -418,7 +501,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       throw new ApiError({
         code: CONTRACT_MISMATCH_CODE,
         message: 'Ответ сервера не соответствует контракту API.',
-        status: response.status,
+        status: raw.status,
       });
     }
     return parsed.data;
@@ -775,16 +858,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     getJob: (jobId, signal) =>
       request('GET', `/api/v1/jobs/${encodeURIComponent(jobId)}`, jobResponseSchema, undefined, signal),
-    listJobLogs: async (jobId, signal) => {
-      const envelope = await request(
+    listJobLogs: (jobId, options, signal) =>
+      request(
         'GET',
-        `/api/v1/jobs/${encodeURIComponent(jobId)}/logs`,
+        `/api/v1/jobs/${encodeURIComponent(jobId)}/logs${buildJobLogQuery(options)}`,
         jobLogListResponseSchema,
         undefined,
         signal,
-      );
-      return envelope.items;
-    },
+      ),
     listJobAttempts: async (jobId, signal) => {
       const envelope = await request(
         'GET',
@@ -821,7 +902,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
 /** Читает тело ответа: JSON либо пустой текст. */
 async function readPayload(response: Response): Promise<unknown> {
-  const text = await response.text();
+  return parsePayload(await response.text());
+}
+
+/** Разбирает тело ответа: JSON либо пустой текст. */
+function parsePayload(text: string): unknown {
   if (text.trim() === '') {
     return null;
   }
@@ -830,6 +915,25 @@ async function readPayload(response: Response): Promise<unknown> {
   } catch {
     return text;
   }
+}
+
+/**
+ * Связывает сигнал вызывающего с контроллером запроса.
+ *
+ * Возвращает функцию отвязки: слушатель не должен оставаться на сигнале
+ * после завершения запроса.
+ */
+function linkAbortSignal(source: AbortSignal | undefined, target: AbortController): () => void {
+  if (source === undefined) {
+    return () => {};
+  }
+  if (source.aborted) {
+    target.abort();
+    return () => {};
+  }
+  const onAbort = (): void => target.abort();
+  source.addEventListener('abort', onAbort, { once: true });
+  return () => source.removeEventListener('abort', onAbort);
 }
 
 /** Собирает query-строку фильтра списка задач. */
@@ -854,6 +958,83 @@ function buildQuery(filter: JobListFilter | undefined): string {
 
   const query = params.toString();
   return query === '' ? '' : `?${query}`;
+}
+
+/** Собирает query-строку страницы журнала задачи. */
+function buildJobLogQuery(options: JobLogListOptions | undefined): string {
+  if (options === undefined) {
+    return '';
+  }
+
+  const params = new URLSearchParams();
+  if (options.limit !== undefined) {
+    params.set('limit', String(options.limit));
+  }
+  if (options.before !== undefined) {
+    params.set('before', String(options.before));
+  }
+
+  const query = params.toString();
+  return query === '' ? '' : `?${query}`;
+}
+
+/**
+ * Отправляет multipart через `XMLHttpRequest`.
+ *
+ * Транспорт выбран ради прогресса отправки: `fetch` его не сообщает.
+ * Отмена сигнала прерывает передачу, а сетевая ошибка даёт отказ
+ * «backend недоступен».
+ */
+function sendUpload(
+  url: string,
+  form: FormData,
+  options: AssetImportOptions,
+): Promise<{ readonly status: number; readonly body: string }> {
+  return new Promise((resolve, reject) => {
+    if (options.signal?.aborted === true) {
+      reject(createAbortError());
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader('accept', 'application/json');
+    xhr.setRequestHeader('x-mig-request', '1');
+
+    const detach = (): void => options.signal?.removeEventListener('abort', onAbort);
+    const onAbort = (): void => xhr.abort();
+
+    if (xhr.upload !== undefined) {
+      xhr.upload.onprogress = (event: ProgressEvent): void => {
+        options.onProgress?.({
+          loadedBytes: event.loaded,
+          totalBytes: event.lengthComputable ? event.total : null,
+        });
+      };
+    }
+
+    xhr.onload = (): void => {
+      detach();
+      resolve({ status: xhr.status, body: xhr.responseText });
+    };
+    xhr.onerror = (): void => {
+      detach();
+      reject(
+        new ApiError({
+          code: BACKEND_UNAVAILABLE_CODE,
+          message: 'Backend недоступен: проверьте, что процесс студии запущен.',
+          status: 0,
+        }),
+      );
+    };
+    xhr.onabort = (): void => {
+      detach();
+      reject(createAbortError());
+    };
+
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+    xhr.send(form);
+  });
 }
 
 /** Собирает query-строку фильтра каталога ассетов. */
@@ -884,4 +1065,12 @@ function buildAssetQuery(filter: AssetListFilter | undefined): string {
 
   const query = params.toString();
   return query === '' ? '' : `?${query}`;
+}
+
+/** Форматирует предел ожидания для сообщения об отказе. */
+function formatTimeout(timeoutMs: number): string {
+  if (timeoutMs < 1000) {
+    return `${timeoutMs} мс`;
+  }
+  return `${Math.round(timeoutMs / 1000)} с`;
 }

@@ -16,7 +16,8 @@ import { ASSET_CATEGORY_VALUES, APPROVAL_STATUS_VALUES } from '@mig-studio/share
 
 import { useStudioApi } from '../../shared/api/use-api';
 import { useResource } from '../../shared/api/use-resource';
-import { ApiError, toApiError } from '../../shared/api/errors';
+import { ApiError, REQUEST_ABORTED_CODE, toApiError } from '../../shared/api/errors';
+import { formatBytes } from '../../shared/format-bytes';
 import { useStudioStore } from '../../shared/state/studio';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
@@ -90,6 +91,10 @@ const importFiles = ref<File[]>([]);
 const importing = ref<boolean>(false);
 const importError = ref<ApiError | null>(null);
 const importNotice = ref<string>('');
+/** Отправлено байт текущего импорта. */
+const importLoadedBytes = ref<number>(0);
+/** Контроллер отмены текущего импорта. */
+let importController: AbortController | null = null;
 
 const busyAssetId = ref<string | null>(null);
 const actionError = ref<ApiError | null>(null);
@@ -101,6 +106,14 @@ const selectedFileCount = computed<number>(() => importFiles.value.length);
 const selectedBytes = computed<number>(() =>
   importFiles.value.reduce((total, file) => total + file.size, 0),
 );
+
+/** Доля отправленного объёма в процентах. */
+const importProgressPercent = computed<number>(() => {
+  if (selectedBytes.value === 0) {
+    return 0;
+  }
+  return Math.min(100, Math.round((importLoadedBytes.value / selectedBytes.value) * 100));
+});
 
 /** Список файлов, выбранных в поле импорта. */
 function onFilesSelected(event: Event): void {
@@ -132,6 +145,8 @@ async function importSelected(): Promise<void> {
   importing.value = true;
   importError.value = null;
   importNotice.value = '';
+  importLoadedBytes.value = 0;
+  importController = new AbortController();
 
   try {
     const response = await api.importAssets(props.projectId, {
@@ -140,6 +155,10 @@ async function importSelected(): Promise<void> {
       ...(importDescription.value.trim() === ''
         ? {}
         : { description: importDescription.value.trim() }),
+      signal: importController.signal,
+      onProgress: (progress) => {
+        importLoadedBytes.value = progress.loadedBytes;
+      },
     });
 
     const imported = response.items.filter((item) => !item.duplicate).length;
@@ -154,10 +173,24 @@ async function importSelected(): Promise<void> {
     importDescription.value = '';
     await assets.reload();
   } catch (error: unknown) {
-    importError.value = toApiError(error);
+    const apiError = toApiError(error);
+    if (apiError.code === REQUEST_ABORTED_CODE) {
+      // Отмена прерывает передачу файлов: сервер мог успеть сохранить уже
+      // полученную часть, поэтому сообщение говорит об отмене, а не о
+      // «файл не импортирован».
+      importNotice.value = 'Импорт отменён. Уже полученные файлы сервер сохранил или удалил сам.';
+    } else {
+      importError.value = apiError;
+    }
   } finally {
+    importController = null;
     importing.value = false;
   }
+}
+
+/** Прерывает текущий импорт файлов. */
+function cancelImport(): void {
+  importController?.abort();
 }
 
 async function archiveAsset(asset: AssetResponse): Promise<void> {
@@ -193,20 +226,6 @@ function reload(): void {
 /** Возвращает русскую подпись категории ассета. */
 function categoryLabel(value: string): string {
   return CATEGORY_LABELS[value] ?? value;
-}
-
-/** Форматирует размер файла в человекочитаемом виде. */
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} Б`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} КБ`;
-  }
-  if (bytes < 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
-  }
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ГБ`;
 }
 
 onMounted(() => {
@@ -274,7 +293,20 @@ watch(() => props.projectId, reload);
           <button class="studio-button studio-button--primary" type="submit" :disabled="importing">
             {{ importing ? 'Импортирую…' : 'Импортировать' }}
           </button>
+          <button
+            v-if="importing"
+            class="studio-button studio-button--danger"
+            type="button"
+            @click="cancelImport"
+          >
+            Отменить импорт
+          </button>
         </div>
+
+        <p v-if="importing" class="studio-field__hint">
+          Отправлено {{ formatBytes(importLoadedBytes) }} из {{ formatBytes(selectedBytes) }}
+          ({{ importProgressPercent }}%)
+        </p>
 
         <p v-if="importNotice !== ''" class="assets__notice">{{ importNotice }}</p>
 

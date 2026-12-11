@@ -59,5 +59,10 @@ export async function mountWithApi<T extends Component>(
     },
   });
 
-  return mount(host, { attachTo: document.body });
+  return mount(host, {
+    attachTo: document.body,
+    // Компонент маршрутизации в тестах не нужен: ссылки проверяются по
+    // адресу, а не по поведению роутера.
+    global: { stubs: { RouterLink: true } },
+  });
 }

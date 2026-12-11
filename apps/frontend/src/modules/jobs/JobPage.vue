@@ -5,16 +5,20 @@
  * Экран показывает всё, что известно о задаче: состояние, прогресс, попытки
  * (включая fencing token), журнал и опубликованные файлы. Отмену можно
  * запросить только для активной задачи — это ограничение отражает домен.
+ *
+ * Состояние задачи опрашивается часто, журнал — реже: журнал растёт
+ * построчно и читается постранично (ADR-059).
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
-import type { JobAttemptResponse, JobLogResponse, JobResponse } from '@mig-studio/contracts';
+import type { JobAttemptResponse, JobResponse } from '@mig-studio/contracts';
 
 import { useStudioApi } from '../../shared/api/use-api';
 import { useResource } from '../../shared/api/use-resource';
 import { ApiError, toApiError } from '../../shared/api/errors';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
+import { useJobLogs } from './use-job-logs';
 
 const props = defineProps<{
   /** Идентификатор задачи из маршрута. */
@@ -23,32 +27,37 @@ const props = defineProps<{
 
 const api = useStudioApi();
 
+/** Интервал опроса состояния задачи, миллисекунды. */
+const JOB_POLL_INTERVAL_MS = 1500;
+/** Интервал опроса журнала задачи, миллисекунды. */
+const LOG_POLL_INTERVAL_MS = 5000;
+
 interface JobDetails {
   readonly job: JobResponse;
   readonly attempts: JobAttemptResponse[];
-  readonly logs: JobLogResponse[];
 }
 
 const details = useResource<JobDetails>({
   loader: async (signal) => {
-    const [job, attempts, logs] = await Promise.all([
+    const [job, attempts] = await Promise.all([
       api.getJob(props.jobId, signal),
       api.listJobAttempts(props.jobId, signal),
-      api.listJobLogs(props.jobId, signal),
     ]);
-    return { job, attempts, logs };
+    return { job, attempts };
   },
 });
+
+const jobLogs = useJobLogs(() => props.jobId);
 
 const { state: detailsState, error: detailsError, data: detailsData } = details;
 
 const cancelError = ref<ApiError | null>(null);
 const cancelling = ref<boolean>(false);
 let pollTimer: number | null = null;
+let logPollTimer: number | null = null;
 
 const job = computed<JobResponse | null>(() => detailsData.value?.job ?? null);
 const attempts = computed<readonly JobAttemptResponse[]>(() => detailsData.value?.attempts ?? []);
-const logs = computed<readonly JobLogResponse[]>(() => detailsData.value?.logs ?? []);
 
 const isActive = computed<boolean>(
   () => job.value !== null && (job.value.status === 'queued' || job.value.status === 'running'),
@@ -68,13 +77,20 @@ function stopPolling(): void {
     window.clearInterval(pollTimer);
     pollTimer = null;
   }
+  if (logPollTimer !== null) {
+    window.clearInterval(logPollTimer);
+    logPollTimer = null;
+  }
 }
 
 function startPolling(): void {
   stopPolling();
   pollTimer = window.setInterval(() => {
     void details.reload();
-  }, 1500);
+  }, JOB_POLL_INTERVAL_MS);
+  logPollTimer = window.setInterval(() => {
+    void jobLogs.refresh();
+  }, LOG_POLL_INTERVAL_MS);
 }
 
 async function cancel(): Promise<void> {
@@ -91,8 +107,19 @@ async function cancel(): Promise<void> {
   }
 }
 
-function reload(): void {
-  void details.reload();
+/**
+ * Перечитывает карточку задачи и журнал.
+ *
+ * Журнал активной задачи читается последней страницей, а завершённой — целиком,
+ * постранично: после завершения журнал уже не растёт.
+ */
+async function reload(): Promise<void> {
+  await details.reload();
+  if (isActive.value) {
+    void jobLogs.refresh();
+  } else {
+    void jobLogs.loadAll();
+  }
 }
 
 watch(isActive, (active) => {
@@ -100,10 +127,13 @@ watch(isActive, (active) => {
     startPolling();
   } else {
     stopPolling();
+    void jobLogs.loadAll();
   }
 });
 
-onMounted(reload);
+onMounted(() => {
+  void reload();
+});
 watch(() => props.jobId, reload);
 onBeforeUnmount(stopPolling);
 </script>
@@ -270,16 +300,31 @@ onBeforeUnmount(stopPolling);
     <div class="studio-panel">
       <div class="studio-panel__header">
         <h2 class="studio-panel__title">Журнал</h2>
+        <button
+          v-if="jobLogs.hasMore.value"
+          class="studio-button"
+          type="button"
+          :disabled="jobLogs.loading.value"
+          @click="jobLogs.loadMore"
+        >
+          Показать ещё
+        </button>
       </div>
       <div class="studio-panel__body">
         <StateMessage
-          v-if="logs.length === 0"
+          v-if="jobLogs.logs.value.length === 0 && jobLogs.loading.value"
+          state="loading"
+          title="Читаю журнал"
+          detail="Загружаю последние записи журнала задачи."
+        />
+        <StateMessage
+          v-else-if="jobLogs.logs.value.length === 0"
           state="empty"
           title="Журнал пуст"
           detail="Записи появляются по мере работы worker'а."
         />
         <ul v-else class="studio-sheet">
-          <li v-for="entry in logs" :key="entry.id" class="studio-sheet__row">
+          <li v-for="entry in jobLogs.logs.value" :key="entry.id" class="studio-sheet__row">
             <span class="studio-sheet__index">{{ entry.id }}</span>
             <div>
               <p class="studio-sheet__title">{{ entry.message }}</p>
@@ -288,6 +333,11 @@ onBeforeUnmount(stopPolling);
             <span class="studio-sheet__meta">{{ entry.attemptId ?? '—' }}</span>
           </li>
         </ul>
+
+        <p v-if="jobLogs.error.value !== null" class="studio-error">
+          {{ jobLogs.error.value.message }}
+          <span class="studio-error__code">{{ jobLogs.error.value.code }}</span>
+        </p>
       </div>
     </div>
   </section>

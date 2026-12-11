@@ -19,6 +19,7 @@ import { CANONICAL_KIND_VALUES } from '@mig-studio/shared';
 import { useStudioApi } from '../../shared/api/use-api';
 import { useResource } from '../../shared/api/use-resource';
 import { ApiError, toApiError } from '../../shared/api/errors';
+import { formatBytes } from '../../shared/format-bytes';
 import { useStudioStore } from '../../shared/state/studio';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
@@ -224,17 +225,6 @@ function contentUrl(material: CanonicalAssetResponse, version: CanonicalVersionR
 /** Возвращает русскую подпись вида материала. */
 function kindLabel(value: string): string {
   return KIND_LABELS[value] ?? value;
-}
-
-/** Форматирует размер файла в человекочитаемом виде. */
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} Б`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} КБ`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
 }
 
 function reload(): void {

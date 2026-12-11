@@ -1,6 +1,7 @@
 # Спецификация 030: Устойчивость интерфейса — отмена, таймауты, честные ошибки
 
-Статус: к выполнению (10.12.2026).
+Статус: выполнено (11.12.2026). Реализация: ADR-059, REQ-51, R-94,
+`docs/TEST_SPECIFICATION.md` TC-22-01…TC-22-07.
 
 Основание: код-ревью `docs/reports/CODE_REVIEW_2026-12-10.md` §3.15 (P2), §3.18
 (четыре находки). Требования: `docs/ARCHITECTURE.md` §5 (frontend-архитектура),
@@ -191,13 +192,22 @@ const details = useResource<JobDetails>({
     «Backend недоступен»;
   - `importAssets` сообщает о прогрессе и отменяется по `AbortSignal`;
   - ошибка ответа, не совпадающего с контрактом, даёт `CONTRACT_MISMATCH`,
-    а не `BACKEND_UNAVAILABLE`.
+    а не `BACKEND_UNAVAILABLE`;
+  - журнал задачи читается постранично.
 - `apps/frontend/src/shared/api/errors.test.ts` (новый): `toApiError` различает
   `ApiError`, `AbortError`, сетевую ошибку и прочие ошибки.
+- `apps/frontend/src/shared/format-bytes.test.ts` (новый): формат размера
+  общий и знает гигабайты.
 - `apps/frontend/src/modules/jobs/JobPage.test.ts` (новый): при активной задаче
   опрос задачи выполняется часто, журнал — реже; при завершении задачи опрос
-  прекращается.
-- Регрессия: `npm test --workspace @mig-studio/frontend`, `npm run typecheck`.
+  прекращается, а журнал читается целиком; история подгружается по кнопке
+  «Показать ещё».
+- `tests/job-log-pagination.test.mjs` (новый): форма ответа журнала
+  (`items`, `hasMore`, `nextBefore`), предел применяется в SQL, курсор `before`
+  отдаёт историю старше указанной записи, некорректный предел отклоняется
+  доменным отказом.
+- Регрессия: `npm run test --workspace @mig-studio/frontend`, `npm run typecheck`,
+  `npm run build`, `npm run check:deps`, `npm test`.
 
 ## Ограничения
 
@@ -221,3 +231,12 @@ const details = useResource<JobDetails>({
    (суммарный прогресс проще и достаточен).
 2. Какой интервал опроса журнала задачи приемлем для локальной студии: 5 с
    достаточно или нужно 2 с.
+
+### Решения по открытым вопросам (11.12.2026)
+
+1. Прогресс показывается суммарно по пакету: пользователю нужно знать общий
+   объём отправленного, а не разбиение по файлам. Реализовано в
+   `apps/frontend/src/modules/assets/AssetsPage.vue` через `onProgress`
+   клиента.
+2. Интервал опроса журнала — 5 с: состояние задачи обновляется каждые 1.5 с,
+   журнал — втрое реже. Значения зафиксированы в `JobPage.vue`.

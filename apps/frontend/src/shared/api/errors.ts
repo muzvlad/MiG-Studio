@@ -5,10 +5,10 @@
  * `requestId`. Интерфейс показывает код и сообщение, но не stack trace, SQL и
  * абсолютные пути — их в конверте нет по определению.
  *
- * Два кода вне реестра API возникают на стороне клиента: backend недоступен
- * или ответ не соответствует контракту. Они не маскируются под серверные
- * отказы: пользователь должен видеть, что проблема в соединении или в версии
- * API, а не в своих данных.
+ * Три кода вне реестра API возникают на стороне клиента: backend недоступен,
+ * ответ не соответствует контракту и ошибка в коде самого интерфейса. Они не
+ * маскируются под серверные отказы: пользователь должен видеть, что проблема
+ * в соединении, в версии API или в приложении, а не в своих данных.
  */
 import { apiErrorResponseSchema } from '@mig-studio/contracts';
 
@@ -17,6 +17,26 @@ export const BACKEND_UNAVAILABLE_CODE = 'BACKEND_UNAVAILABLE';
 
 /** Ответ сервера не соответствует контракту пакета. */
 export const CONTRACT_MISMATCH_CODE = 'CONTRACT_MISMATCH';
+
+/** Ошибка в коде интерфейса: не доменный отказ и не проблема соединения. */
+export const CLIENT_ERROR_CODE = 'CLIENT_ERROR';
+
+/** Запрос отменён самим приложением. */
+export const REQUEST_ABORTED_CODE = 'REQUEST_ABORTED';
+
+/**
+ * Ошибка транспорта HTTP.
+ *
+ * Запрос не дошёл до сервера или ответ не пришёл: это не доменный отказ и не
+ * ошибка кода интерфейса. Транспортный слой помечает такие ошибки, чтобы
+ * `toApiError` не путала их с дефектом приложения.
+ */
+export class TransportError extends Error {
+  constructor(override readonly cause: unknown) {
+    super('Ошибка транспорта HTTP.');
+    this.name = 'TransportError';
+  }
+}
 
 /** Ошибка вызова API. */
 export class ApiError extends Error {
@@ -47,6 +67,11 @@ export class ApiError extends Error {
   /** Отказ означает, что backend недоступен. */
   get isBackendUnavailable(): boolean {
     return this.code === BACKEND_UNAVAILABLE_CODE;
+  }
+
+  /** Отказ означает, что запрос отменён приложением. */
+  get isAborted(): boolean {
+    return this.code === REQUEST_ABORTED_CODE;
   }
 }
 
@@ -79,17 +104,62 @@ export function parseErrorResponse(status: number, payload: unknown): ApiError {
 /**
  * Приводит неизвестную ошибку к `ApiError`.
  *
- * Ошибка сети превращается в отказ «backend недоступен»: интерфейс обязан
- * отличать недоступность сервера от доменного отказа.
+ * Различаются три случая: доменный отказ возвращается как есть, отмена
+ * приложением получает отдельный код, а ошибка транспорта — код недоступности
+ * backend. Всё остальное — дефект кода интерфейса: он получает код
+ * `CLIENT_ERROR`, а не «Backend недоступен», иначе владелец перезапускает
+ * студию из-за ошибки в самом интерфейсе.
  */
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) {
     return error;
   }
+  if (isAbortError(error)) {
+    return createAbortError();
+  }
+  if (error instanceof TransportError) {
+    return new ApiError({
+      code: BACKEND_UNAVAILABLE_CODE,
+      message: 'Backend недоступен: проверьте, что процесс студии запущен.',
+      status: 0,
+    });
+  }
 
+  // Полное описание ошибки уходит в консоль браузера, в интерфейс — короткая
+  // безопасная строка без стека и внутренних деталей.
+  console.error('Внутренняя ошибка интерфейса:', error);
   return new ApiError({
-    code: BACKEND_UNAVAILABLE_CODE,
-    message: 'Backend недоступен: проверьте, что процесс студии запущен.',
+    code: CLIENT_ERROR_CODE,
+    message: `Внутренняя ошибка интерфейса: ${describeError(error)}`,
     status: 0,
   });
+}
+
+/** Проверяет, что запрос отменён самим приложением. */
+export function isAbortError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.isAborted;
+  }
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { readonly name?: unknown }).name === 'AbortError'
+  );
+}
+
+/** Строит отказ отменённого запроса. */
+export function createAbortError(): ApiError {
+  return new ApiError({
+    code: REQUEST_ABORTED_CODE,
+    message: 'Запрос отменён.',
+    status: 0,
+  });
+}
+
+/** Безопасно описывает ошибку без стека. */
+function describeError(error: unknown): string {
+  if (error instanceof Error && error.message !== '') {
+    return error.message;
+  }
+  return 'неизвестная причина';
 }

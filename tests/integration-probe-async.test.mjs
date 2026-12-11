@@ -98,6 +98,18 @@ test('refresh интеграций идёт параллельно и не бл�
 test('инструмент, не отвечающий вовсегда, получает статус unavailable с причиной timeout', async (t) => {
   const harness = await createHarness({
     integrationRefreshDeadlineMs: 150,
+    // Проверка голосовых движков запускает Python и занимает больше секунды:
+    // измерять её здесь не нужно, сценарий проверяет дедлайн проверки
+    // инструментов. Статус движков проверяется отдельно.
+    voiceGeneration: {
+      probe: async () => [],
+      status: async () => [],
+      refresh: async () => [],
+      lastCheckedAt: () => null,
+      generate: async () => {
+        throw new Error('генерация голоса не используется в этом сценарии');
+      },
+    },
     integrationProbe: async (key) => {
       if (key === 'ffmpeg') {
         // Инструмент не отвечает никогда: запрос не должен зависать.

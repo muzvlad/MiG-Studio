@@ -17,6 +17,7 @@ import { sendFileWithRange } from '../../http/file-response.js';
 import { DomainError } from '../domain-error.js';
 import type { JobLayout } from './job-layout.js';
 import type { JobManager } from './job-manager.js';
+import type { JobLogListOptions } from './job-log-repository.js';
 import type { JobListFilter } from './job-repository.js';
 import type { JobService } from './job-service.js';
 
@@ -63,7 +64,8 @@ export function registerJobRoutes(app: BackendApp, options: JobRoutesOptions): v
 
   app.get('/api/v1/jobs/:jobId/logs', async (request) => {
     const jobId = parseIdParam(request.params, 'jobId');
-    return { items: options.jobs.listLogs(jobId) };
+    const page = options.jobs.listLogs(jobId, parseJobLogQuery(request.query));
+    return { items: page.items, hasMore: page.hasMore, nextBefore: page.nextBefore };
   });
 
   app.get('/api/v1/jobs/:jobId/attempts', async (request) => {
@@ -192,4 +194,43 @@ function parseJobListFilter(query: unknown): JobListFilter {
   }
 
   return filter;
+}
+
+/**
+ * Разбирает параметры страницы журнала задачи из query-строки.
+ *
+ * `limit` ограничивает число записей в ответе, `before` — курсор истории:
+ * читаются записи старше указанного идентификатора.
+ */
+function parseJobLogQuery(query: unknown): JobLogListOptions {
+  const options: { limit?: number; before?: number } = {};
+  if (typeof query !== 'object' || query === null) {
+    return options;
+  }
+
+  const values = query as Record<string, unknown>;
+
+  const limit = values['limit'];
+  if (typeof limit === 'string' && limit !== '') {
+    const parsed = Number(limit);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
+      throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+        details: { issues: [{ path: 'limit', message: 'Предел должен быть целым от 1 до 500.' }] },
+      });
+    }
+    options.limit = parsed;
+  }
+
+  const before = values['before'];
+  if (typeof before === 'string' && before !== '') {
+    const parsed = Number(before);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+        details: { issues: [{ path: 'before', message: 'Курсор журнала должен быть положительным целым.' }] },
+      });
+    }
+    options.before = parsed;
+  }
+
+  return options;
 }

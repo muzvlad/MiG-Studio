@@ -31,7 +31,7 @@ import type { WorkerRegistry } from '../integrations/worker-registry.js';
 import { requireActiveProject } from '../projects/project-access.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
 import type { JobAttemptRecord, JobAttemptRepository } from './job-attempt-repository.js';
-import type { JobLogRecord, JobLogRepository } from './job-log-repository.js';
+import type { JobLogRecord, JobLogListOptions, JobLogRepository } from './job-log-repository.js';
 import type { JobListFilter, JobRecord, JobRepository } from './job-repository.js';
 import { findJobTypeDefinition } from './job-types.js';
 
@@ -164,6 +164,19 @@ export interface JobEnqueueResult {
   readonly created: boolean;
 }
 
+/** Предел числа записей журнала в одной странице по умолчанию. */
+export const DEFAULT_JOB_LOG_PAGE_LIMIT = 200;
+
+/** Страница журнала задачи. */
+export interface JobLogPage {
+  /** Записи страницы, старые — первыми. */
+  readonly items: JobLogResponse[];
+  /** Есть ли записи старше возвращённой страницы. */
+  readonly hasMore: boolean;
+  /** Курсор подгрузки истории: идентификатор самой старой записи страницы. */
+  readonly nextBefore: number | null;
+}
+
 /** Доменный сервис задач. */
 export interface JobService {
   /**
@@ -186,8 +199,13 @@ export interface JobService {
   list(filter: JobListFilter): JobResponse[];
   /** Возвращает попытки задачи. */
   listAttempts(jobId: string): JobAttemptResponse[];
-  /** Возвращает записи журнала задачи. */
-  listLogs(jobId: string): JobLogResponse[];
+  /**
+   * Возвращает страницу записей журнала задачи.
+   *
+   * Журнал читается постранично: странице нужны последние записи, а не весь
+   * журнал задачи (ADR-059).
+   */
+  listLogs(jobId: string, page?: JobLogListOptions): JobLogPage;
   /**
    * Фиксирует запрос отмены в БД.
    *
@@ -352,10 +370,24 @@ export function createJobService(options: JobServiceOptions): JobService {
       });
     },
 
-    listLogs(jobId: string): JobLogResponse[] {
+    listLogs(jobId: string, page?: JobLogListOptions): JobLogPage {
       return withTransaction(options.client, (tx) => {
         requireJob(options.jobs, tx, jobId);
-        return options.logs.listByJob(tx, jobId).map(toJobLogResponse);
+        const limit = page?.limit ?? DEFAULT_JOB_LOG_PAGE_LIMIT;
+        // Лишняя запись нужна, чтобы узнать, осталась ли история за пределами
+        // страницы: она читается в том же запросе, а не отдельным.
+        const records = options.logs.listByJob(tx, jobId, {
+          limit: limit + 1,
+          ...(page?.before === undefined ? {} : { before: page.before }),
+        });
+        const hasMore = records.length > limit;
+        const entries = hasMore ? records.slice(records.length - limit) : records;
+        const oldest = entries[0];
+        return {
+          items: entries.map(toJobLogResponse),
+          hasMore,
+          nextBefore: oldest === undefined ? null : oldest.id,
+        };
       });
     },
 
