@@ -304,6 +304,7 @@ export function createBackendComposition(
     audit,
     clock: options.clock,
     storageRoot: options.storageRoot,
+    ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
 
   // Диагностика хранилища сравнивает файлы на диске с метаданными: файл без

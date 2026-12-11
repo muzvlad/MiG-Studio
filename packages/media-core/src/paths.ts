@@ -44,6 +44,25 @@ const WINDOWS_RESERVED_NAMES = new Set([
   'LPT9',
 ]);
 
+/**
+ * Проверяет, что имя зарезервировано операционной системой Windows.
+ *
+ * Windows резервирует `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9` и
+ * `LPT1`–`LPT9` с любым расширением: `con.png` создать нельзя так же, как
+ * `con`. Сравнение регистронезависимое и выполняется по основе имени — части
+ * до первой точки.
+ *
+ * Правило действует на всех платформах: переносимость важнее разницы в
+ * поведении операционных систем, а путь из import на Windows иначе падает с
+ * непонятной ошибкой создания файла.
+ */
+export function isWindowsReservedName(name: string): boolean {
+  const trimmed = name.replace(/[ .]+$/u, '');
+  const dot = trimmed.indexOf('.');
+  const base = dot === -1 ? trimmed : trimmed.slice(0, dot);
+  return WINDOWS_RESERVED_NAMES.has(base.toUpperCase());
+}
+
 /** Ошибка канонизации пути. */
 export class InvalidStoragePathError extends Error {
   constructor(message: string) {
@@ -58,8 +77,9 @@ export class InvalidStoragePathError extends Error {
  * Разделители приводятся к `/`, повторные разделители схлопываются. Запрещены:
  * абсолютные пути, `..` и `.` как сегменты, drive letter (`C:`), UNC-префикс
  * (`\\server\share`), NUL-символ, управляющие символы, `:` внутри сегмента
- * (alternate data stream в Windows) и конечные пробелы или точки в имени
- * сегмента.
+ * (alternate data stream в Windows), конечные пробелы или точки в имени
+ * сегмента и зарезервированные имена Windows (с учётом расширения: `con.png`
+ * запрещён так же, как `con`).
  *
  * Эквивалентные формы пути дают одну и ту же каноническую строку: `sub\a.png`
  * и `sub/a.png` не могут стать двумя разными файлами (ADR-048).
@@ -126,7 +146,7 @@ function assertSegmentIsSafe(segment: string): void {
   if (segment.endsWith(' ') || segment.endsWith('.')) {
     throw new InvalidStoragePathError('конечные пробелы и точки в имени сегмента недопустимы');
   }
-  if (WINDOWS_RESERVED_NAMES.has(segment.toUpperCase())) {
+  if (isWindowsReservedName(segment)) {
     throw new InvalidStoragePathError('имя сегмента зарезервировано операционной системой');
   }
 }

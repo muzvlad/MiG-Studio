@@ -8,6 +8,7 @@
  * остаётся в логе.
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { InvalidManifestRootError } from '@mig-studio/media-core';
 import type { BackendApp } from '../backend-app.js';
 import { DomainError } from '../modules/domain-error.js';
 import {
@@ -184,6 +185,19 @@ function mapError(error: unknown): MappedError {
       message: error.domainMessage ?? SAFE_MESSAGES[error.code],
       details: error.details,
       statusCode: API_ERROR_HTTP_STATUS[error.code],
+    };
+  }
+
+  // Корень удаления исчез или оказался не каталогом: это факт состояния
+  // файловой системы, а не сбой сервера. Пользователь должен увидеть
+  // «файл уже отсутствует», а не «внутренняя ошибка»
+  // (`docs/reports/CODE_REVIEW_2026-12-10.md` §3.5).
+  if (error instanceof InvalidManifestRootError) {
+    return {
+      code: 'FILE_ALREADY_MISSING',
+      message: SAFE_MESSAGES.FILE_ALREADY_MISSING,
+      details: undefined,
+      statusCode: API_ERROR_HTTP_STATUS.FILE_ALREADY_MISSING,
     };
   }
 

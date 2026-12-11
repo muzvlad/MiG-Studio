@@ -24,6 +24,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import type {
   AssetImportLimits,
@@ -37,6 +39,7 @@ import {
   atomicMove,
   detectMediaType,
   freeSpaceBytes,
+  isWindowsReservedName,
   mediaTypeByExtension,
   resolveStoragePath,
 } from '@mig-studio/media-core';
@@ -61,6 +64,20 @@ const HEADER_SIZE = 64;
 
 /** Максимальная длина имени файла внутри каталога ассета. */
 const MAX_STORED_NAME_LENGTH = 120;
+
+/** Максимальная длина расширения имени файла внутри каталога ассета. */
+const MAX_STORED_EXTENSION_LENGTH = 16;
+
+/** Задержка между попытками удаления временного файла импорта. */
+const TEMP_CLEANUP_RETRY_MS = 50;
+
+/** Число попыток удаления временного файла импорта. */
+const TEMP_CLEANUP_MAX_ATTEMPTS = 4;
+
+/** Минимальный логгер, нужный модулю импорта. */
+export interface AssetImportLogger {
+  warn(bindings: Record<string, unknown>, message?: string): void;
+}
 
 /** Входящий файл импорта. */
 export interface IncomingAssetFile {
@@ -102,6 +119,8 @@ export interface AssetImportServiceOptions {
    * каждом рендере.
    */
   readonly durationReader?: (absolutePath: string) => Promise<number | null>;
+  /** Логгер технических событий импорта. */
+  readonly logger?: AssetImportLogger;
 }
 
 /** Сервис потокового импорта ассетов. */
@@ -214,7 +233,7 @@ export function createAssetImportService(
     try {
       written = await writeToTempFile(file.stream, tempPath, limits, freeAtStart, batchBytesBefore);
     } catch (error: unknown) {
-      rmSync(tempPath, { force: true });
+      await removeTempFile(tempPath);
       throw error;
     }
 
@@ -350,7 +369,37 @@ export function createAssetImportService(
         sizeBytes: record.sizeBytes,
       };
     } finally {
-      rmSync(tempPath, { force: true });
+      await removeTempFile(tempPath);
+    }
+  }
+
+  /**
+   * Удаляет временный файл импорта.
+   *
+   * Ошибка очистки не маскирует исходную ошибку импорта: файл мог быть ещё не
+   * освобождён антивирусом, и пользователь должен увидеть причину отказа, а не
+   * сообщение об очистке (`docs/reports/CODE_REVIEW_2026-12-10.md` §3.5).
+   */
+  async function removeTempFile(path: string): Promise<void> {
+    for (let attempt = 1; attempt <= TEMP_CLEANUP_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        rmSync(path, { force: true });
+        return;
+      } catch (error: unknown) {
+        if (attempt === TEMP_CLEANUP_MAX_ATTEMPTS) {
+          options.logger?.warn(
+            {
+              event: 'asset_import.temp_cleanup_failed',
+              fileName: path.split(/[\\/]/u).at(-1) ?? '',
+              attempts: attempt,
+              errorName: error instanceof Error ? error.name : 'unknown',
+            },
+            'временный файл импорта не удалён',
+          );
+          return;
+        }
+        await delay(TEMP_CLEANUP_RETRY_MS);
+      }
     }
   }
 
@@ -417,14 +466,14 @@ export function createAssetImportService(
         }
       }
 
-      await new Promise<void>((resolvePromise, rejectPromise) => {
-        output.end(() => {
-          resolvePromise();
-        });
-        output.once('error', rejectPromise);
-      });
+      const closed = finished(output);
+      output.end();
+      await closed;
     } catch (error: unknown) {
       output.destroy();
+      // Файл мог быть ещё не освобождён операционной системой: дожидаемся
+      // закрытия потока, иначе очистка на Windows падает с `EPERM`/`EBUSY`.
+      await finished(output).catch(() => undefined);
       if (error instanceof DomainError) {
         throw error;
       }
@@ -463,22 +512,33 @@ export function normalizeDisplayName(fileName: string): string {
  * Нормализует имя файла внутри каталога ассета.
  *
  * Директории отбрасываются, небезопасные символы заменяются, длина
- * ограничивается. Имя используется как имя файла в storage и не может
- * выйти за пределы каталога ассета.
+ * ограничивается целиком: и основа имени, и расширение. Имя используется как
+ * имя файла в storage и не может выйти за пределы каталога ассета.
+ *
+ * Windows резервирует `CON`, `NUL` и подобные имена с любым расширением, поэтому
+ * `con.png` получает безопасный префикс `_con.png`: файл пользователя полезен,
+ * импорт не отклоняется (`docs/reports/CODE_REVIEW_2026-12-10.md` §3.5).
  */
 export function normalizeStoredFileName(fileName: string): string {
   const base = baseName(fileName);
-  const extension = extensionOf(base);
-  const stem = extension === '' ? base : base.slice(0, base.length - extension.length - 1);
+  const rawExtension = extensionOf(base);
+  const stem = rawExtension === '' ? base : base.slice(0, base.length - rawExtension.length - 1);
+
+  const extension = rawExtension.slice(0, MAX_STORED_EXTENSION_LENGTH);
+  const extensionSuffix = extension === '' ? '' : `.${extension}`;
+  // Один символ резервируется под безопасный префикс зарезервированного имени.
+  const stemLimit = Math.max(1, MAX_STORED_NAME_LENGTH - extensionSuffix.length - 1);
 
   const safeStem = stem
     .replace(/[^A-Za-z0-9._-]/gu, '_')
     .replace(/\.+/gu, '.')
     .replace(/^[.]+/u, '')
-    .slice(0, Math.max(1, MAX_STORED_NAME_LENGTH - extension.length - 1));
+    .slice(0, stemLimit)
+    .replace(/[. ]+$/u, '');
 
   const safe = safeStem === '' ? 'file' : safeStem;
-  return extension === '' ? safe : `${safe}.${extension}`;
+  const prefixed = isWindowsReservedName(safe) ? `_${safe}` : safe;
+  return `${prefixed}${extensionSuffix}`;
 }
 
 /** Возвращает имя файла без каталогов. */

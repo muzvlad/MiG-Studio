@@ -34,6 +34,7 @@ import type {
 } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
 import {
+  InvalidManifestRootError,
   atomicMove,
   buildDeletionManifest,
   canonicalizeRelativePath,
@@ -512,6 +513,7 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
     totalBytes: number,
     skippedSymlinks: readonly string[],
     foreignEntries: readonly string[],
+    missingPaths: readonly string[],
   ): void {
     withTransaction(options.client, (tx) => {
       options.operations.insertOperation(tx, {
@@ -584,6 +586,23 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
           operationId,
           code: 'DELETE_SOURCE_NOT_EMPTY',
           foreignPaths: foreignEntries,
+          missingPaths,
+        },
+      );
+    }
+
+    if (missingPaths.length > 0) {
+      // Файлы исчезли между проверкой и построением манифеста: они не
+      // перемещаются и не удаляются, а факт фиксируется в журнале действий.
+      audit(
+        projectId,
+        'deletion.files_missing',
+        operationId,
+        'Часть файлов исчезла до начала удаления',
+        {
+          operationId,
+          code: 'FILE_ALREADY_MISSING',
+          missingPaths,
         },
       );
     }
@@ -656,25 +675,42 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
    * Отсутствующий каталог — пустой манифест: удалять нечего, и операция
    * карантина не создаётся. Сущность с `scope = 'file'` обязана иметь файл:
    * пустой манифест для неё означает потерю содержимого (ADR-042).
+   *
+   * Корень может исчезнуть между проверкой и обходом: это тот же исход, что и
+   * отсутствующий каталог, а не сбой (`docs/reports/CODE_REVIEW_2026-12-10.md`
+   * §3.5).
    */
   async function buildManifest(target: DeletionTarget): Promise<BuiltManifest> {
     const rootAbsolute = resolveStoragePath(options.storageRoot, target.rootPath);
 
     if (!pathExists(rootAbsolute)) {
-      return {
-        entries: [],
-        totalBytes: 0,
-        skippedSymlinks: [],
-        skippedSpecialEntries: [],
-        foreignEntries: [],
-      };
+      return emptyManifest();
     }
 
-    return buildDeletionManifest({
-      storageRoot: options.storageRoot,
-      rootPath: target.rootPath,
-      ...(target.scope === 'file' ? { onlyFiles: [requireFilePath(target.filePath)] } : {}),
-    });
+    try {
+      return await buildDeletionManifest({
+        storageRoot: options.storageRoot,
+        rootPath: target.rootPath,
+        ...(target.scope === 'file' ? { onlyFiles: [requireFilePath(target.filePath)] } : {}),
+      });
+    } catch (error: unknown) {
+      if (error instanceof InvalidManifestRootError) {
+        return emptyManifest();
+      }
+      throw error;
+    }
+  }
+
+  /** Пустой манифест: в каталоге нет файлов, которые можно переместить. */
+  function emptyManifest(): BuiltManifest {
+    return {
+      entries: [],
+      totalBytes: 0,
+      skippedSymlinks: [],
+      skippedSpecialEntries: [],
+      foreignEntries: [],
+      missingPaths: [],
+    };
   }
 
   /** Удаляет каталог-источник, если в нём не осталось файлов. */
@@ -1108,6 +1144,21 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
 
     if (manifest.entries.length === 0) {
       // Файл исчез между проверкой и переносом: операция не нужна.
+      if (manifest.missingPaths.length > 0) {
+        audit(
+          target.projectId,
+          'deletion.files_missing',
+          target.entityId,
+          'Файл исчез до переноса в карантин',
+          {
+            entityType: target.entityType,
+            entityId: target.entityId,
+            rootPath: target.rootPath,
+            code: 'FILE_ALREADY_MISSING',
+            missingPaths: manifest.missingPaths,
+          },
+        );
+      }
       return null;
     }
 
@@ -1137,6 +1188,7 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
       manifest.totalBytes,
       manifest.skippedSymlinks,
       manifest.foreignEntries,
+      manifest.missingPaths,
     );
 
     transition(operationId, ['prepared'], 'moving', {
@@ -1220,6 +1272,25 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
       if (manifest.entries.length === 0) {
         // Файлов нет: карантин не создаётся, metadata снимается сразу.
         // Для `scope = 'file'` это означает потерю содержимого ассета.
+        if (manifest.missingPaths.length > 0) {
+          // Файлы исчезли между проверкой и построением манифеста: операция
+          // не создаётся, но факт остаётся в журнале действий.
+          audit(
+            target.projectId,
+            'deletion.files_missing',
+            entityId,
+            'Файлы исчезли до начала удаления',
+            {
+              entityType,
+              entityId,
+              scope: target.scope,
+              rootPath: target.rootPath,
+              code: 'FILE_ALREADY_MISSING',
+              missingPaths: manifest.missingPaths,
+            },
+          );
+        }
+
         if (target.scope === 'file') {
           throw new DomainError('FILE_ALREADY_MISSING', {
             details: { entityType, entityId, rootPath: target.rootPath },
@@ -1275,6 +1346,7 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
         manifest.totalBytes,
         manifest.skippedSymlinks,
         manifest.foreignEntries,
+        manifest.missingPaths,
       );
       transition(operationId, ['prepared'], 'moving');
 

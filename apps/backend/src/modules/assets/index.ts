@@ -2,6 +2,7 @@ export {
   createAssetImportService,
   normalizeDisplayName,
   normalizeStoredFileName,
+  type AssetImportLogger,
   type AssetImportRequest,
   type AssetImportService,
   type AssetImportServiceOptions,

@@ -24,6 +24,7 @@ export {
   assertNoFollow,
   canonicalizeRelativePath,
   compareStoragePaths,
+  isWindowsReservedName,
   resolveStoragePath,
   toStorageRelativePath,
 } from './paths.js';
@@ -58,6 +59,8 @@ export {
   type BuildManifestOptions,
   type BuiltManifest,
   type ManifestFileEntry,
+  type ManifestFileSystem,
+  type ManifestPathStats,
 } from './manifest.js';
 
 export {
