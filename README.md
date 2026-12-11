@@ -18,6 +18,23 @@
 
 ## Установка и запуск
 
+Для владельца студии достаточно одного файла в корне репозитория:
+
+```bat
+start.bat
+```
+
+`start.bat` проверяет Node.js, при необходимости выполняет `npm ci`, собирает все
+workspace, при первом запуске создаёт базу и начальные данные, поднимает
+production-сервер и открывает студию в браузере: <http://127.0.0.1:3210>.
+Остановка — `Ctrl+C` в этом же окне. Без открытия браузера: `start.bat --no-open`.
+
+Сценарий запуска не трогает пользовательские данные: база и seed создаются только
+если базы ещё нет, а seed идемпотентен. Storage root берётся из `MIG_STORAGE_ROOT`
+(относительный путь разрешается от корня репозитория), порт — из `MIG_BACKEND_PORT`.
+
+Вручную (для разработки):
+
 ```powershell
 npm ci          # воспроизводимая установка по package-lock.json
 npm run typecheck
@@ -127,7 +144,7 @@ Root-установка не требует нативного toolchain: в wor
 - `docs/TEST_SPECIFICATION.md` — 186 тест-кейсов;
 - `docs/RISKS.md` — реестр рисков;
 - `docs/specs/archives/` — спецификации этапов;
-- `docs/reports/` — отчёты по этапам (Setup Gate, Stage 1…12).
+- `docs/reports/` — отчёты по этапам (Setup Gate, Stage 1…12, code review).
 
 ## Состояние
 
@@ -148,3 +165,7 @@ release-гейты.
 Не реализовано и остаётся в Roadmap: Remotion-композиции и episode assembly,
 OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, QC
 checklist, archive/export и multi-project workflows.
+
+Запуск для владельца закрыт файлом `start.bat`: один файл собирает проект,
+поднимает production-сервер и открывает студию в браузере. Спецификация:
+`docs/specs/archives/023-stage-13-windows-launcher.md`.
