@@ -1,6 +1,7 @@
 # Спецификация 026: Внешние инструменты — честная проверка и предсказуемая отзывчивость
 
-Статус: к выполнению (10.12.2026).
+Статус: выполнено (10.12.2026). Реализация и проверки закрыты решением ADR-055;
+спецификация перенесена в `docs/specs/archives/026-external-tools-integrations.md`.
 
 Основание: код-ревью `docs/reports/CODE_REVIEW_2026-12-10.md` §3.3 (P1), §3.4
 (P1), §3.7 (P2), §3.8 (P2), §3.10 (P2), §3.18 (четыре находки). Требования:
@@ -137,38 +138,44 @@ Piper недоступен, `selectProvider` молча возвращает `sa
   `probeOne` параметром.
 
 `refresh` получает общий дедлайн и возвращает текущие статусы: если
-инструмент не ответил вовремя, его прежний статус сохраняется, а в `details`
-добавляется `reason: 'timeout'`.
+инструмент не ответил вовремя, его статус становится `unavailable`, а в
+`details` добавляется `reason: 'timeout'`. Прежний статус не сохраняется:
+инструмент, не ответивший вовремя, не считается доступным.
 
 ### Решение 2. Чтение статуса не блокирует и не пишет
 
-- `list()` (`integration-service.ts:146-151`) больше не вызывает
+- `list()` (`integration-service.ts`) больше не вызывает
   `ensureDefaults`: это чтение, и `GET` не меняет состояние БД.
-- Однократная гарантия наличия строк реестра переносится в bootstrap backend
-  (`apps/backend/src/bootstrap/bootstrap.ts`): при старте проверяется наличие
-  ключей из `INTEGRATION_REGISTRY` и недостающие вставляются. Seed
-  (`scripts/db-seed.mjs:195-219`) остаётся основным путём.
+- Однократная гарантия наличия строк реестра переносится в composition root
+  (`apps/backend/src/bootstrap/composition.ts`): при сборке backend проверяется
+  наличие ключей из `INTEGRATION_REGISTRY` и недостающие вставляются. Seed
+  (`scripts/db-seed.mjs`) остаётся основным путём.
 - `GET /api/v1/integrations/status` и `GET /api/v1/dashboard` возвращают последний
   известный статус с отметкой `lastCheckedAt`; пользователь сам решает, когда
   нажать «Обновить».
 
 ### Решение 3. Доступность FFmpeg проверяется явно
 
-- `isFfmpegAvailable` перестаёт запускать процесс в request path. Проверка
-  запускается при старте backend и по кнопке «Обновить» и сохраняет результат
-  с отметкой времени.
-- `renderScene` (`production-service.ts:565-572`) использует последний
-  известный результат: `available` — можно ставить задачу; `unavailable` —
+- `isFfmpegAvailable` и `spawnSync` удалены. Проверка вынесена в отдельный
+  сервис `createFfmpegAvailability`
+  (`apps/backend/src/modules/production/ffmpeg-availability.ts`): `status()`
+  возвращает последний известный результат без запуска процессов, `refresh()`
+  выполняет явную проверку.
+- Проверка запускается при старте backend и по кнопке «Обновить» и сохраняет
+  результат с отметкой времени.
+- `renderScene` (`production-service.ts`) использует последний известный
+  результат: `available` — можно ставить задачу; `unavailable` —
   доменная ошибка `RENDER_ENGINE_UNAVAILABLE`; результата проверки ещё нет —
   тот же отказ с уточнением в `details` (`reason: 'not_checked'`), чтобы не
   запускать процесс внутри запроса.
 - Явная инвалидация: изменение `MIG_FFMPEG_PATH` или пути в `tool_paths`
-  сбрасывает кэш проверки.
+  сбрасывает результат проверки.
 
 ### Решение 4. Длительность аудио измеряется один раз
 
 - При импорте аудио и при синтезе длительность измеряется и сохраняется в
-  метаданных ассета; `render-snapshot.ts:179` берёт сохранённое значение.
+  метаданных ассета (блок `media.durationMs` в `assets.metadata_json`);
+  `render-snapshot.ts` берёт сохранённое значение.
 - Если у ассета длительности нет (legacy-файл, импорт до изменения), она
   измеряется один раз вне транзакции, асинхронно, и результат кэшируется в
   метаданных ассета.
@@ -177,50 +184,60 @@ Piper недоступен, `selectProvider` молча возвращает `sa
   недостающие длительности, затем собирается снимок. Транзакция не держится
   во время работы внешнего процесса.
 - `ffprobe` запускается асинхронно (`spawn` + промис), а не `spawnSync`.
+  Измерение живёт в `apps/backend/src/infrastructure/media-duration.ts`.
 
 ### Решение 5. Кэши движков инвалидируются явно
 
-- В `createVoiceGenerationService` появляется `refresh(): Promise<readonly TtsEngineStatus[]>`,
+- В `createVoiceGenerationService` появился `refresh(): Promise<readonly TtsEngineStatus[]>`,
   который сбрасывает `statusCache`, `pythonCommandCache` и `piperPackageCache`
   и выполняет проверку заново.
 - `refresh` вызывается из `POST /api/v1/integrations/status/refresh` (для ключа
   `piper`) и из нового маршрута `POST /api/v1/production/engines/refresh`.
-- `statusCache` получает TTL (например, 30 секунд), чтобы состояние
+- `statusCache` получает TTL 30 секунд, чтобы состояние
   инструментов не зависало навсегда и без явного обновления.
-- Ответ `GET /api/v1/production/engines` получает поле `checkedAt`, чтобы
-  интерфейс показывал, когда проверяли.
+- Ответ `GET /api/v1/production/engines` получает поля `checkedAt` и `reason`,
+  чтобы интерфейс показывал, когда проверяли и почему движок недоступен.
+  Поле `available` остаётся булевым: контракт расширен обратно совместимо.
 
 ### Решение 6. Тихий откат на SAPI запрещён
 
-`selectProvider` (`voice-generation.ts:191-220`):
+`selectProvider` (`voice-generation.ts`):
 
-- если `modelPath !== null` и ни Piper, ни Piper-CLI недоступны — отказ
-  `TTS_ENGINE_UNAVAILABLE` с `details.requestedModel` и списком проверенных
-  движков;
+- если модель выбрана явно (`modelSelected = true`) и ни Piper, ни Piper-CLI
+  недоступны либо файл модели не найден — отказ
+  `TTS_ENGINE_UNAVAILABLE` с `details.requestedModel`, `details.engines` и
+  причиной (`reason: 'model_file_missing'` и другими);
 - `sapi` выбирается только когда модель не выбрана явно (то есть пользователь
   просил «любой доступный голос»);
-- ответ синтеза уже содержит `provider` (`voice-generation.ts:281`) — интерфейс
+- production всегда передаёт `modelSelected: true`;
+- ответ синтеза уже содержит `provider` (`voice-generation.ts`) — интерфейс
   обязан показать использованный провайдер рядом с результатом; это отдельная
   правка интерфейса, входящая в спецификацию 030.
 
 ### Решение 7. Процессы завершаются вместе с деревом
 
 - На Windows таймаут завершает дерево процессов: `taskkill /PID <pid> /T /F`
-  вместо `child.kill()` (`voice-generation.ts:404-411`). На других платформах
-  остаётся `child.kill()` с последующим `SIGKILL` по истечении короткого
-  ожидания.
+  вместо `child.kill()` (`apps/backend/src/infrastructure/process-runner.ts`).
+  На других платформах остаётся `child.kill('SIGTERM')` с последующим
+  `SIGKILL` по истечении 2 секунд.
 - Ошибка запуска `taskkill` не должна маскировать исходную ошибку таймаута.
+- Process runner получил поддержку `stdin`: реплика передаётся процессу данными,
+  а не частью строки команды; ошибка записи в закрытый поток не превращается в
+  необработанное исключение поверх кода выхода.
 
 ### Решение 8. Мелочи, которые мешают
 
-- `readWavDurationMs` (`voice-generation.ts:452-460`) читает только первые
-  64 КБ файла: заголовок WAV лежит в начале, остальное не нужно.
+- `readWavDurationMs` (`apps/backend/src/infrastructure/media-duration.ts`)
+  читает только первые 64 КБ файла: заголовок WAV лежит в начале, остальное не
+  нужно. Размер аудиоданных берётся из заголовка чанка и ограничивается
+  размером файла: обрезание по прочитанному буферу дало бы заниженную
+  длительность.
 - Расширение длины имени файла ограничивается отдельно от имени
   (см. спецификацию 027).
 
 ## Проверки
 
-- `tests/integration-probe-async.test.mjs` (новый):
+- `tests/integration-probe-async.test.mjs` (новый, TC-18-01…TC-18-03):
   - `refresh` для пяти интеграций завершается быстрее дедлайна и не блокирует
     event loop: тест измеряет, что соседний HTTP-запрос обслуживается во время
     проверки;
@@ -228,20 +245,29 @@ Piper недоступен, `selectProvider` молча возвращает `sa
     причиной `timeout`, а не обрывает запрос;
   - `tool_paths` читается один раз на вызов (проверка счётчика обращений к
     репозиторию настроек).
-- `tests/integration-read-only.test.mjs` (новый): `GET /api/v1/integrations/status` и
+- `tests/integration-read-only.test.mjs` (новый, TC-18-04): `GET /api/v1/integrations/status` и
   `GET /api/v1/dashboard` не изменяют число строк в `integrations`.
-- `tests/production-render-probe.test.mjs` (новый): постановка рендера при
+- `tests/production-render-probe.test.mjs` (новый, TC-18-05): постановка рендера при
   недоступном FFmpeg возвращает `RENDER_ENGINE_UNAVAILABLE` без запуска
   внешнего процесса; проверка доступности запускается только при явном
   обновлении.
-- `tests/voice-engine-refresh.test.mjs` (новый): после имитации установки
+- `tests/voice-engine-refresh.test.mjs` (новый, TC-18-06): после имитации установки
   Piper `POST /api/v1/production/engines/refresh` возвращает статус
   `piper-python: available`, а повторный `GET` до следующего TTL сохраняет
   прежний результат.
-- `tests/voice-provider-selection.test.mjs` (новый): при выбранной модели и
+- `tests/voice-provider-selection.test.mjs` (новый, TC-18-07): при выбранной модели и
   недоступном Piper синтез отказывает `TTS_ENGINE_UNAVAILABLE`; при явном
   выборе «любой голос» возвращается `sapi`.
 - Регрессия: `npm test` (backend), `npm run typecheck`, `npm run check:deps`.
+
+## Фактический результат
+
+Выполнено 10.12.2026. Реализация покрывает все восемь решений; кейсы
+TC-18-01…TC-18-07 закреплены в `docs/TEST_SPECIFICATION.md` (раздел 21).
+Проверки: `npm test` — 357 pass / 0 fail / 1 skipped (358), `npm run typecheck` —
+9/9, `npm run build` — 9/9, `npm run check:deps` — 11/11. Решение зафиксировано
+как ADR-055 (`docs/TECHNICAL_DECISIONS.md`), риск — R-90 (`docs/RISKS.md`),
+требование — REQ-47 (`docs/ROADMAP.md`).
 
 ## Ограничения
 

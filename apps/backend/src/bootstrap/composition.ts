@@ -9,6 +9,8 @@
  * регистрация маршрутов выполняется в `build-app.ts`.
  */
 import type { DatabaseClient } from '@mig-studio/database';
+import { withTransaction } from '@mig-studio/database';
+import { findFfmpeg } from '@mig-studio/media-core';
 
 import type { Clock } from '../infrastructure/clock.js';
 import { createStorageLayout, type StorageLayout } from '../infrastructure/storage-layout.js';
@@ -19,7 +21,10 @@ import {
   createAssetSceneLinkRepository,
   createAssetService,
   createImportLimitsRepository,
+  parseAssetMetadata,
+  serializeAssetMetadata,
   type AssetImportService,
+  type AssetRepository,
   type AssetService,
 } from '../modules/assets/index.js';
 import {
@@ -69,6 +74,7 @@ import {
   createVoiceModelRepository,
   createVoiceModelService,
   createWorkerRegistry,
+  type IntegrationProbe,
   type IntegrationService,
   type VoiceModelService,
   type WorkerRegistry,
@@ -106,10 +112,14 @@ import {
 } from '../modules/projects/index.js';
 import {
   createCompositionRepository,
+  createFfmpegAvailability,
   createProductionAssetImporter,
   createProductionService,
   createVoiceGenerationService,
+  type FfmpegAvailabilityService,
+  type ProductionAudioDurationStore,
   type ProductionService,
+  type VoiceGenerationService,
 } from '../modules/production/index.js';
 import { createAppSettingsRepository } from '../modules/settings/index.js';
 
@@ -152,6 +162,14 @@ export interface BackendCompositionOptions {
    * остаются только в журнале задачи, а диагностика планировщика невозможна.
    */
   readonly logger?: JobManagerLogger;
+  /** Подменяемая проверка внешних инструментов: используется в тестах. */
+  readonly integrationProbe?: IntegrationProbe;
+  /** Подменяемый сервис генерации голоса: используется в тестах. */
+  readonly voiceGeneration?: VoiceGenerationService;
+  /** Подменяемый сервис доступности FFmpeg: используется в тестах. */
+  readonly ffmpegAvailability?: FfmpegAvailabilityService;
+  /** Дедлайн проверки интеграций; по умолчанию — 15 секунд. */
+  readonly integrationRefreshDeadlineMs?: number;
 }
 
 /** Собранные сервисы доменного ядра. */
@@ -357,15 +375,49 @@ export function createBackendComposition(
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
 
+  // Движки производства: генерация голоса и доступность FFmpeg. Проверка
+  // инструментов ленивая: статус обновляется по явной команде и при старте
+  // (§10.6), а запросы API не запускают процессы.
+  const voiceGeneration =
+    options.voiceGeneration ?? createVoiceGenerationService({ repoRoot: process.cwd() });
+  const appSettingsRepository = createAppSettingsRepository();
+  const ffmpegAvailability =
+    options.ffmpegAvailability ??
+    createFfmpegAvailability({
+      resolvePath: () => {
+        const configured = withTransaction(options.client, (tx) =>
+          appSettingsRepository.getJson<Record<string, string>>(tx, 'tool_paths'),
+        );
+        const path = configured?.['ffmpeg'];
+        if (typeof path === 'string' && path !== '') {
+          return path;
+        }
+        return findFfmpeg()?.path ?? null;
+      },
+      clock: options.clock,
+    });
+
   // Integration Registry и voice-модели: статус внешних инструментов и
   // каталог моделей проекта. Проверка инструментов ленивая (§10.6).
   const integrations = createIntegrationService({
     client: options.client,
     integrations: createIntegrationRepository(),
-    settings: createAppSettingsRepository(),
+    settings: appSettingsRepository,
     clock: options.clock,
     repoRoot: process.cwd(),
+    ...(options.integrationProbe === undefined
+      ? {}
+      : { probe: options.integrationProbe }),
+    ...(options.integrationRefreshDeadlineMs === undefined
+      ? {}
+      : { refreshDeadlineMs: options.integrationRefreshDeadlineMs }),
+    refreshVoiceEngines: async () => {
+      await voiceGeneration.refresh();
+    },
   });
+  // Строки реестра создаются один раз при сборке composition root: чтение
+  // статуса не должно менять состояние БД.
+  integrations.ensureRegistered();
 
   const voices = createVoiceModelService({
     client: options.client,
@@ -410,7 +462,9 @@ export function createBackendComposition(
       assetImporter.importFiles(projectId, files, request),
     ),
     jobs: jobService,
-    voice: createVoiceGenerationService({ repoRoot: process.cwd() }),
+    voice: voiceGeneration,
+    ffmpeg: ffmpegAvailability,
+    audioDurations: createAssetDurationStore(assetRepository, options.clock),
     audit,
     clock: options.clock,
     storageRoot: options.storageRoot,
@@ -535,4 +589,39 @@ function createDefaultWorkerRegistry(): WorkerRegistry {
   const registry = createWorkerRegistry();
   registry.register(createMediaWorkerDescriptor());
   return registry;
+}
+
+/**
+ * Создаёт хранилище длительности аудио в метаданных ассета.
+ *
+ * Длительность измеряется один раз и переиспользуется при каждом рендере:
+ * повторный запуск `ffprobe` на каждый рендер сцены недопустим (ADR-055).
+ */
+function createAssetDurationStore(
+  assets: AssetRepository,
+  clock: Clock,
+): ProductionAudioDurationStore {
+  return {
+    readDurationMs(executor, assetId): number | null {
+      const asset = assets.findById(executor, assetId);
+      if (asset === null) {
+        return null;
+      }
+      return parseAssetMetadata(asset.metadataJson).media.durationMs;
+    },
+
+    writeDurationMs(executor, assetId, durationMs): void {
+      const asset = assets.findById(executor, assetId);
+      if (asset === null) {
+        return;
+      }
+      const metadata = parseAssetMetadata(asset.metadataJson);
+      assets.update(executor, assetId, {
+        metadataJson: serializeAssetMetadata(metadata.data, metadata.revision, {
+          durationMs,
+        }),
+        updatedAt: clock.now(),
+      });
+    },
+  };
 }

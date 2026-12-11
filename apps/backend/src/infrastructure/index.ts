@@ -15,6 +15,11 @@ export {
   type ProcessRunner,
 } from './process-runner.js';
 export {
+  measureAudioDurationMs,
+  readWavDurationMs,
+  type MediaDurationOptions,
+} from './media-duration.js';
+export {
   PROJECTS_DIRECTORY_NAME,
   createStorageLayout,
   type StorageLayout,

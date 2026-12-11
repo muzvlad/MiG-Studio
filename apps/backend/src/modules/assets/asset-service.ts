@@ -106,6 +106,7 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
           supersedesAssetId: metadata.revision.supersedesAssetId,
           supersededByAssetId: links.get(asset.id) ?? metadata.revision.supersededByAssetId,
         },
+        media: metadata.media,
       },
     );
   }
@@ -199,7 +200,11 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
           ...(input.episodeId === undefined ? {} : { episodeId: input.episodeId }),
           ...(input.metadata === undefined && input.supersedesAssetId === undefined
             ? {}
-            : { metadataJson: serializeAssetMetadata(data, revision) }),
+            : {
+                metadataJson: serializeAssetMetadata(data, revision, {
+                  durationMs: current.media.durationMs,
+                }),
+              }),
           updatedAt: now,
         });
 
@@ -208,10 +213,14 @@ export function createAssetService(options: AssetServiceOptions): AssetService {
           if (predecessor !== null) {
             const predecessorMetadata = parseAssetMetadata(predecessor.metadataJson);
             options.assets.update(tx, predecessor.id, {
-              metadataJson: serializeAssetMetadata(predecessorMetadata.data, {
-                supersedesAssetId: predecessorMetadata.revision.supersedesAssetId,
-                supersededByAssetId: asset.id,
-              }),
+              metadataJson: serializeAssetMetadata(
+                predecessorMetadata.data,
+                {
+                  supersedesAssetId: predecessorMetadata.revision.supersedesAssetId,
+                  supersededByAssetId: asset.id,
+                },
+                { durationMs: predecessorMetadata.media.durationMs },
+              ),
               updatedAt: now,
             });
           }

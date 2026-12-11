@@ -17,6 +17,7 @@ import type {
   AssetResponse,
   CanonicalAssetResponse,
   JobResponse,
+  ProductionEnginesResponse,
   SceneCharacterResponse,
   SceneCompositionResponse,
   SceneDialogueLine,
@@ -88,11 +89,45 @@ const voices = useResource<VoiceModelResponse[]>({
   isEmpty: (value) => value.length === 0,
 });
 
-const engines = useResource<{
-  readonly tts: readonly { provider: string; available: boolean; reason: string | null }[];
-  readonly ffmpeg: { available: boolean };
-}>({
-  loader: (signal) => api.getProductionEngines(signal),
+/** Флаг явного обновления: следующая загрузка запускает проверку движков. */
+const enginesRefreshRequested = ref(false);
+
+const engines = useResource<ProductionEnginesResponse>({
+  loader: (signal) =>
+    enginesRefreshRequested.value
+      ? api.refreshProductionEngines(signal)
+      : api.getProductionEngines(signal),
+});
+
+/** Обновляет статус движков: проверка запускается только по явной команде. */
+async function refreshEngines(): Promise<void> {
+  enginesRefreshRequested.value = true;
+  try {
+    await engines.reload();
+  } finally {
+    enginesRefreshRequested.value = false;
+  }
+}
+
+/**
+ * Момент последней проверки движков.
+ *
+ * Показывается пользователю: «готов» — это факт последней проверки, а не
+ * предположение о текущем состоянии инструмента.
+ */
+const enginesCheckedAt = computed<string | null>(() => {
+  const status = engines.data.value;
+  if (status === undefined || status === null) {
+    return null;
+  }
+  const moments = [
+    ...status.tts.map((engine) => engine.checkedAt),
+    status.ffmpeg.checkedAt,
+  ].filter((moment): moment is string => moment !== null);
+  if (moments.length === 0) {
+    return null;
+  }
+  return new Date(moments.sort().at(-1) as string).toLocaleString('ru-RU');
 });
 
 /** Изображения, доступные как слои сцены. */
@@ -739,7 +774,18 @@ onBeforeUnmount(stopPolling);
             class="composer__engine"
             :data-state="engines.data.value?.ffmpeg.available === true ? 'on' : 'off'"
           >
-            ffmpeg: {{ engines.data.value?.ffmpeg.available === true ? 'готов' : 'недоступен' }}
+            ffmpeg: {{ engines.data.value?.ffmpeg.available === true ? 'готов' : (engines.data.value?.ffmpeg.reason ?? 'недоступен') }}
+          </span>
+          <button
+            class="studio-button"
+            type="button"
+            :disabled="engines.state.value === 'loading'"
+            @click="refreshEngines"
+          >
+            Обновить
+          </button>
+          <span v-if="enginesCheckedAt !== null" class="studio-mono studio-muted">
+            Проверено: {{ enginesCheckedAt }}
           </span>
         </div>
 

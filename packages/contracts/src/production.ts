@@ -259,7 +259,9 @@ export type SceneRenderSnapshot = z.infer<typeof sceneRenderSnapshotSchema>;
  * Состояние локальных движков производства.
  *
  * Ответ отвечает на вопрос «чем студия может производить сейчас»: доступность
- * движков проверяется фактически, а не по записи в базе.
+ * движков проверяется фактически, а не по записи в базе. Поле `checkedAt`
+ * показывает, когда движок проверяли: «доступен» — это факт последней
+ * проверки, а не предположение о текущем состоянии.
  */
 export const productionEnginesResponseSchema = z.object({
   tts: z.array(
@@ -267,9 +269,17 @@ export const productionEnginesResponseSchema = z.object({
       provider: z.string().min(1),
       available: z.boolean(),
       reason: z.string().nullable(),
+      /** Момент последней проверки движка; `null` — движок не проверяли. */
+      checkedAt: z.string().min(1).nullable(),
     }),
   ),
-  ffmpeg: z.object({ available: z.boolean() }),
+  ffmpeg: z.object({
+    available: z.boolean(),
+    /** Момент последней проверки FFmpeg; `null` — движок не проверяли. */
+    checkedAt: z.string().min(1).nullable(),
+    /** Причина: `not_checked`, `not_found`, `timeout`, `probe_failed`. */
+    reason: z.string().nullable(),
+  }),
 });
 
 /** Состояние локальных движков производства. */

@@ -43,6 +43,7 @@ import {
 import type { AssetCategory } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
+import { measureAudioDurationMs } from '../../infrastructure/media-duration.js';
 import type { AuditModule } from '../audit/audit-module.js';
 import { DomainError } from '../domain-error.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
@@ -93,6 +94,14 @@ export interface AssetImportServiceOptions {
   readonly generateId?: () => string;
   /** Подменяемый источник сведений о свободном месте. */
   readonly freeSpaceReader?: (storageRoot: string) => number;
+  /**
+   * Измеритель длительности аудио.
+   *
+   * Вызывается один раз при импорте аудиофайла, вне транзакции: измеренная
+   * длительность сохраняется в метаданных ассета и больше не измеряется при
+   * каждом рендере.
+   */
+  readonly durationReader?: (absolutePath: string) => Promise<number | null>;
 }
 
 /** Сервис потокового импорта ассетов. */
@@ -118,6 +127,12 @@ export function createAssetImportService(
 ): AssetImportService {
   const generateId = options.generateId ?? randomUUID;
   const freeSpaceReader = options.freeSpaceReader ?? freeSpaceBytes;
+  const durationReader =
+    options.durationReader ??
+    (async (absolutePath: string) => {
+      const durationMs = await measureAudioDurationMs(absolutePath, null);
+      return durationMs > 0 ? durationMs : null;
+    });
 
   /** Каталог временных файлов импорта. */
   const tempDirectory = resolve(options.storageRoot, IMPORT_TEMP_DIRECTORY);
@@ -241,6 +256,14 @@ export function createAssetImportService(
         };
       }
 
+      // Длительность аудио измеряется один раз, вне транзакции: внешний
+      // процесс не должен выполняться при открытой базе. Результат
+      // сохраняется в метаданных ассета и переиспользуется при рендере.
+      const durationMs =
+        request.category === 'audio' && descriptor.mimeType.startsWith('audio/')
+          ? await durationReader(tempPath)
+          : null;
+
       const assetId = generateId();
       const assetRoot = `assets/${projectId}/${assetId}`;
       const storedPath = `${assetRoot}/${storedName}`;
@@ -280,6 +303,7 @@ export function createAssetImportService(
             metadataJson: serializeAssetMetadata(
               {},
               { supersedesAssetId: null, supersededByAssetId: null },
+              { durationMs },
             ),
             createdAt: now,
             updatedAt: now,

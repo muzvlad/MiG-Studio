@@ -61,6 +61,15 @@ async function harnessFor(t) {
   t.after(async () => {
     await harness.cleanup();
   });
+
+  // Проверка движков выполняется явно: в пути запроса процессы не запускаются
+  // (`docs/specs/archives/026-external-tools-integrations.md`).
+  await inject(harness, {
+    method: 'POST',
+    url: '/api/v1/production/engines/refresh',
+    headers: MUTATION_HEADERS,
+  });
+
   return harness;
 }
 

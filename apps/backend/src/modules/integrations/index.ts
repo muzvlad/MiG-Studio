@@ -11,7 +11,12 @@
 
 export { createIntegrationRepository } from './integration-repository.drizzle.js';
 export type { IntegrationRecord, IntegrationRepository } from './integration-repository.js';
-export { createIntegrationService, type IntegrationService } from './integration-service.js';
+export {
+  createIntegrationService,
+  type IntegrationProbe,
+  type IntegrationService,
+  type ProbeResult,
+} from './integration-service.js';
 export { registerIntegrationRoutes } from './integration-routes.js';
 
 export { createVoiceModelRepository } from './voice-model-repository.drizzle.js';

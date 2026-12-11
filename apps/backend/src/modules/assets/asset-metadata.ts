@@ -19,22 +19,44 @@ export interface AssetRevisionMetadata {
   readonly supersededByAssetId: string | null;
 }
 
+/**
+ * Медиаданные ассета, вычисленные студией.
+ *
+ * Хранятся отдельным блоком, а не в пользовательских полях: длительность
+ * аудио измеряется один раз при импорте и не должна теряться при правке
+ * пользовательских метаданных.
+ */
+export interface AssetMediaMetadata {
+  /** Длительность аудио, миллисекунды; `null` — не измерена. */
+  readonly durationMs: number | null;
+}
+
 /** Разобранное содержимое `assets.metadata_json`. */
 export interface ParsedAssetMetadata {
   readonly data: AssetUserMetadata;
   readonly revision: AssetRevisionMetadata;
+  readonly media: AssetMediaMetadata;
 }
 
-/** Сериализует метаданные ассета для `assets.metadata_json`. */
+/**
+ * Сериализует метаданные ассета для `assets.metadata_json`.
+ *
+ * Блок `media` необязателен: ассеты, созданные до его появления, читаются
+ * как «длительность не измерена».
+ */
 export function serializeAssetMetadata(
   data: AssetUserMetadata,
   revision: AssetRevisionMetadata,
+  media?: { readonly durationMs?: number | null },
 ): string {
   return JSON.stringify({
     data,
     revision: {
       supersedesAssetId: revision.supersedesAssetId,
       supersededByAssetId: revision.supersededByAssetId,
+    },
+    media: {
+      durationMs: media?.durationMs ?? null,
     },
   });
 }
@@ -55,6 +77,7 @@ export function parseAssetMetadata(json: string): ParsedAssetMetadata {
   const record = parsed as Record<string, unknown>;
   const data = record['data'];
   const revision = record['revision'];
+  const media = record['media'];
 
   return {
     data:
@@ -65,7 +88,19 @@ export function parseAssetMetadata(json: string): ParsedAssetMetadata {
       supersedesAssetId: readNullableString(revision, 'supersedesAssetId'),
       supersededByAssetId: readNullableString(revision, 'supersededByAssetId'),
     },
+    media: {
+      durationMs: readNullableNumber(media, 'durationMs'),
+    },
   };
+}
+
+/** Читает числовое поле объекта или `null`. */
+function readNullableNumber(source: unknown, key: string): number | null {
+  if (typeof source !== 'object' || source === null) {
+    return null;
+  }
+  const value = (source as Record<string, unknown>)[key];
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 /** Читает строковое поле объекта или `null`. */

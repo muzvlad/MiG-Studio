@@ -7,10 +7,10 @@ export {
 export {
   createProductionAssetImporter,
   createProductionService,
-  isFfmpegAvailable,
   resolveVoiceModelPath,
   type ProductionAssetImporter,
   type ProductionAssetReader,
+  type ProductionAudioDurationStore,
   type ProductionCanonicalReader,
   type ProductionEnginesStatus,
   type ProductionJobEnqueuer,
@@ -18,6 +18,13 @@ export {
   type ProductionServiceOptions,
   type ProductionVoiceModelReader,
 } from './production-service.js';
+
+export {
+  createFfmpegAvailability,
+  type FfmpegAvailabilityOptions,
+  type FfmpegAvailabilityService,
+  type FfmpegAvailabilityStatus,
+} from './ffmpeg-availability.js';
 
 export {
   buildRenderSnapshot,

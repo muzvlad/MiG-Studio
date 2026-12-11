@@ -25,7 +25,14 @@ import { multipartBody } from './lib/production-harness.mjs';
 
 /** Создаёт harness и гарантирует очистку после теста. */
 async function harnessFor(t) {
-  const harness = await createHarness();
+  const harness = await createHarness({
+    // Движок считается проверенным: тесты проверяют правила постановки, а не
+    // наличие FFmpeg на машине (`docs/specs/archives/026-external-tools-integrations.md`).
+    ffmpegAvailability: {
+      status: () => ({ available: true, checkedAt: Date.now(), reason: null }),
+      refresh: async () => ({ available: true, checkedAt: Date.now(), reason: null }),
+    },
+  });
   t.after(async () => {
     await harness.cleanup();
   });

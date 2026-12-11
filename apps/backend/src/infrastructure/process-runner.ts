@@ -6,13 +6,16 @@
  * на Stage 5. Пользовательские данные не попадают в строку команды, потому что
  * строка команды не формируется вовсе.
  */
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 
 /** Предел собранного вывода по умолчанию: 1 MiB на поток. */
 export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
 
 /** Таймаут по умолчанию: 30 секунд. */
 export const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** Задержка до принудительного `SIGKILL` после мягкого завершения. */
+const FORCE_KILL_DELAY_MS = 2_000;
 
 export interface ProcessRunOptions {
   /** Таймаут в миллисекундах. */
@@ -23,6 +26,13 @@ export interface ProcessRunOptions {
   readonly cwd?: string;
   /** Окружение процесса. По умолчанию — окружение backend. */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * Данные, передаваемые процессу по stdin.
+   *
+   * `null` — stdin закрывается без данных, `undefined` — stdin не создаётся.
+   * Значение передаётся как данные, а не как часть строки команды.
+   */
+  readonly stdin?: string | null;
 }
 
 export interface ProcessRunResult {
@@ -77,7 +87,9 @@ export function createProcessRunner(): ProcessRunner {
           shell: false,
           cwd: options.cwd,
           env: options.env ?? process.env,
-          stdio: ['ignore', 'pipe', 'pipe'],
+          // stdin всегда создаётся и сразу закрывается, если данные не заданы:
+          // так тип потоков остаётся известным, а процесс не ждёт ввода.
+          stdio: ['pipe', 'pipe', 'pipe'],
           windowsHide: true,
         });
 
@@ -91,7 +103,7 @@ export function createProcessRunner(): ProcessRunner {
 
         const timer = setTimeout(() => {
           timedOut = true;
-          child.kill();
+          killProcessTree(child);
         }, timeoutMs);
 
         const finish = (result: ProcessRunResult): void => {
@@ -146,7 +158,54 @@ export function createProcessRunner(): ProcessRunner {
         child.on('close', (code, signal) => {
           finish({ code, signal, stdout, stderr, timedOut, truncated });
         });
+
+        if (options.stdin === undefined) {
+          child.stdin.end();
+        } else {
+          // Процесс может завершиться, не прочитав stdin: ошибка записи не
+          // должна превращаться в необработанное исключение поверх кода выхода.
+          child.stdin.on('error', () => {
+            // ignore
+          });
+          child.stdin.end(
+            options.stdin === null ? undefined : Buffer.from(options.stdin, 'utf8'),
+          );
+        }
       });
     },
   };
+}
+
+/**
+ * Завершает процесс вместе с его деревом.
+ *
+ * На Windows `child.kill()` завершает только сам процесс: дочерние PowerShell
+ * и Python продолжают работать и писать в файл уже после того, как студия
+ * объявила операцию неудачной. `taskkill /T /F` завершает всё дерево. Ошибка
+ * `taskkill` не маскирует исходную ошибку: процесс всё равно получает
+ * `SIGKILL` как запасной вариант.
+ */
+function killProcessTree(child: ChildProcess): void {
+  if (process.platform === 'win32' && child.pid !== undefined) {
+    try {
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        shell: false,
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      killer.on('error', () => {
+        // Ошибка taskkill не должна маскировать исходную ошибку таймаута.
+        child.kill('SIGKILL');
+      });
+      return;
+    } catch {
+      // taskkill недоступен: переходим к обычному завершению.
+    }
+  }
+
+  child.kill('SIGTERM');
+  const forceTimer = setTimeout(() => {
+    child.kill('SIGKILL');
+  }, FORCE_KILL_DELAY_MS);
+  forceTimer.unref();
 }

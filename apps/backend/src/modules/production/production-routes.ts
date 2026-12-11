@@ -45,11 +45,15 @@ export function registerProductionRoutes(app: BackendApp, options: ProductionRou
   app.post('/api/v1/scenes/:sceneId/render', async (request, reply) => {
     const sceneId = parseIdParam(request.params, 'sceneId');
     const input = parseDomainBody(sceneRenderRequestSchema, request.body ?? {});
-    const response = options.production.renderScene(sceneId, input);
+    const response = await options.production.renderScene(sceneId, input);
     return reply.status(202).send(response);
   });
 
   app.get('/api/v1/production/engines', async () => {
     return options.production.readEngines();
+  });
+
+  app.post('/api/v1/production/engines/refresh', async () => {
+    return options.production.refreshEngines();
   });
 }

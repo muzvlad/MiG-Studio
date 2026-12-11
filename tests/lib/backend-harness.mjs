@@ -119,6 +119,18 @@ export async function createHarness(options = {}) {
     ...(options.quarantineSpaceReserveBytes === undefined
       ? {}
       : { quarantineSpaceReserveBytes: options.quarantineSpaceReserveBytes }),
+    ...(options.integrationProbe === undefined
+      ? {}
+      : { integrationProbe: options.integrationProbe }),
+    ...(options.integrationRefreshDeadlineMs === undefined
+      ? {}
+      : { integrationRefreshDeadlineMs: options.integrationRefreshDeadlineMs }),
+    ...(options.voiceGeneration === undefined
+      ? {}
+      : { voiceGeneration: options.voiceGeneration }),
+    ...(options.ffmpegAvailability === undefined
+      ? {}
+      : { ffmpegAvailability: options.ffmpegAvailability }),
   };
 
   let composition = modules.bootstrap.createBackendComposition(compositionOptions);

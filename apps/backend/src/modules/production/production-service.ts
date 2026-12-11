@@ -15,7 +15,6 @@
  * лежат внутри storage root.
  */
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { createReadStream, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -32,7 +31,6 @@ import type {
 } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
 import {
-  findFfmpeg,
   resolveStoragePath,
   resolveVoiceModelPath as resolveVoiceModelFilePath,
 } from '@mig-studio/media-core';
@@ -40,10 +38,12 @@ import type { AssetCategory } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
+import { measureAudioDurationMs } from '../../infrastructure/media-duration.js';
 import type { AuditModule } from '../audit/audit-module.js';
 import { DomainError } from '../domain-error.js';
 import type { JobEnqueueResult } from '../jobs/job-service.js';
 import type { CompositionRepository } from './composition-repository.js';
+import type { FfmpegAvailabilityService } from './ffmpeg-availability.js';
 import {
   assertLayerFileExists,
   buildRenderSnapshot,
@@ -158,6 +158,19 @@ export interface ProductionJobEnqueuer {
   enqueueProductionRender(input: JobCreateRequest): JobEnqueueResult;
 }
 
+/**
+ * Хранилище длительности аудио в метаданных ассета.
+ *
+ * Длительность измеряется один раз — при импорте или первом рендере — и
+ * сохраняется здесь. Повторный рендер не запускает `ffprobe` заново.
+ */
+export interface ProductionAudioDurationStore {
+  /** Возвращает сохранённую длительность ассета или `null`. */
+  readDurationMs(executor: TransactionClient, assetId: string): number | null;
+  /** Сохраняет измеренную длительность ассета. */
+  writeDurationMs(executor: TransactionClient, assetId: string, durationMs: number): void;
+}
+
 /** Зависимости сервиса производства. */
 export interface ProductionServiceOptions {
   readonly client: DatabaseClient;
@@ -172,6 +185,15 @@ export interface ProductionServiceOptions {
   readonly importer: ProductionAssetImporter;
   readonly jobs: ProductionJobEnqueuer;
   readonly voice: VoiceGenerationService;
+  /** Доступность FFmpeg: проверяется явно, а не в пути запроса. */
+  readonly ffmpeg: FfmpegAvailabilityService;
+  /** Хранилище длительности аудио в метаданных ассета. */
+  readonly audioDurations?: ProductionAudioDurationStore;
+  /** Подменяемый измеритель длительности: используется в тестах. */
+  readonly durationReader?: (
+    absolutePath: string,
+    fallback: number | null,
+  ) => Promise<number>;
   readonly audit: AuditModule;
   readonly clock: Clock;
   /** Корень storage. */
@@ -193,8 +215,16 @@ export interface ProductionEnginesStatus {
     readonly provider: string;
     readonly available: boolean;
     readonly reason: string | null;
+    /** Момент последней проверки движка; `null` — движок не проверяли. */
+    readonly checkedAt: string | null;
   }[];
-  readonly ffmpeg: { readonly available: boolean };
+  readonly ffmpeg: {
+    readonly available: boolean;
+    /** Момент последней проверки FFmpeg; `null` — движок не проверяли. */
+    readonly checkedAt: string | null;
+    /** Причина: `not_checked`, `not_found`, `timeout`, `probe_failed`. */
+    readonly reason: string | null;
+  };
 }
 
 /** Сервис производства сцены. */
@@ -213,9 +243,11 @@ export interface ProductionService {
     input: SceneDialogueVoiceRequest,
   ): Promise<SceneDialogueVoiceResponse>;
   /** Ставит задачу рендера сцены. */
-  renderScene(sceneId: string, input: SceneRenderRequest): SceneRenderResponse;
+  renderScene(sceneId: string, input: SceneRenderRequest): Promise<SceneRenderResponse>;
   /** Возвращает состояние локальных движков производства. */
   readEngines(): Promise<ProductionEnginesStatus>;
+  /** Проверяет движки заново и возвращает их состояние. */
+  refreshEngines(): Promise<ProductionEnginesStatus>;
 }
 
 /** Создаёт сервис производства сцены. */
@@ -502,6 +534,9 @@ export function createProductionService(options: ProductionServiceOptions): Prod
         const result = await options.voice.generate({
           text: prepared.text,
           language: prepared.voice.language,
+          // Голосовая модель выбрана явно: подменять её системным голосом
+          // нельзя (ADR-055).
+          modelSelected: true,
           modelPath: prepared.modelPath,
           outputPath,
         });
@@ -562,12 +597,19 @@ export function createProductionService(options: ProductionServiceOptions): Prod
       }
     },
 
-    renderScene(sceneId: string, input: SceneRenderRequest): SceneRenderResponse {
-      if (!isFfmpegAvailable()) {
+    async renderScene(sceneId: string, input: SceneRenderRequest): Promise<SceneRenderResponse> {
+      // Проверка движка выполняется вне request path: сервис хранит последний
+      // известный результат, а процесс в запросе не запускается.
+      const engine = options.ffmpeg.status();
+      if (engine.available !== true) {
         throw new DomainError('RENDER_ENGINE_UNAVAILABLE', {
           message:
             'FFmpeg недоступен: установите его в каталог tools или задайте MIG_FFMPEG_PATH.',
-          details: { sceneId },
+          details: {
+            sceneId,
+            reason: engine.reason ?? 'not_checked',
+            checkedAt: engine.checkedAt === null ? null : toIsoTimestamp(engine.checkedAt),
+          },
         });
       }
 
@@ -585,11 +627,21 @@ export function createProductionService(options: ProductionServiceOptions): Prod
           });
         }
 
+        return { scene, composition, audio: collectAudioSources(tx, composition) };
+      });
+
+      // Длительности измеряются вне транзакции: внешний процесс не должен
+      // выполняться при открытой базе.
+      const dialogueDurations = await measureDialogueDurations(prepared.audio);
+      persistMeasuredDurations(prepared.audio, dialogueDurations);
+
+      const snapshot = withTransaction(options.client, (tx) => {
+        const composition = readCompositionDocument(tx, sceneId);
         const context: RenderSnapshotContext = {
-          sceneId: scene.id,
-          projectId: scene.projectId,
-          episodeId: scene.episodeId,
-          durationSeconds: input.durationSeconds ?? scene.durationSeconds,
+          sceneId: prepared.scene.id,
+          projectId: prepared.scene.projectId,
+          episodeId: prepared.scene.episodeId,
+          durationSeconds: input.durationSeconds ?? prepared.scene.durationSeconds,
           outputProfileId: input.outputProfileId ?? null,
           assets: options.assets,
           canonical: options.canonical,
@@ -597,10 +649,10 @@ export function createProductionService(options: ProductionServiceOptions): Prod
           settings: options.settings,
           executor: tx,
           storageRoot: options.storageRoot,
+          dialogueDurations,
         };
 
-        const snapshot = buildRenderSnapshot(composition, context);
-        return { scene, snapshot };
+        return buildRenderSnapshot(composition, context);
       });
 
       const enqueued = options.jobs.enqueueProductionRender({
@@ -609,7 +661,7 @@ export function createProductionService(options: ProductionServiceOptions): Prod
         episodeId: prepared.scene.episodeId,
         sceneId: prepared.scene.id,
         maxAttempts: 1,
-        payload: { ...prepared.snapshot },
+        payload: { ...snapshot },
         ...(input.outputProfileId === undefined
           ? {}
           : { outputProfileId: input.outputProfileId }),
@@ -626,8 +678,8 @@ export function createProductionService(options: ProductionServiceOptions): Prod
             summary: 'Рендер сцены поставлен в очередь',
             details: {
               jobId: enqueued.job.id,
-              layers: prepared.snapshot.layers.length,
-              durationMs: prepared.snapshot.durationMs,
+              layers: snapshot.layers.length,
+              durationMs: snapshot.durationMs,
             },
           },
           tx,
@@ -642,53 +694,160 @@ export function createProductionService(options: ProductionServiceOptions): Prod
     },
 
     async readEngines(): Promise<ProductionEnginesStatus> {
-      return {
-        tts: (await options.voice.probe()).map((status) => ({
-          provider: status.provider,
-          available: status.available,
-          reason: status.reason,
-        })),
-        ffmpeg: { available: isFfmpegAvailable() },
-      };
+      return toEnginesStatus(options.voice.status(), options.ffmpeg.status());
+    },
+
+    async refreshEngines(): Promise<ProductionEnginesStatus> {
+      const [tts, ffmpeg] = await Promise.all([
+        options.voice.refresh(),
+        options.ffmpeg.refresh(),
+      ]);
+      return toEnginesStatus(tts, ffmpeg);
+    },
+  };
+
+  /**
+   * Собирает источники аудио реплик: путь к файлу и известную длительность.
+   *
+   * Длительность берётся из композиции или из метаданных ассета: измерение
+   * выполняется только для реплик, у которых длительность ещё неизвестна.
+   */
+  function collectAudioSources(
+    executor: TransactionClient,
+    composition: SceneComposition,
+  ): readonly AudioSource[] {
+    const sources: AudioSource[] = [];
+
+    for (const line of composition.dialogue) {
+      if (line.audioAssetId === null) {
+        continue;
+      }
+
+      const asset = options.assets.findById(executor, line.audioAssetId);
+      if (asset === null) {
+        // Ассет проверен в `assertCompositionIsValid`: сюда попасть нельзя.
+        continue;
+      }
+
+      const storedDurationMs =
+        options.audioDurations?.readDurationMs(executor, line.audioAssetId) ?? null;
+      const compositionDurationMs =
+        line.durationMs !== null && line.durationMs > 0 ? line.durationMs : null;
+
+      sources.push({
+        lineId: line.id,
+        assetId: line.audioAssetId,
+        absolutePath: resolveStoragePath(options.storageRoot, asset.storedPath),
+        durationMs: compositionDurationMs ?? storedDurationMs,
+      });
+    }
+
+    return sources;
+  }
+
+  /** Измеряет длительности реплик, у которых она ещё неизвестна. */
+  async function measureDialogueDurations(
+    sources: readonly AudioSource[],
+  ): Promise<ReadonlyMap<string, number>> {
+    const durations = new Map<string, number>();
+
+    for (const source of sources) {
+      if (source.durationMs !== null) {
+        durations.set(source.lineId, source.durationMs);
+        continue;
+      }
+
+      const measured = await measureDuration(source.absolutePath, null);
+      if (measured > 0) {
+        durations.set(source.lineId, measured);
+      }
+    }
+
+    return durations;
+  }
+
+  /** Сохраняет измеренные длительности в метаданных ассетов. */
+  function persistMeasuredDurations(
+    sources: readonly AudioSource[],
+    durations: ReadonlyMap<string, number>,
+  ): void {
+    if (options.audioDurations === undefined) {
+      return;
+    }
+
+    const measured = sources
+      .filter((source) => source.durationMs === null && durations.has(source.lineId))
+      .map((source) => ({
+        assetId: source.assetId,
+        durationMs: durations.get(source.lineId) as number,
+      }));
+
+    if (measured.length === 0) {
+      return;
+    }
+
+    withTransaction(options.client, (tx) => {
+      for (const item of measured) {
+        options.audioDurations?.writeDurationMs(tx, item.assetId, item.durationMs);
+      }
+    });
+  }
+
+  /** Измеряет длительность аудиофайла. */
+  async function measureDuration(
+    absolutePath: string,
+    fallback: number | null,
+  ): Promise<number> {
+    if (options.durationReader !== undefined) {
+      return options.durationReader(absolutePath, fallback);
+    }
+    return measureAudioDurationMs(
+      absolutePath,
+      fallback,
+      options.workspaceRoot === undefined
+        ? {}
+        : { workspaceRoot: options.workspaceRoot },
+    );
+  }
+}
+
+/** Источник аудио реплики, из которого измеряется длительность. */
+interface AudioSource {
+  readonly lineId: string;
+  readonly assetId: string;
+  readonly absolutePath: string;
+  /** Известная длительность; `null` — требуется измерение. */
+  readonly durationMs: number | null;
+}
+
+/** Приводит статусы движков к ответу API. */
+function toEnginesStatus(
+  tts: readonly {
+    readonly provider: string;
+    readonly available: boolean;
+    readonly reason: string | null;
+    readonly checkedAt: number | null;
+  }[],
+  ffmpeg: {
+    readonly available: boolean | null;
+    readonly checkedAt: number | null;
+    readonly reason: string | null;
+  },
+): ProductionEnginesStatus {
+  return {
+    tts: tts.map((status) => ({
+      provider: status.provider,
+      available: status.available,
+      reason: status.reason,
+      checkedAt: status.checkedAt === null ? null : toIsoTimestamp(status.checkedAt),
+    })),
+    ffmpeg: {
+      available: ffmpeg.available === true,
+      checkedAt: ffmpeg.checkedAt === null ? null : toIsoTimestamp(ffmpeg.checkedAt),
+      reason: ffmpeg.reason,
     },
   };
 }
-
-/**
- * Проверяет, отвечает ли FFmpeg.
- *
- * Наличие файла недостаточно: бинарник может быть найден, но не запускаться.
- * Проверка выполняется запуском `-version` с коротким таймаутом. Результат
- * кэшируется на минуту: проверка запускает процесс, а рендер ставят в очередь
- * часто.
- */
-export function isFfmpegAvailable(): boolean {
-  const now = Date.now();
-  if (ffmpegProbe !== null && now - ffmpegProbe.checkedAt < FFMPEG_PROBE_TTL_MS) {
-    return ffmpegProbe.available;
-  }
-
-  const ffmpeg = findFfmpeg();
-  let available = false;
-  if (ffmpeg !== null) {
-    const result = spawnSync(ffmpeg.path, ['-version'], {
-      encoding: 'utf8',
-      timeout: 10_000,
-      windowsHide: true,
-      shell: false,
-    });
-    available = result.status === 0;
-  }
-
-  ffmpegProbe = { available, checkedAt: now };
-  return available;
-}
-
-/** Время жизни кэша проверки FFmpeg, миллисекунды. */
-const FFMPEG_PROBE_TTL_MS = 60_000;
-
-/** Последний результат проверки FFmpeg. */
-let ffmpegProbe: { readonly available: boolean; readonly checkedAt: number } | null = null;
 
 /**
  * Находит файл модели голоса.

@@ -236,6 +236,8 @@ export interface ApiClient {
   ): Promise<SceneRenderResponse>;
   /** Состояние локальных движков производства. */
   getProductionEngines(signal?: AbortSignal): Promise<ProductionEnginesResponse>;
+  /** Проверяет локальные движки производства заново. */
+  refreshProductionEngines(signal?: AbortSignal): Promise<ProductionEnginesResponse>;
   /** Адрес файла результата задачи для просмотра и скачивания. */
   getJobResultUrl(jobId: string, fileName: string): string;
 
@@ -613,6 +615,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request('POST', `/api/v1/scenes/${encodeURIComponent(sceneId)}/render`, sceneRenderResponseSchema, input),
     getProductionEngines: (signal) =>
       request('GET', '/api/v1/production/engines', productionEnginesResponseSchema, undefined, signal),
+    refreshProductionEngines: (signal) =>
+      request(
+        'POST',
+        '/api/v1/production/engines/refresh',
+        productionEnginesResponseSchema,
+        undefined,
+        signal,
+      ),
     getJobResultUrl: (jobId, fileName) =>
       `${baseUrl}/api/v1/jobs/${encodeURIComponent(jobId)}/results/${encodeURIComponent(fileName)}`,
 

@@ -90,6 +90,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
     });
 
     reportOutputProfileDiagnostics(logger, composition);
+    probeProductionEngines(logger, composition);
 
     let shuttingDown = false;
     const shutdown = async (): Promise<void> => {
@@ -230,6 +231,25 @@ async function quarantineOrphanFiles(
       'перенос файлов без владельца в карантин не выполнен',
     );
   }
+}
+
+/**
+ * Проверяет локальные движки производства после старта.
+ *
+ * Проверка идёт в фоне и не задерживает открытие студии: пользователь может
+ * сразу работать, а результат проверки появится в статусе движков. Сбой
+ * проверки не мешает старту — студия работает и без локальных инструментов.
+ */
+function probeProductionEngines(
+  logger: pino.Logger,
+  composition: BackendComposition,
+): void {
+  void composition.production.refreshEngines().catch((error: unknown) => {
+    logger.warn(
+      { event: 'production.engines_probe_failed', error },
+      'проверка движков производства не выполнена',
+    );
+  });
 }
 
 /**

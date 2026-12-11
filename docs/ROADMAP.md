@@ -240,8 +240,9 @@ Render Adapter остаётся обязательным интерфейсом 
 51. Пути манифеста канонизированы: разделитель только `/`, запрещены `..`, `.`, абсолютные пути, drive letter, UNC-префикс и NUL; эквивалентные формы не создают двух записей; symlink/reparse point не попадают в манифест и не следуются, перед каждой файловой операцией выполняется no-follow; `original_path`/`quarantine_path` — производные значения; корень удаления проверяется по закрытому списку deletable roots (`DELETE_ROOT_NOT_ALLOWED`, `CANONICAL_DELETE_FORBIDDEN`) (REQ-45).
 52. Каждое состояние операции удаления имеет владельца: несовпадение checksum и другие неповторяемые ошибки переводят операцию в `aborted` с откатом перемещённых файлов и следом в `audit_logs`; повторяемая ошибка перемещения повторяется ограниченное число раз; `FILE_IN_USE` оставляет файл в карантине и помечает операцию невосстановимой; восстановление не перезаписывает существующий файл (`QUARANTINE_RESTORE_TARGET_EXISTS`) и проверяет checksum до возврата (`QUARANTINE_CHECKSUM_MISMATCH`) (REQ-45).
 53. Удаление проекта при живых jobs отклоняется ограничением внешнего ключа, а не падает с `CHECK constraint failed`: `jobs.project_id` использует `ON DELETE NO ACTION`, а порядок «открепить jobs (`project_id`, `episode_id`, `scene_id` → `NULL`) → удалить проект» в одной транзакции обязателен (REQ-46).
+54. Внешние инструменты проверяются вне request path и вне транзакции: проверка идёт параллельно под общим дедлайном (15 с) и индивидуальным таймаутом (5 с), незавершённый инструмент получает `unavailable` с причиной `timeout`; чтение реестра и сводки не пишет в БД; доступность FFmpeg проверяется явно при старте и по команде «Обновить», а рендер использует последний известный результат (`RENDER_ENGINE_UNAVAILABLE`, `reason: 'not_checked'`); выбранная голосовая модель не подменяется системным голосом (`TTS_ENGINE_UNAVAILABLE`); длительность аудио измеряется один раз вне транзакции и хранится в `assets.metadata_json`; таймаут завершает дерево процесса (REQ-47).
 
-Статус критериев: все 53 критерия закрыты и имеют проверяемую проверку. Матрица
+Статус критериев: все 54 критерия закрыты и имеют проверяемую проверку. Матрица
 «критерий → реализация → проверка → статус» приведена в
 `docs/reports/STAGE_11_REPORT.md`; этап 11 (10.12.2026) закрыл последние два —
 offline-установку (критерий 19) и приёмочную проверку resource guard'а и heavy
@@ -274,7 +275,7 @@ concurrency (критерий 20).
 | R-82, TC-02-04 и ADR-045 | нормативно ADR-045: `cross-site` без разрешённого Origin отклоняется (`403 CROSS_SITE_REQUEST_BLOCKED`), с разрешённым dev-origin допускается; TC-02-04 переписан, реализация perimeter не менялась | ADR-045 |
 | R-79, размещение repositories | `packages/database` — инфраструктура хранения; доменные repositories — в `apps/backend/src/modules/<domain>/` (порт и Drizzle-реализация), сборка — в composition root, транзакцию открывает доменный сервис | ADR-052 |
 
-Синхронизированные документы: `docs/ARCHITECTURE.md` (§4, §4.1, §6.1, §6.2.1, §6.3, §14.2, §15), `docs/IMPLEMENTATION_PLAN.md` (§1.3, §2.3, §3.2, §4.3, §4.8, §5.2, §5.3, §7.6), `docs/TEST_SPECIFICATION.md` (TC-02-04, §21.1, §21.2, §22), `docs/RISKS.md` (R-79, R-81, R-82), `docs/TECHNICAL_DECISIONS.md` (ADR-050…ADR-052, раздел 58.5).
+Синхронизированные документы: `docs/ARCHITECTURE.md` (§4, §4.1, §6.1, §6.2.1, §6.3, §14.2, §15), `docs/IMPLEMENTATION_PLAN.md` (§1.3, §2.3, §3.2, §4.3, §4.8, §5.2, §5.3, §7.6), `docs/TEST_SPECIFICATION.md` (TC-02-04, §22.1, §22.2, §23), `docs/RISKS.md` (R-79, R-81, R-82), `docs/TECHNICAL_DECISIONS.md` (ADR-050…ADR-052, раздел 59.5).
 
 Проверки: `npm test` 130/130, `npm run typecheck` 9/9, `npm run build` 9/9, `npm run check:deps` 11/11, `npm run check:sqlite` 17/17, `npm audit` — 0 уязвимостей; реестры непрерывны (R-01…R-82, ADR-001…ADR-052). Отчёт: `docs/reports/PRE_STAGE_04_DECISIONS_REPORT.md`; спецификация: `docs/specs/archives/012-pre-stage-04-decisions.md`. Статус: **READY FOR STAGE 4**.
 
@@ -291,7 +292,7 @@ concurrency (критерий 20).
 | D-5 | §10.1 плана ссылался на §10.3 вместо §10.6 | ссылка исправлена на §10.6 |
 | D-6 | TC-10-xx и TC-11-xx отнесены к этапу 4 целиком, хотя часть кейсов требует jobs, worker'а, карантина, canonical approve и экспорта проекта | этап 4: TC-10-01…TC-10-04, TC-10-09, TC-11-01…TC-11-07, TC-11-09…TC-11-11; этап 5: TC-10-05, TC-10-08; этап 7: TC-11-08, файловая часть TC-11-07, части TC-10-06 (import assets) и TC-10-07 (чтение assets); этап 8: часть TC-10-06 (canonical approve), файловая часть TC-11-06; экспорт проекта из TC-10-07 — вне Foundation |
 
-Матрица по кейсам — `docs/TEST_SPECIFICATION.md` §21.3. Отчёт: `docs/reports/STAGE_04_DOCUMENTATION_CONSISTENCY_REPORT.md`; спецификация: `docs/specs/archives/013-stage-04-documentation-consistency.md`.
+Матрица по кейсам — `docs/TEST_SPECIFICATION.md` §22.3. Отчёт: `docs/reports/STAGE_04_DOCUMENTATION_CONSISTENCY_REPORT.md`; спецификация: `docs/specs/archives/013-stage-04-documentation-consistency.md`.
 
 ### 5.8. Статус Stage 4: Доменное ядро backend (08.12.2026)
 
@@ -417,10 +418,11 @@ Foundation закрыт на этапе 11; этап 12 закрывает пе�
 |---|---|---|---|
 | `docs/specs/archives/024-deletion-quarantine-safety.md` | P0-1: откат удаления уничтожал байты | карантин и строка операции сохраняются, решение по содержимому принимает пользователь; прерванные операции продолжаются по команде | ADR-053 |
 | `docs/specs/archives/025-job-publication-robustness.md` | P0-2: необработанный reject при публикации останавливал backend; P2: общий `catch` тика, избыточные `ping`, подстановка типа задачи | сбой публикации — исход задачи (`kind: 'error'`, retry policy); тик изолирует подзадачи; `ping` ограничен интервалом heartbeat; handshake отклоняет удалённую задачу и тип вне протокола | ADR-054 |
+| `docs/specs/archives/026-external-tools-integrations.md` | P1: `ffprobe`/`ffmpeg` через `spawnSync` внутри транзакции; проверка интеграций блокирует сервер; P2: кэш движков без инвалидации, тихий откат на SAPI, чтение пишет в БД, чтение WAV целиком, таймаут убивает только прямой процесс | проверки асинхронные и параллельные с дедлайном; FFmpeg проверяется явно; кэш сбрасывается по команде; выбранная модель не подменяется; чтение реестра не пишет в БД; длительность измеряется один раз и хранится в метаданных ассета; процессы завершаются вместе с деревом | ADR-055 |
 
-Проверки прохода: `npm test` — 348 pass / 0 fail / 1 skipped (349), `npm run typecheck` — 9/9, `npm run build` — 9/9, `npm run check:deps` — 11/11. Новые сценарии закрыты тестами `tests/job-publication-failure.test.mjs`, `tests/job-scheduler-isolation.test.mjs`, `tests/job-heartbeat-ping-rate.test.mjs`, `tests/job-handshake-type.test.mjs`.
+Проверки прохода: `npm test` — 357 pass / 0 fail / 1 skipped (358), `npm run typecheck` — 9/9, `npm run build` — 9/9, `npm run check:deps` — 11/11. Новые сценарии закрыты тестами `tests/job-publication-failure.test.mjs`, `tests/job-scheduler-isolation.test.mjs`, `tests/job-heartbeat-ping-rate.test.mjs`, `tests/job-handshake-type.test.mjs`, `tests/integration-probe-async.test.mjs`, `tests/integration-read-only.test.mjs`, `tests/production-render-probe.test.mjs`, `tests/voice-engine-refresh.test.mjs`, `tests/voice-provider-selection.test.mjs`.
 
-Остальные находки ревью оформлены спецификациями `docs/specs/026…030` и закрываются следующими проходами.
+Остальные находки ревью оформлены спецификациями `docs/specs/027…030` и закрываются следующими проходами.
 
 ## 6. Стратегия тестирования
 
@@ -869,7 +871,7 @@ OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, scene cac
 
 ## 13. Ближайшие решения для согласования
 
-Решения, закрытые согласованием 05.12.2026, вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 58.2; решения корректирующего прохода ревью — в разделе 58.1; решения второго корректирующего прохода аудита — в разделе 58.3; решения третьего корректирующего прохода аудита — в разделе 58.4; решения, закрытые 07.12.2026 при подготовке к Stage 4 (ADR-050, ADR-051, ADR-052), — в разделе 58.5. Открыты следующие вопросы:
+Решения, закрытые согласованием 05.12.2026, вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 59.2; решения корректирующего прохода ревью — в разделе 59.1; решения второго корректирующего прохода аудита — в разделе 59.3; решения третьего корректирующего прохода аудита — в разделе 59.4; решения, закрытые 07.12.2026 при подготовке к Stage 4 (ADR-050, ADR-051, ADR-052), — в разделе 59.5. Открыты следующие вопросы:
 
 1. Выбрать конкретную сборку FFmpeg (LGPL-compatible вариант) и принять решение по codec patents и форматам H.264/HEVC/AAC.
 2. Направить письменный запрос в Remotion и дождаться подтверждения применимости Free License к сценарию локального single-user automation tool.
@@ -887,7 +889,7 @@ OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, scene cac
 
 Закрыто решением владельца от 06.12.2026: вопрос 3 (fallback persistence-драйвера на случай неуспешной проверки `better-sqlite3` под Node.js `24.23.0`). Проверка пройдена, зафиксирован драйвер `better-sqlite3 13.2.0`, fallback (`node:sqlite`) не применяется; требования к MSVC Build Tools зафиксированы в §3.2, отчёт — `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`.
 
-Закрыто решением владельца от 07.12.2026 при подготовке к Stage 4: version-контракт и транспортные коды ошибок (R-81 — ADR-050, ADR-051), расхождение TC-02-04 с ADR-045 (R-82 — нормативно ADR-045), размещение доменных repositories (R-79 — ADR-052). Решения вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 58.5; сводка — `docs/ROADMAP.md` §5.6; отчёт — `docs/reports/PRE_STAGE_04_DECISIONS_REPORT.md`.
+Закрыто решением владельца от 07.12.2026 при подготовке к Stage 4: version-контракт и транспортные коды ошибок (R-81 — ADR-050, ADR-051), расхождение TC-02-04 с ADR-045 (R-82 — нормативно ADR-045), размещение доменных repositories (R-79 — ADR-052). Решения вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 59.5; сводка — `docs/ROADMAP.md` §5.6; отчёт — `docs/reports/PRE_STAGE_04_DECISIONS_REPORT.md`.
 
 ## 14. Матрица трассировки требований
 
@@ -939,3 +941,4 @@ OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, scene cac
 | REQ-44 | Атомарная публикация результата: захват права в БД, durable-манифест, финальный путь вычисляет backend | ARCHITECTURE 10.5.8; DATABASE_SCHEMA 4.21, 4.21.1, 6.9; ADR-047 | publication capture и reconciliation tests, TC-14-10…TC-14-18 |
 | REQ-45 | Безопасность путей манифеста, терминальные состояния операции удаления и политика восстановления | ARCHITECTURE 8.3, 8.4.2–8.4.4; DATABASE_SCHEMA 4.20.2, 4.22.1, 4.22.2, 6.11; ADR-048 | path canonicalization, terminal state и restore policy tests, TC-13-10…TC-13-19, TC-17-11, TC-17-12 |
 | REQ-46 | Согласованность `jobs.project_id` с составными scope-FK | DATABASE_SCHEMA 4.12, 7.2; ARCHITECTURE 7.5; ADR-049 | project detach/delete order test, TC-12-09…TC-12-11 |
+| REQ-47 | Честная проверка внешних инструментов: вне request path и вне транзакции, с дедлайном и явной инвалидацией | ARCHITECTURE 10.6, 11.2, 11.4; DATABASE_SCHEMA 4.6; ADR-055 | probe async/read-only/render-probe/voice tests, TC-18-01…TC-18-07 |

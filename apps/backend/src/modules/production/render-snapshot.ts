@@ -9,7 +9,6 @@
  * Worker повторно проверяет, что каждый путь лежит внутри storage root: снимок
  * приходит из базы, но доверять ему без проверки нельзя (ADR-048).
  */
-import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
 import {
@@ -17,11 +16,11 @@ import {
   type SceneComposition,
   type SceneRenderSnapshot,
 } from '@mig-studio/contracts';
-import { findFfprobe, resolveStoragePath } from '@mig-studio/media-core';
+import { resolveStoragePath } from '@mig-studio/media-core';
 import type { TransactionClient } from '@mig-studio/database';
 
+import { readWavDurationMs } from '../../infrastructure/media-duration.js';
 import { DomainError } from '../domain-error.js';
-import { readWavDurationMs } from './voice-generation.js';
 
 /** Чтение ассетов для снимка. */
 export interface SnapshotAssetReader {
@@ -94,6 +93,13 @@ export interface RenderSnapshotContext {
   readonly executor: TransactionClient;
   /** Корень storage: абсолютные пути материалов вычисляются от него. */
   readonly storageRoot: string;
+  /**
+   * Длительности реплик, измеренные вне транзакции.
+   *
+   * Ключ — идентификатор реплики. Измерение выполняется асинхронно до сборки
+   * снимка: внешний процесс не должен выполняться внутри транзакции БД.
+   */
+  readonly dialogueDurations?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -176,7 +182,11 @@ export function buildRenderSnapshot(
       // Длительность измеряется по самому файлу: звук, импортированный вручную,
       // приходит в композицию без измеренной длительности, и доверять значению
       // клиента здесь нельзя — иначе реплика обрежется или останется пустой.
-      durationMs: measureAudioDurationMs(absolutePath, line.durationMs),
+      // Готовое измерение передаётся извне (вне транзакции), иначе используется
+      // заголовок WAV и значение композиции.
+      durationMs:
+        context.dialogueDurations?.get(line.id) ??
+        measureWavDurationMs(absolutePath, line.durationMs),
     };
   });
 
@@ -225,43 +235,17 @@ export function buildRenderSnapshot(
 }
 
 /**
- * Измеряет длительность аудиофайла реплики, миллисекунды.
+ * Измеряет длительность аудиофайла реплики без запуска внешних процессов.
  *
- * Порядок измерения: WAV разбирается по заголовку (без запуска инструментов),
- * остальные форматы измеряются `ffprobe`. Если измерить не удалось, берётся
- * значение из композиции, а если его нет — ноль: лучше короткий реплика, чем
- * выдуманная длительность.
+ * Разбирается только заголовок WAV: `ffprobe` запускается вне транзакции, до
+ * сборки снимка (см. `infrastructure/media-duration.ts`). Если формат не
+ * распознан, берётся значение из композиции, а если его нет — ноль: лучше
+ * короткая реплика, чем выдуманная длительность.
  */
-function measureAudioDurationMs(absolutePath: string, fallback: number | null): number {
+function measureWavDurationMs(absolutePath: string, fallback: number | null): number {
   const wavDuration = readWavDurationMs(absolutePath);
   if (wavDuration !== null && wavDuration > 0) {
     return wavDuration;
-  }
-
-  const ffprobe = findFfprobe();
-  if (ffprobe !== null) {
-    const result = spawnSync(
-      ffprobe.path,
-      [
-        '-v',
-        'error',
-        '-show_entries',
-        'format=duration',
-        '-of',
-        'default=nw=1:nk=1',
-        absolutePath,
-      ],
-      {
-        encoding: 'utf8',
-        timeout: 30_000,
-        windowsHide: true,
-        shell: false,
-      },
-    );
-    const seconds = Number.parseFloat(result.stdout.trim());
-    if (result.status === 0 && Number.isFinite(seconds) && seconds > 0) {
-      return Math.round(seconds * 1000);
-    }
   }
 
   return fallback ?? 0;
