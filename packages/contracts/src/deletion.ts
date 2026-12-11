@@ -94,6 +94,12 @@ export type DeletionActionResponse = z.infer<typeof deletionActionResponseSchema
 /** Ответ на `POST /deletion-operations/cleanup`: отчёт плановой очистки. */
 export const deletionCleanupResponseSchema = z.object({
   processedOperationIds: z.array(z.string().min(1)),
+  /** Операции, пропущенные без очистки: срок хранения ещё не истёк. */
+  skippedOperationIds: z.array(z.string().min(1)).default([]),
+  /** Операции, очистка которых завершилась ошибкой. */
+  failedOperationIds: z.array(z.string().min(1)).default([]),
+  /** Коды причин ошибок очистки: идентификатор операции → код ошибки. */
+  failureCodes: z.record(z.string(), z.string()).default({}),
   /** `true` — срок хранения не подтверждён, автоочистка не выполняется. */
   retentionPolicyConfigured: z.boolean(),
 });

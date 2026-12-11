@@ -137,6 +137,13 @@ export interface BackendCompositionOptions {
    * заполнения диска (TC-17-05).
    */
   readonly freeSpaceReader?: (storageRoot: string) => number;
+  /**
+   * Запас свободного места при preflight карантина.
+   *
+   * Перенос выполняется `rename` в пределах одного тома, поэтому запас нужен
+   * только на метаданные и журнал, а не на объём переносимых файлов (ADR-053).
+   */
+  readonly quarantineSpaceReserveBytes?: number;
 }
 
 /** Собранные сервисы доменного ядра. */
@@ -253,6 +260,9 @@ export function createBackendComposition(
     ...(options.freeSpaceReader === undefined
       ? {}
       : { freeSpaceReader: options.freeSpaceReader }),
+    ...(options.quarantineSpaceReserveBytes === undefined
+      ? {}
+      : { quarantineSpaceReserveBytes: options.quarantineSpaceReserveBytes }),
     handlers: {
       asset: assetDeletionHandler,
       scene: sceneDeletionHandler,

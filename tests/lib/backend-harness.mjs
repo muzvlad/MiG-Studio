@@ -115,6 +115,9 @@ export async function createHarness(options = {}) {
     ...(options.freeSpaceReader === undefined
       ? {}
       : { freeSpaceReader: options.freeSpaceReader }),
+    ...(options.quarantineSpaceReserveBytes === undefined
+      ? {}
+      : { quarantineSpaceReserveBytes: options.quarantineSpaceReserveBytes }),
   };
 
   let composition = modules.bootstrap.createBackendComposition(compositionOptions);

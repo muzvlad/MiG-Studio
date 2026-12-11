@@ -36,6 +36,8 @@ export {
   type DeletionServiceOptions,
   type ManifestRow,
   type OrphanFileCandidate,
+  type OrphanQuarantineFailure,
+  type OrphanQuarantineReport,
 } from './deletion-service.js';
 
 export {

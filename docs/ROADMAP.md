@@ -274,7 +274,7 @@ concurrency (критерий 20).
 | R-82, TC-02-04 и ADR-045 | нормативно ADR-045: `cross-site` без разрешённого Origin отклоняется (`403 CROSS_SITE_REQUEST_BLOCKED`), с разрешённым dev-origin допускается; TC-02-04 переписан, реализация perimeter не менялась | ADR-045 |
 | R-79, размещение repositories | `packages/database` — инфраструктура хранения; доменные repositories — в `apps/backend/src/modules/<domain>/` (порт и Drizzle-реализация), сборка — в composition root, транзакцию открывает доменный сервис | ADR-052 |
 
-Синхронизированные документы: `docs/ARCHITECTURE.md` (§4, §4.1, §6.1, §6.2.1, §6.3, §14.2, §15), `docs/IMPLEMENTATION_PLAN.md` (§1.3, §2.3, §3.2, §4.3, §4.8, §5.2, §5.3, §7.6), `docs/TEST_SPECIFICATION.md` (TC-02-04, §21.1, §21.2, §22), `docs/RISKS.md` (R-79, R-81, R-82), `docs/TECHNICAL_DECISIONS.md` (ADR-050…ADR-052, раздел 56.5).
+Синхронизированные документы: `docs/ARCHITECTURE.md` (§4, §4.1, §6.1, §6.2.1, §6.3, §14.2, §15), `docs/IMPLEMENTATION_PLAN.md` (§1.3, §2.3, §3.2, §4.3, §4.8, §5.2, §5.3, §7.6), `docs/TEST_SPECIFICATION.md` (TC-02-04, §21.1, §21.2, §22), `docs/RISKS.md` (R-79, R-81, R-82), `docs/TECHNICAL_DECISIONS.md` (ADR-050…ADR-052, раздел 57.5).
 
 Проверки: `npm test` 130/130, `npm run typecheck` 9/9, `npm run build` 9/9, `npm run check:deps` 11/11, `npm run check:sqlite` 17/17, `npm audit` — 0 уязвимостей; реестры непрерывны (R-01…R-82, ADR-001…ADR-052). Отчёт: `docs/reports/PRE_STAGE_04_DECISIONS_REPORT.md`; спецификация: `docs/specs/archives/012-pre-stage-04-decisions.md`. Статус: **READY FOR STAGE 4**.
 
@@ -856,7 +856,7 @@ OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, scene cac
 
 ## 13. Ближайшие решения для согласования
 
-Решения, закрытые согласованием 05.12.2026, вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 56.2; решения корректирующего прохода ревью — в разделе 56.1; решения второго корректирующего прохода аудита — в разделе 56.3; решения третьего корректирующего прохода аудита — в разделе 56.4; решения, закрытые 07.12.2026 при подготовке к Stage 4 (ADR-050, ADR-051, ADR-052), — в разделе 56.5. Открыты следующие вопросы:
+Решения, закрытые согласованием 05.12.2026, вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 57.2; решения корректирующего прохода ревью — в разделе 57.1; решения второго корректирующего прохода аудита — в разделе 57.3; решения третьего корректирующего прохода аудита — в разделе 57.4; решения, закрытые 07.12.2026 при подготовке к Stage 4 (ADR-050, ADR-051, ADR-052), — в разделе 57.5. Открыты следующие вопросы:
 
 1. Выбрать конкретную сборку FFmpeg (LGPL-compatible вариант) и принять решение по codec patents и форматам H.264/HEVC/AAC.
 2. Направить письменный запрос в Remotion и дождаться подтверждения применимости Free License к сценарию локального single-user automation tool.
@@ -874,7 +874,7 @@ OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, scene cac
 
 Закрыто решением владельца от 06.12.2026: вопрос 3 (fallback persistence-драйвера на случай неуспешной проверки `better-sqlite3` под Node.js `24.23.0`). Проверка пройдена, зафиксирован драйвер `better-sqlite3 13.2.0`, fallback (`node:sqlite`) не применяется; требования к MSVC Build Tools зафиксированы в §3.2, отчёт — `docs/reports/SETUP_GATE_DECISIONS_REPORT.md`.
 
-Закрыто решением владельца от 07.12.2026 при подготовке к Stage 4: version-контракт и транспортные коды ошибок (R-81 — ADR-050, ADR-051), расхождение TC-02-04 с ADR-045 (R-82 — нормативно ADR-045), размещение доменных repositories (R-79 — ADR-052). Решения вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 56.5; сводка — `docs/ROADMAP.md` §5.6; отчёт — `docs/reports/PRE_STAGE_04_DECISIONS_REPORT.md`.
+Закрыто решением владельца от 07.12.2026 при подготовке к Stage 4: version-контракт и транспортные коды ошибок (R-81 — ADR-050, ADR-051), расхождение TC-02-04 с ADR-045 (R-82 — нормативно ADR-045), размещение доменных repositories (R-79 — ADR-052). Решения вынесены в `docs/TECHNICAL_DECISIONS.md`, раздел 57.5; сводка — `docs/ROADMAP.md` §5.6; отчёт — `docs/reports/PRE_STAGE_04_DECISIONS_REPORT.md`.
 
 ## 14. Матрица трассировки требований
 

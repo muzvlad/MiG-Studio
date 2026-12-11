@@ -62,7 +62,7 @@ import type {
   DeletionTarget,
   StoredPathUsageReader,
 } from './deletion-handler.js';
-import type { DeletionRepository } from './deletion-repository.js';
+import type { DeletionOperationRecord, DeletionRepository } from './deletion-repository.js';
 import { assertDeletableRoot, quarantineRootPath, resolveOrphanTarget } from './deletion-roots.js';
 import type { QuarantinePolicyRepository } from './quarantine-policy-repository.js';
 
@@ -146,6 +146,22 @@ export interface OrphanFileCandidate {
   readonly relativePath: string;
 }
 
+/** Файл без владельца, который не удалось перенести в карантин. */
+export interface OrphanQuarantineFailure {
+  /** Относительный путь файла внутри storage root. */
+  readonly relativePath: string;
+  /** Машинный код причины отказа. */
+  readonly code: string;
+}
+
+/** Отчёт переноса файлов без владельца в карантин. */
+export interface OrphanQuarantineReport {
+  /** Операции карантина, созданные переносом. */
+  readonly operations: readonly DeletionOperationResponse[];
+  /** Файлы, которые перенести не удалось. */
+  readonly failures: readonly OrphanQuarantineFailure[];
+}
+
 /** Сервис восстанавливаемого удаления. */
 export interface DeletionService {
   /** Возвращает журнал операций карантина. */
@@ -172,10 +188,13 @@ export interface DeletionService {
    * У orphan-файла нет metadata: операция создаётся с маркером отсутствия
    * снимка, поэтому возврат файла не восстанавливает сущность — только
    * возвращает байты на исходное место.
+   *
+   * Ошибка одного файла не останавливает перенос остальных: неудачные пути
+   * возвращаются отдельным списком.
    */
   quarantineOrphanFiles(
     files: readonly OrphanFileCandidate[],
-  ): Promise<DeletionOperationResponse[]>;
+  ): Promise<OrphanQuarantineReport>;
   /** Продолжает незавершённые операции после запуска backend. */
   runRecovery(): Promise<DeletionRecoveryReport>;
 }
@@ -186,6 +205,34 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
   const freeSpaceReader = options.freeSpaceReader ?? freeSpaceBytes;
   const maxMoveAttempts = options.maxMoveAttempts ?? 3;
   const spaceReserve = options.quarantineSpaceReserveBytes ?? 0;
+
+  /**
+   * Операции, которые выполняются в текущем процессе.
+   *
+   * Переход в `deleting`/`restoring` защищён условным `UPDATE` состояния, но
+   * продолжение уже начатой операции идёт без `UPDATE`: активного исполнителя
+   * отслеживает этот набор (ADR-046, ADR-053).
+   */
+  const activeOperations = new Set<string>();
+
+  /**
+   * Выполняет действие с операцией, не позволяя двум вызовам работать с ней.
+   *
+   * Без синхронизации повторный запрос «очистить» или «вернуть» выполнил бы
+   * операцию дважды: файлы удалялись бы повторно, а восстановление — дважды.
+   */
+  async function withOperationLock<T>(operationId: string, action: () => Promise<T>): Promise<T> {
+    if (activeOperations.has(operationId)) {
+      throw new DomainError('QUARANTINE_STATE_CHANGED', { details: { operationId } });
+    }
+
+    activeOperations.add(operationId);
+    try {
+      return await action();
+    } finally {
+      activeOperations.delete(operationId);
+    }
+  }
 
   /** Возвращает операцию или отказывает с `404`. */
   function requireOperation(operationId: string) {
@@ -327,13 +374,22 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
    * Байты ни разу не уничтожались, поэтому откат безопасен. Если исходный путь
    * занят посторонним файлом, откат этого файла не выполняется: он остаётся в
    * карантине, а факт фиксируется в журнале действий.
+   *
+   * Возвращаются и файлы, не прошедшие проверку checksum (`failed`): они лежат
+   * в карантине и принадлежат удаляемой сущности. Их содержимое изменилось
+   * после построения манифеста, но это по-прежнему файл пользователя — он
+   * возвращается на своё место, а расхождение фиксируется в журнале действий.
    */
   function rollback(operationId: string): readonly string[] {
     const rows = manifestRows(operationId);
     const stuck: string[] = [];
 
     for (const row of rows) {
-      if (row.moveState !== 'moved' && row.moveState !== 'verified') {
+      if (
+        row.moveState !== 'moved' &&
+        row.moveState !== 'verified' &&
+        row.moveState !== 'failed'
+      ) {
         continue;
       }
 
@@ -365,29 +421,79 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
     removeDirectory(directory);
   }
 
-  /** Завершает операцию состоянием `aborted` с откатом перемещённых файлов. */
+  /**
+   * Завершает операцию состоянием `aborted` с откатом перемещённых файлов.
+   *
+   * Откат возвращает байты на исходные места. Если файл вернуть нельзя
+   * (исходный путь занят посторонним файлом), он остаётся в карантине:
+   * каталог карантина и строка операции сохраняются, состояние становится
+   * терминальным `aborted`, а пользователь видит в журнале, какие пути
+   * заблокированы, и решает, что делать с содержимым (ADR-048).
+   *
+   * Каталог карантина удаляется только тогда, когда в нём не осталось ни
+   * одного файла: решение принимается по фактическому содержимому карантина,
+   * а не по списку заблокированных откатом путей (ADR-053).
+   */
   function abortOperation(operationId: string, projectId: string | null, errorCode: string): void {
     const stuck = rollback(operationId);
-    removeQuarantineDirectory(operationId);
 
     const rows = manifestRows(operationId);
     const digest = computeManifestDigest(rows);
+    const totalBytes = rows.reduce((sum, row) => sum + row.sizeBytes, 0);
+    // Файлы, которые всё ещё лежат в карантине: их удаление необратимо, поэтому
+    // операция переживает откат и ждёт явного решения пользователя.
+    const retained = rows
+      .filter((row) => pathExists(resolveStoragePath(options.storageRoot, row.quarantinePath)))
+      .map((row) => row.relativePath);
 
+    if (retained.length === 0) {
+      // Все перемещённые файлы вернулись на место: карантин пуст, операцию
+      // можно убрать из журнала.
+      removeQuarantineDirectory(operationId);
+
+      withTransaction(options.client, (tx) => {
+        options.operations.deleteOperation(tx, operationId);
+        audit(
+          projectId,
+          'deletion.aborted',
+          operationId,
+          'Удаление отменено, файлы возвращены на место',
+          {
+            operationId,
+            entryCount: rows.length,
+            totalBytes,
+            manifestDigest: digest,
+            outcome: 'aborted',
+            errorCode,
+          },
+          tx,
+        );
+      });
+      return;
+    }
+
+    // Часть файлов осталась в карантине: операция переживает откат, чтобы
+    // содержимое не исчезло бесследно.
     withTransaction(options.client, (tx) => {
-      options.operations.deleteOperation(tx, operationId);
+      options.operations.updateOperation(tx, operationId, {
+        state: 'aborted',
+        errorCode,
+        updatedAt: options.clock.now(),
+      });
       audit(
         projectId,
-        'deletion.aborted',
+        'deletion.aborted_incomplete',
         operationId,
-        'Удаление отменено, файлы возвращены на место',
+        'Удаление отменено: часть файлов осталась в карантине',
         {
           operationId,
           entryCount: rows.length,
-          totalBytes: rows.reduce((sum, row) => sum + row.sizeBytes, 0),
+          totalBytes,
           manifestDigest: digest,
           outcome: 'aborted',
           errorCode,
-          ...(stuck.length === 0 ? {} : { rollbackBlockedPaths: stuck }),
+          rollbackBlockedPaths: stuck,
+          retainedPaths: retained,
         },
         tx,
       );
@@ -577,6 +683,27 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
     return removeEmptyDirectoryTree(directory);
   }
 
+  /**
+   * Проверяет, что карантину хватает свободного места.
+   *
+   * Перенос выполняется `rename` в пределах одного тома: карантин лежит внутри
+   * storage root, поэтому место под сами файлы не требуется — запись карантина
+   * не копирует содержимое. Проверяется только запас на метаданные и журнал
+   * (ADR-053).
+   *
+   * Если карантин окажется на другом томе, перенос завершится ошибкой `EXDEV`
+   * с кодом `QUARANTINE_MOVE_FAILED`: это диагностируется по факту переноса,
+   * а не угадывается по объёму файлов.
+   */
+  function assertQuarantineSpace(): void {
+    const free = freeSpaceReader(options.storageRoot);
+    if (free < spaceReserve) {
+      throw new DomainError('INSUFFICIENT_SPACE_FOR_QUARANTINE', {
+        details: { requiredBytes: spaceReserve, freeBytes: free },
+      });
+    }
+  }
+
   /** Проверяет, что файлы манифеста не используются другими ассетами. */
   function assertNotUsedByOtherAssets(
     rows: readonly ManifestRow[],
@@ -602,6 +729,9 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
    * ровно один из конкурирующих запросов (восстановление или очистка) меняет
    * состояние, проигравший получает `409 QUARANTINE_STATE_CHANGED` и не трогает
    * файлы (`docs/TECHNICAL_DECISIONS.md`, ADR-046).
+   *
+   * Операция в состоянии `aborted` (откат удаления не смог вернуть файл) тоже
+   * очищается: это явное решение пользователя, выраженное отдельной командой.
    */
   async function purgeOperation(
     operationId: string,
@@ -609,21 +739,49 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
   ): Promise<DeletionActionResponse> {
     const operation = requireOperation(operationId);
     const rows = manifestRows(operationId);
+    // Операция, остановленная откатом, может содержать записи без содержимого
+    // в карантине: их нечего удалять, и их отсутствие — не потеря файла.
+    const aborted = operation.state === 'aborted';
 
     if (resume) {
       if (operation.state !== 'deleting') {
         throw new DomainError('QUARANTINE_STATE_CHANGED', { details: { operationId } });
       }
     } else {
-      const won = transition(operationId, ['metadata_deleted'], 'deleting');
+      const won = transition(operationId, ['metadata_deleted', 'aborted'], 'deleting');
       if (!won) {
         throw new DomainError('QUARANTINE_STATE_CHANGED', { details: { operationId } });
       }
     }
 
+    return withOperationLock(operationId, () => purgeFiles(operationId, operation, rows, aborted));
+  }
+
+  /**
+   * Удаляет payload операции по строкам манифеста.
+   *
+   * Файл удаляется, только если он лежит по quarantine-пути и его checksum
+   * совпадает с манифестом. Иначе операция остаётся в `deleting` с кодом
+   * ошибки: содержимое не уничтожается и остаётся в карантине.
+   */
+  async function purgeFiles(
+    operationId: string,
+    operation: DeletionOperationRecord,
+    rows: readonly ManifestRow[],
+    aborted: boolean,
+  ): Promise<DeletionActionResponse> {
     let failure: string | null = null;
     for (const row of rows) {
       if (row.moveState === 'deleted') {
+        continue;
+      }
+      if (row.moveState === 'pending' || row.moveState === 'restored') {
+        // Файл лежит по исходному пути (или уже возвращён): в карантине его
+        // нет, удалять нечего.
+        continue;
+      }
+      if (aborted && row.moveState === 'missing') {
+        // Содержимого в карантине нет: очистке нечего уничтожать.
         continue;
       }
 
@@ -717,7 +875,7 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
 
     if (operation.state === 'restoring') {
       try {
-        await restore(operation.id, true);
+        await restoreOperation(operation.id, true);
       } catch (error: unknown) {
         if (error instanceof DomainError && error.code === 'QUARANTINE_RESTORE_IMPOSSIBLE') {
           // Payload частично удалён: восстановление невозможно, операция
@@ -791,8 +949,14 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
    * Переход в `restoring` выполняется условным `UPDATE` из `metadata_deleted`:
    * ровно один из конкурирующих запросов меняет состояние, проигравший
    * получает `409 QUARANTINE_STATE_CHANGED` и не трогает файлы.
+   *
+   * Операция в состоянии `restoring` — прерванное восстановление: она
+   * продолжается, а не отказывает (ADR-053).
    */
-  async function restore(operationId: string, resume = false): Promise<DeletionActionResponse> {
+  async function restoreOperation(
+    operationId: string,
+    resume = false,
+  ): Promise<DeletionActionResponse> {
     const operation = requireOperation(operationId);
     const rows = manifestRows(operationId);
 
@@ -807,6 +971,22 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
       }
     }
 
+    return withOperationLock(operationId, () => restoreFiles(operationId, operation, rows));
+  }
+
+  /**
+   * Возвращает файлы карантина на исходные места и восстанавливает metadata.
+   *
+   * Файл возвращается, только если он лежит по quarantine-пути, его checksum
+   * совпадает с манифестом, а исходное место свободно. Посторонний файл на
+   * исходном пути не трогается: операция остаётся в `restoring` с кодом
+   * ошибки (ADR-048).
+   */
+  async function restoreFiles(
+    operationId: string,
+    operation: DeletionOperationRecord,
+    rows: readonly ManifestRow[],
+  ): Promise<DeletionActionResponse> {
     if (rows.some((row) => row.moveState === 'deleted')) {
       // Часть payload уже удалена: возврат невозможен, файлы не трогаются.
       throw new DomainError('QUARANTINE_RESTORE_IMPOSSIBLE', { details: { operationId } });
@@ -905,6 +1085,105 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
     return { operationId, outcome: 'restored', restoredAssetCount: finalRows.length };
   }
 
+  /**
+   * Переносит один файл без владельца в карантин.
+   *
+   * @returns операция карантина либо `null`, если перенос не требовался
+   */
+  async function quarantineOrphanFile(
+    file: OrphanFileCandidate,
+  ): Promise<DeletionOperationResponse | null> {
+    const target = resolveOrphanTarget(file.relativePath);
+    if (target === null) {
+      // Корень вне allowlist: карантин такой файл не трогает.
+      return null;
+    }
+
+    const manifest = await buildManifest({
+      projectId: target.projectId,
+      rootPath: target.rootPath,
+      scope: 'file',
+      filePath: target.relativePath,
+    });
+
+    if (manifest.entries.length === 0) {
+      // Файл исчез между проверкой и переносом: операция не нужна.
+      return null;
+    }
+
+    const operationId = generateId();
+    const rows: ManifestRow[] = manifest.entries.map((entry) => ({
+      id: 0,
+      relativePath: entry.relativePath,
+      sizeBytes: entry.sizeBytes,
+      checksumSha256: entry.checksumSha256,
+      originalPath: `${target.rootPath}/${entry.relativePath}`,
+      quarantinePath: `${quarantineRootPath(operationId)}/${entry.relativePath}`,
+      moveState: 'pending',
+      movedAt: null,
+      verifiedAt: null,
+    }));
+
+    assertQuarantineSpace();
+
+    prepareOperation(
+      operationId,
+      target.entityType,
+      target.entityId,
+      target.projectId,
+      target.rootPath,
+      'file',
+      rows,
+      manifest.totalBytes,
+      manifest.skippedSymlinks,
+      manifest.foreignEntries,
+    );
+
+    transition(operationId, ['prepared'], 'moving', {
+      restorePayloadJson: JSON.stringify(ORPHAN_PAYLOAD),
+    });
+
+    const storedRows = manifestRows(operationId);
+    const failure = await moveAndVerify(operationId, storedRows);
+    if (failure !== null) {
+      abortOperation(operationId, target.projectId, failure);
+      throw new DomainError(toErrorCode(failure), {
+        details: { operationId, entityType: target.entityType, entityId: target.entityId },
+      });
+    }
+
+    removeSourceDirectoryIfEmpty(target.rootPath);
+
+    withTransaction(options.client, (tx) => {
+      options.operations.updateOperation(tx, operationId, {
+        state: 'metadata_deleted',
+        restorePayloadJson: JSON.stringify(ORPHAN_PAYLOAD),
+        errorCode: null,
+        updatedAt: options.clock.now(),
+      });
+      audit(
+        target.projectId,
+        'deletion.orphan_quarantined',
+        operationId,
+        'Файл без владельца перенесён в карантин',
+        {
+          operationId,
+          entityType: target.entityType,
+          entityId: target.entityId,
+          rootPath: target.rootPath,
+          quarantinePath: quarantineRootPath(operationId),
+          entryCount: rows.length,
+          totalBytes: manifest.totalBytes,
+          manifestDigest: computeManifestDigest(rows),
+        },
+        tx,
+      );
+    });
+
+    const operation = requireOperation(operationId);
+    return toOperationResponse(operation, file.relativePath);
+  }
+
   return {
     list(): DeletionOperationListResponse {
       const operations = withTransaction(options.client, (tx) => options.operations.listOperations(tx));
@@ -983,12 +1262,7 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
 
       assertNotUsedByOtherAssets(rows, entityType === 'asset' ? entityId : null);
 
-      const free = freeSpaceReader(options.storageRoot);
-      if (free < manifest.totalBytes + spaceReserve) {
-        throw new DomainError('INSUFFICIENT_SPACE_FOR_QUARANTINE', {
-          details: { requiredBytes: manifest.totalBytes + spaceReserve, freeBytes: free },
-        });
-      }
+      assertQuarantineSpace();
 
       prepareOperation(
         operationId,
@@ -1002,7 +1276,6 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
         manifest.skippedSymlinks,
         manifest.foreignEntries,
       );
-
       transition(operationId, ['prepared'], 'moving');
 
       const storedRows = manifestRows(operationId);
@@ -1052,19 +1325,47 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
       return toOperationResponse(operation, operationLabel(operation));
     },
 
-    restore,
+    /**
+     * Восстанавливает удалённую сущность из карантина.
+     *
+     * Операция в состоянии `restoring` — прерванное восстановление: запрос
+     * продолжает его, а не отказывает (ADR-053).
+     */
+    async restore(operationId: string): Promise<DeletionActionResponse> {
+      const operation = requireOperation(operationId);
+      if (operation.state === 'restoring') {
+        return restoreOperation(operationId, true);
+      }
+      return restoreOperation(operationId);
+    },
 
+    /**
+     * Очищает карантин: одну операцию или все созревшие.
+     *
+     * Операция в состоянии `deleting` — прерванная очистка: запрос продолжает
+     * её, а не отказывает (ADR-053).
+     */
     async cleanup(
       operationId?: string,
     ): Promise<DeletionCleanupResponse | DeletionActionResponse> {
       if (operationId !== undefined) {
+        const operation = requireOperation(operationId);
+        if (operation.state === 'deleting') {
+          return purgeOperation(operationId, true);
+        }
         return purgeOperation(operationId);
       }
 
       const policy = withTransaction(options.client, (tx) => options.policy.read(tx));
       if (policy === null) {
         // Срок хранения не подтверждён владельцем: автоочистка выключена.
-        return { processedOperationIds: [], retentionPolicyConfigured: false };
+        return {
+          processedOperationIds: [],
+          skippedOperationIds: [],
+          failedOperationIds: [],
+          failureCodes: {},
+          retentionPolicyConfigured: false,
+        };
       }
 
       const cutoff = options.clock.now() - policy.retentionDays * 24 * 60 * 60 * 1000;
@@ -1073,15 +1374,33 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
       );
 
       const processedOperationIds: string[] = [];
+      const skippedOperationIds: string[] = [];
+      const failedOperationIds: string[] = [];
+      const failureCodes: Record<string, string> = {};
+
       for (const candidate of candidates) {
         if (candidate.updatedAt > cutoff) {
+          skippedOperationIds.push(candidate.id);
           continue;
         }
-        await purgeOperation(candidate.id);
-        processedOperationIds.push(candidate.id);
+        try {
+          await purgeOperation(candidate.id);
+          processedOperationIds.push(candidate.id);
+        } catch (error: unknown) {
+          // Ошибка одной операции не останавливает очистку остальных: отчёт
+          // показывает, что именно не удалось (ADR-053).
+          failedOperationIds.push(candidate.id);
+          failureCodes[candidate.id] = errorCodeOf(error);
+        }
       }
 
-      return { processedOperationIds, retentionPolicyConfigured: true };
+      return {
+        processedOperationIds,
+        skippedOperationIds,
+        failedOperationIds,
+        failureCodes,
+        retentionPolicyConfigured: true,
+      };
     },
 
     /**
@@ -1090,110 +1409,42 @@ export function createDeletionService(options: DeletionServiceOptions): Deletion
      * Файл без владельца не имеет metadata: операция создаётся с маркером
      * `orphan`, поэтому обработчик сущности не вызывается, а возврат файла
      * не восстанавливает сущность — только возвращает байты на исходное место.
+     *
+     * Ошибка одного файла не останавливает перенос остальных: неудачные пути
+     * возвращаются отдельным списком (ADR-053).
      */
     async quarantineOrphanFiles(
       files: readonly OrphanFileCandidate[],
-    ): Promise<DeletionOperationResponse[]> {
+    ): Promise<OrphanQuarantineReport> {
       const operations: DeletionOperationResponse[] = [];
+      const failures: OrphanQuarantineFailure[] = [];
 
       for (const file of files) {
-        const target = resolveOrphanTarget(file.relativePath);
-        if (target === null) {
-          // Корень вне allowlist: карантин такой файл не трогает.
-          continue;
+        try {
+          const operation = await quarantineOrphanFile(file);
+          if (operation !== null) {
+            operations.push(operation);
+          }
+        } catch (error: unknown) {
+          failures.push({ relativePath: file.relativePath, code: errorCodeOf(error) });
         }
-
-        const manifest = await buildManifest({
-          projectId: target.projectId,
-          rootPath: target.rootPath,
-          scope: 'file',
-          filePath: target.relativePath,
-        });
-
-        if (manifest.entries.length === 0) {
-          // Файл исчез между проверкой и переносом: операция не нужна.
-          continue;
-        }
-
-        const operationId = generateId();
-        const rows: ManifestRow[] = manifest.entries.map((entry) => ({
-          id: 0,
-          relativePath: entry.relativePath,
-          sizeBytes: entry.sizeBytes,
-          checksumSha256: entry.checksumSha256,
-          originalPath: `${target.rootPath}/${entry.relativePath}`,
-          quarantinePath: `${quarantineRootPath(operationId)}/${entry.relativePath}`,
-          moveState: 'pending',
-          movedAt: null,
-          verifiedAt: null,
-        }));
-
-        const free = freeSpaceReader(options.storageRoot);
-        if (free < manifest.totalBytes + spaceReserve) {
-          throw new DomainError('INSUFFICIENT_SPACE_FOR_QUARANTINE', {
-            details: { requiredBytes: manifest.totalBytes + spaceReserve, freeBytes: free },
-          });
-        }
-
-        prepareOperation(
-          operationId,
-          target.entityType,
-          target.entityId,
-          target.projectId,
-          target.rootPath,
-          'file',
-          rows,
-          manifest.totalBytes,
-          manifest.skippedSymlinks,
-          manifest.foreignEntries,
-        );
-
-        transition(operationId, ['prepared'], 'moving', {
-          restorePayloadJson: JSON.stringify(ORPHAN_PAYLOAD),
-        });
-
-        const storedRows = manifestRows(operationId);
-        const failure = await moveAndVerify(operationId, storedRows);
-        if (failure !== null) {
-          abortOperation(operationId, target.projectId, failure);
-          throw new DomainError(toErrorCode(failure), {
-            details: { operationId, entityType: target.entityType, entityId: target.entityId },
-          });
-        }
-
-        removeSourceDirectoryIfEmpty(target.rootPath);
-
-        withTransaction(options.client, (tx) => {
-          options.operations.updateOperation(tx, operationId, {
-            state: 'metadata_deleted',
-            restorePayloadJson: JSON.stringify(ORPHAN_PAYLOAD),
-            errorCode: null,
-            updatedAt: options.clock.now(),
-          });
-          audit(
-            target.projectId,
-            'deletion.orphan_quarantined',
-            operationId,
-            'Файл без владельца перенесён в карантин',
-            {
-              operationId,
-              entityType: target.entityType,
-              entityId: target.entityId,
-              rootPath: target.rootPath,
-              quarantinePath: quarantineRootPath(operationId),
-              entryCount: rows.length,
-              totalBytes: manifest.totalBytes,
-              manifestDigest: computeManifestDigest(rows),
-            },
-            tx,
-          );
-        });
-
-        const operation = requireOperation(operationId);
-        operations.push(toOperationResponse(operation, file.relativePath));
       }
 
-      return operations;
+      if (failures.length > 0) {
+        audit(
+          null,
+          'deletion.orphan_quarantine_failed',
+          'orphan',
+          'Часть файлов без владельца не перенесена в карантин',
+          {
+            code: 'ORPHAN_QUARANTINE_FAILED',
+            failedPaths: failures.map((failure) => failure.relativePath),
+            failureCodes: failures.map((failure) => ({ relativePath: failure.relativePath, code: failure.code })),
+          },
+        );
+      }
+
+      return { operations, failures };
     },
 
     async runRecovery(): Promise<DeletionRecoveryReport> {
@@ -1242,6 +1493,14 @@ export function computeManifestDigest(rows: readonly ManifestRow[]): string {
     .sort()
     .join('\n');
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
+
+/** Возвращает машинный код ошибки: у доменного отказа он есть, у прочих — общий. */
+function errorCodeOf(error: unknown): string {
+  if (error instanceof DomainError) {
+    return error.code;
+  }
+  return 'INTERNAL_ERROR';
 }
 
 /** Приводит внутренний код ошибки к коду реестра API. */

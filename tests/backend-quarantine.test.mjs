@@ -526,7 +526,10 @@ test('TC-13-12: символическая ссылка не попадает в
 });
 
 test('TC-17-05: нехватка свободного места отклоняет удаление на preflight', async (t) => {
-  const harness = await harnessFor(t, { freeSpaceReader: () => 1 });
+  const harness = await harnessFor(t, {
+    freeSpaceReader: () => 1,
+    quarantineSpaceReserveBytes: 1024,
+  });
   const project = await createProject(harness);
   const asset = await importAsset(harness, project.id);
 
@@ -658,10 +661,11 @@ test('TC-09-10: диагностика находит файл без владе
   assert.ok(reported[0].ageHours >= 47, 'возраст файла учитывается');
 
   // Перенос в карантин: файл не удаляется, операция остаётся в журнале.
-  const operations = await harness.composition.deletion.quarantineOrphanFiles([
+  const report = await harness.composition.deletion.quarantineOrphanFiles([
     { relativePath: orphan.relativePath },
   ]);
-  assert.equal(operations.length, 1);
+  assert.equal(report.operations.length, 1);
+  assert.deepEqual(report.failures, []);
 
   assert.ok(
     !existsSync(orphan.absolutePath),
@@ -717,14 +721,14 @@ test('файл без владельца возвращается из кара�
   const project = await createProject(harness);
   const orphan = createOrphanFile(harness, project.id);
 
-  const operations = await harness.composition.deletion.quarantineOrphanFiles([
+  const report = await harness.composition.deletion.quarantineOrphanFiles([
     { relativePath: orphan.relativePath },
   ]);
-  assert.equal(operations.length, 1);
+  assert.equal(report.operations.length, 1);
 
   const response = await inject(harness, {
     method: 'POST',
-    url: `/api/v1/deletion-operations/${operations[0].id}/restore`,
+    url: `/api/v1/deletion-operations/${report.operations[0].id}/restore`,
     headers: MUTATION_HEADERS,
   });
 
@@ -751,10 +755,10 @@ test('TC-09-10: файл сцены без владельца переносит
   );
   assert.equal(reported.length, 1, 'файл сцены виден в диагностике');
 
-  const operations = await harness.composition.deletion.quarantineOrphanFiles([
+  const report = await harness.composition.deletion.quarantineOrphanFiles([
     { relativePath: orphan.relativePath },
   ]);
-  assert.equal(operations.length, 1);
+  assert.equal(report.operations.length, 1);
   assert.ok(!existsSync(orphan.absolutePath), 'файл покинул исходное место');
 
   const operation = selectRow(harness, 'SELECT * FROM deletion_operations LIMIT 1');

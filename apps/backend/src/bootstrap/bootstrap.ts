@@ -198,17 +198,31 @@ async function quarantineOrphanFiles(
   }
 
   try {
-    const operations = await composition.deletion.quarantineOrphanFiles(
+    const result = await composition.deletion.quarantineOrphanFiles(
       stale.map((orphan) => ({ relativePath: orphan.relativePath })),
     );
-    logger.warn(
-      {
-        event: 'storage.orphans_quarantined',
-        operationIds: operations.map((operation) => operation.id),
-        count: operations.length,
-      },
-      'файлы без владельца перенесены в карантин',
-    );
+
+    if (result.operations.length > 0) {
+      logger.warn(
+        {
+          event: 'storage.orphans_quarantined',
+          operationIds: result.operations.map((operation) => operation.id),
+          count: result.operations.length,
+        },
+        'файлы без владельца перенесены в карантин',
+      );
+    }
+
+    if (result.failures.length > 0) {
+      logger.warn(
+        {
+          event: 'storage.orphans_quarantine_failed',
+          failures: result.failures,
+          count: result.failures.length,
+        },
+        'перенос части файлов без владельца в карантин не выполнен',
+      );
+    }
   } catch (error: unknown) {
     logger.warn(
       { event: 'storage.orphans_quarantine_failed', error },

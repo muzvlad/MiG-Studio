@@ -10,7 +10,11 @@
  * умолчанию ничего не удаляет: интерфейс сообщает об этом прямо.
  */
 import { onMounted, ref } from 'vue';
-import type { DeletionOperationDetailResponse, DeletionOperationResponse } from '@mig-studio/contracts';
+import type {
+  DeletionCleanupResponse,
+  DeletionOperationDetailResponse,
+  DeletionOperationResponse,
+} from '@mig-studio/contracts';
 
 import { useStudioApi } from '../../shared/api/use-api';
 import { useResource } from '../../shared/api/use-resource';
@@ -108,13 +112,32 @@ async function cleanup(): Promise<void> {
 
   try {
     const response = await api.cleanupDeletionOperations();
-    cleanupNotice.value = response.retentionPolicyConfigured
-      ? `Очищено операций: ${response.processedOperationIds.length}.`
-      : 'Срок хранения не настроен: очистка ничего не удалила. Карантин растёт без ограничений.';
+    cleanupNotice.value = describeCleanup(response);
     await operations.reload();
   } catch (error: unknown) {
     actionError.value = toApiError(error);
   }
+}
+
+/**
+ * Описывает результат плановой очистки.
+ *
+ * Ошибка одной операции не останавливает очистку остальных, поэтому отчёт
+ * показывает не только число очищенных операций, но и то, что не удалось.
+ */
+function describeCleanup(response: DeletionCleanupResponse): string {
+  if (!response.retentionPolicyConfigured) {
+    return 'Срок хранения не настроен: очистка ничего не удалила. Карантин растёт без ограничений.';
+  }
+
+  const parts = [`Очищено операций: ${response.processedOperationIds.length}.`];
+  if (response.failedOperationIds.length > 0) {
+    parts.push(`С ошибкой: ${response.failedOperationIds.length}.`);
+  }
+  if (response.skippedOperationIds.length > 0) {
+    parts.push(`Пропущено до истечения срока: ${response.skippedOperationIds.length}.`);
+  }
+  return parts.join(' ');
 }
 
 function reload(): void {
@@ -124,6 +147,31 @@ function reload(): void {
 /** Возвращает русскую подпись состояния операции. */
 function stateLabel(value: string): string {
   return STATE_LABELS[value] ?? value;
+}
+
+/**
+ * Показывает ли действие восстановления.
+ *
+ * Восстановление доступно для операции, ожидающей решения, и для прерванного
+ * восстановления: повторный запрос продолжает его, а не отказывает.
+ */
+function canRestore(operation: DeletionOperationResponse): boolean {
+  return operation.state === 'metadata_deleted' || operation.state === 'restoring';
+}
+
+/**
+ * Показывает ли действие окончательной очистки.
+ *
+ * Очистка доступна для операции, ожидающей решения, для прерванной очистки и
+ * для прерванного удаления, оставившего содержимое в карантине: это явное
+ * решение пользователя по оставшимся байтам.
+ */
+function canPurge(operation: DeletionOperationResponse): boolean {
+  return (
+    operation.state === 'metadata_deleted' ||
+    operation.state === 'deleting' ||
+    operation.state === 'aborted'
+  );
 }
 
 /** Возвращает русскую подпись типа удалённой сущности. */
@@ -201,6 +249,7 @@ onMounted(reload);
                 Состав
               </button>
               <button
+                v-if="canRestore(operation)"
                 class="studio-button studio-button--primary"
                 type="button"
                 :disabled="busyOperationId === operation.id"
@@ -209,6 +258,7 @@ onMounted(reload);
                 Вернуть
               </button>
               <button
+                v-if="canPurge(operation)"
                 class="studio-button studio-button--danger"
                 type="button"
                 :disabled="busyOperationId === operation.id"
