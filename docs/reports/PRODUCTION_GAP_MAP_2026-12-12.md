@@ -103,6 +103,8 @@ Character Production Profile (слои, риг, позы, голос)
 
 Этап 14 реализован спецификацией `docs/specs/archives/031-character-production-profile.md` (ADR-060, REQ-52, R-95, TC-23-01…TC-23-19).
 
+Этап 15 реализован спецификацией `docs/specs/archives/032-animation-library-and-multi-layer-render.md` (ADR-061, REQ-53, R-96, TC-24-01…TC-24-14).
+
 ## 7. Что считается готовностью
 
 Готовность студии подтверждается не списком страниц, а производственным

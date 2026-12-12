@@ -1,10 +1,11 @@
 /**
- * Сборка кадра сцены через FFmpeg (Stage 12).
+ * Сборка кадра сцены через FFmpeg (Stage 12, синтез слоёв — Stage 15).
  *
- * Worker получает иммутабельный снимок композиции и собирает настоящий MP4:
- * фон и слои накладываются выражениями по времени, поэтому шаблоны анимации
- * (`idle`, `talking`, жесты) дают реальное движение, а реплики сводятся в одну
- * аудиодорожку с задержкой по таймингу.
+ * Worker получает иммутабельный снимок композиции и собирает настоящий MP4.
+ * Слои, персонаж из частей и движение собирает сам worker: кадр
+ * декодируется в raw RGBA, складывается в буфер и передаётся FFmpeg через
+ * stdin. FFmpeg кодирует готовые кадры и сводит реплики в одну аудиодорожку с
+ * задержкой по таймингу.
  *
  * Никакой нейросетевой генерации кадров нет: кадр собирается из изображений,
  * которые владелец студии загрузил в Asset Manager.
@@ -19,6 +20,8 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 import type { SceneRenderSnapshot } from '@mig-studio/contracts';
 import { findFfmpeg, findFfprobe } from '@mig-studio/media-core';
+
+import { composeFrame, prepareSceneLayers } from './scene-compositor.js';
 
 /** Ошибка сборки кадра с машинным кодом. */
 export class RenderFailure extends Error {
@@ -106,13 +109,33 @@ export async function renderScene(options: RenderSceneOptions): Promise<RenderSc
 
   const absolutePath = resolve(options.attemptTempPath, SCENE_VIDEO_FILE_NAME);
   const partialPath = resolve(options.attemptTempPath, SCENE_PARTIAL_FILE_NAME);
-  const plan = buildFfmpegPlan(snapshot, partialPath);
 
   if (options.isCancelled()) {
     throw new RenderFailure('CANCELLED', 'Сборка кадра отменена до запуска FFmpeg.');
   }
 
-  const result = await runFfmpeg(ffmpeg.path, plan.args);
+  // Материалы декодируются один раз: кадры собираются из готовых пикселей.
+  const ffprobe = findFfprobe();
+  const layers = await prepareSceneLayers(snapshot, {
+    ffmpegPath: ffmpeg.path,
+    ffprobePath: ffprobe?.path ?? null,
+  });
+
+  const plan = buildFfmpegPlan(snapshot, partialPath);
+
+  const result = await runFfmpeg(ffmpeg.path, plan.args, async (writeFrame) => {
+    const frameCount = Math.max(1, Math.round((snapshot.durationMs / 1000) * snapshot.fps));
+
+    for (let index = 0; index < frameCount; index += 1) {
+      if (options.isCancelled()) {
+        throw new RenderFailure('CANCELLED', 'Сборка кадра отменена.');
+      }
+
+      const timeMs = (index * 1000) / snapshot.fps;
+      const frame = composeFrame(snapshot, layers, timeMs);
+      await writeFrame(frame.data);
+    }
+  });
 
   if (options.isCancelled()) {
     throw new RenderFailure('CANCELLED', 'Сборка кадра отменена.');
@@ -256,39 +279,35 @@ export interface FfmpegPlan {
 /**
  * Строит командную строку FFmpeg.
  *
- * Фильтры идут в одном графе: база (фон или цвет), подготовленные слои и
- * цепочка `overlay` с выражениями позиции по времени. Звук собирается из
- * `adelay` + `amix`: реплики начинаются в своих таймингах и смешиваются в одну
- * дорожку.
+ * Видео принимается через stdin: worker сам складывает кадр и отдаёт готовые
+ * пиксели. Звук собирается из `adelay` + `amix`: реплики начинаются в своих
+ * таймингах и смешиваются в одну дорожку.
  */
 export function buildFfmpegPlan(snapshot: SceneRenderSnapshot, outputPath: string): FfmpegPlan {
   const { width, height, fps, durationMs } = snapshot;
   const durationSeconds = durationMs / 1000;
 
-  const background = snapshot.layers.find((layer) => layer.kind === 'background');
-  const foreground = snapshot.layers.filter((layer) => layer.kind !== 'background');
-
   const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
 
+  // Кадры сцены приходят из stdin: `-f rawvideo` без аргументов читает
+  // непрерывный поток кадров заданного размера.
+  args.push(
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgba',
+    '-s',
+    `${width}x${height}`,
+    '-r',
+    String(fps),
+    '-i',
+    'pipe:0',
+  );
+
   // Номер входа FFmpeg считается по количеству `-i`, а не по длине массива
-  // аргументов: в массиве лежат и флаги (`-loop`, `-f`, путь), и они не
-  // увеличивают номер входа.
-  let inputCount = 0;
-
-  // База кадра: фон или сплошной цвет.
-  if (background === undefined) {
-    args.push('-f', 'lavfi', '-i', `color=c=${snapshot.backgroundColor}:s=${width}x${height}:r=${fps}`);
-  } else {
-    args.push('-loop', '1', '-i', background.sourcePath);
-  }
-  inputCount += 1;
-
-  const layerInputIndexes: number[] = [];
-  for (const layer of foreground) {
-    args.push('-loop', '1', '-i', layer.sourcePath);
-    layerInputIndexes.push(inputCount);
-    inputCount += 1;
-  }
+  // аргументов: в массиве лежат и флаги (`-f`, путь), и они не увеличивают
+  // номер входа.
+  let inputCount = 1;
 
   const dialogueInputIndexes: number[] = [];
   for (const line of snapshot.dialogue) {
@@ -305,35 +324,6 @@ export function buildFfmpegPlan(snapshot: SceneRenderSnapshot, outputPath: strin
   }
 
   const filters: string[] = [];
-
-  // База: вписывается в кадр с сохранением пропорций и обрезкой лишнего.
-  filters.push(
-    `[0:v]scale=${width}:${height}:force_original_aspect_ratio=increase,` +
-      `crop=${width}:${height},setsar=1,fps=${fps}[base]`,
-  );
-
-  // Слои: масштаб по высоте кадра, альфа-канал сохраняется, частота кадров
-  // совпадает с базой — иначе наложение «дёргалось» бы на стыках кадров.
-  foreground.forEach((layer, index) => {
-    const layerHeight = Math.max(2, Math.round(layer.scale * height));
-    filters.push(
-      `[${layerInputIndexes[index]}:v]scale=-2:${layerHeight},format=rgba,fps=${fps}[ov${index}]`,
-    );
-  });
-
-  // Наложение слоёв: позиция вычисляется по времени, окно показа ограничено.
-  let current = 'base';
-  foreground.forEach((layer, index) => {
-    const next = `v${index}`;
-    const position = buildOverlayPosition(layer);
-    const endSeconds =
-      layer.endMs === null ? durationSeconds : Math.min(durationSeconds, layer.endMs / 1000);
-    filters.push(
-      `[${current}][ov${index}]overlay=x='${position.x}':y='${position.y}':` +
-        `enable='between(t,${layer.startMs / 1000},${endSeconds})'[${next}]`,
-    );
-    current = next;
-  });
 
   // Аудио: задержка по таймингу реплики и смешивание в одну дорожку.
   if (dialogueInputIndexes.length === 0 && audioInputIndex !== null) {
@@ -357,7 +347,7 @@ export function buildFfmpegPlan(snapshot: SceneRenderSnapshot, outputPath: strin
   }
 
   args.push('-filter_complex', filters.join(';'));
-  args.push('-map', `[${current}]`, '-map', '[aout]');
+  args.push('-map', '0:v', '-map', '[aout]');
   args.push('-t', durationSeconds.toFixed(3));
   args.push('-r', String(fps));
   args.push('-c:v', 'libx264');
@@ -374,55 +364,6 @@ export function buildFfmpegPlan(snapshot: SceneRenderSnapshot, outputPath: strin
 }
 
 /**
- * Строит выражения позиции слоя.
- *
- * Выражения вычисляются FFmpeg для каждого кадра, поэтому шаблон анимации
- * даёт настоящее движение: `idle` — медленное дыхание, `talking` — частый
- * кивок, жесты — заметное смещение.
- */
-function buildOverlayPosition(layer: {
-  readonly positionX: number;
-  readonly positionY: number;
-  readonly animation: string;
-}): { readonly x: string; readonly y: string } {
-  const px = layer.positionX.toFixed(6);
-  const py = layer.positionY.toFixed(6);
-  const baseX = `(W*${px}-overlay_w/2)`;
-  const baseY = `(H*${py}-overlay_h/2)`;
-
-  switch (layer.animation) {
-    case 'idle':
-      return {
-        x: `${baseX}+4*sin(t*2*PI/3)`,
-        y: `${baseY}+6*sin(t*2*PI/3)`,
-      };
-    case 'talking':
-      return {
-        x: `${baseX}+3*sin(t*2*PI/0.7)`,
-        y: `${baseY}+7*sin(t*2*PI/0.35)`,
-      };
-    case 'gesture_wave':
-      return {
-        x: `${baseX}+45*sin(t*2*PI/0.9)`,
-        y: `${baseY}+8*sin(t*2*PI/1.8)`,
-      };
-    case 'gesture_point':
-      return {
-        x: `${baseX}+55*sin(t*PI/1.5)`,
-        y: `${baseY}-12*sin(t*PI/1.5)`,
-      };
-    case 'gesture_nod':
-      return {
-        x: `${baseX}+4*sin(t*2*PI/1.1)`,
-        y: `${baseY}+16*sin(t*2*PI/1.1)`,
-      };
-    case 'static':
-    default:
-      return { x: baseX, y: baseY };
-  }
-}
-
-/**
  * Проверяет, что пути материалов лежат внутри storage root.
  *
  * Снимок приходит из базы, но путь в нём — это данные: проверка обязательна,
@@ -436,7 +377,12 @@ export function assertPathsAreInsideStorage(
   const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
 
   const paths = [
-    ...snapshot.layers.map((layer) => layer.sourcePath),
+    ...snapshot.layers.flatMap((layer) => [
+      ...(layer.sourcePath === null ? [] : [layer.sourcePath]),
+      ...(layer.character === null
+        ? []
+        : layer.character.partPaths.map((part) => part.sourcePath)),
+    ]),
     ...snapshot.dialogue.map((line) => line.sourcePath),
   ];
 
@@ -466,16 +412,25 @@ interface FfmpegResult {
   readonly stderr: string;
 }
 
-/** Запускает FFmpeg и ждёт завершения. */
+/** Функция, отдающая кадры в stdin FFmpeg. */
+type FrameProducer = (writeFrame: (data: Buffer) => Promise<void>) => Promise<void>;
+
+/**
+ * Запускает FFmpeg и ждёт завершения.
+ *
+ * Кадры передаются через stdin: `writeFrame` ждёт готовности канала, поэтому
+ * медленный поток не переполняет буфер и FFmpeg получает кадры по порядку.
+ */
 async function runFfmpeg(
   command: string,
   args: readonly string[],
+  produceFrames?: FrameProducer,
 ): Promise<FfmpegResult> {
   return new Promise<FfmpegResult>((resolvePromise, reject) => {
     const child = spawn(command, [...args], {
       shell: false,
       windowsHide: true,
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: [produceFrames === undefined ? 'ignore' : 'pipe', 'ignore', 'pipe'],
     });
     activeFfmpeg = child;
 
@@ -491,7 +446,7 @@ async function runFfmpeg(
       reject(new RenderFailure('RENDER_SCENE_FAILED', 'FFmpeg не завершился вовремя.'));
     }, RENDER_TIMEOUT_MS);
 
-    child.stderr.on('data', (chunk) => {
+    child.stderr?.on('data', (chunk) => {
       stderr += String(chunk);
       if (stderr.length > 16_384) {
         stderr = stderr.slice(-8_192);
@@ -518,5 +473,43 @@ async function runFfmpeg(
       }
       resolvePromise({ code: code ?? -1, stderr });
     });
+
+    if (produceFrames === undefined || child.stdin === null) {
+      return;
+    }
+
+    const writeFrame = (data: Buffer): Promise<void> =>
+      new Promise<void>((resolveWrite, rejectWrite) => {
+        const canContinue = child.stdin?.write(data) ?? false;
+        if (canContinue) {
+          resolveWrite();
+          return;
+        }
+        child.stdin?.once('drain', () => {
+          resolveWrite();
+        });
+        child.stdin?.once('error', (error: unknown) => {
+          rejectWrite(
+            new RenderFailure('RENDER_SCENE_FAILED', `FFmpeg закрыл канал кадров: ${String(error)}`),
+          );
+        });
+      });
+
+    void produceFrames(writeFrame)
+      .then(() => {
+        child.stdin?.end();
+      })
+      .catch((error: unknown) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          child.kill();
+          reject(
+            error instanceof RenderFailure
+              ? error
+              : new RenderFailure('RENDER_SCENE_FAILED', `Кадры не переданы в FFmpeg: ${String(error)}`),
+          );
+        }
+      });
   });
 }

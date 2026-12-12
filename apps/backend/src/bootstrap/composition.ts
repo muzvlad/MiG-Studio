@@ -15,6 +15,11 @@ import { findFfmpeg } from '@mig-studio/media-core';
 import type { Clock } from '../infrastructure/clock.js';
 import { createStorageLayout, type StorageLayout } from '../infrastructure/storage-layout.js';
 import {
+  createAnimationClipRepository,
+  createAnimationClipService,
+  type AnimationClipService,
+} from '../modules/animations/index.js';
+import {
   createAssetDeletionHandler,
   createAssetImportService,
   createAssetRepository,
@@ -198,6 +203,8 @@ export interface BackendComposition {
   readonly canonical: CanonicalService;
   /** Производственный профиль персонажа: части, кости, позы, голос, версии. */
   readonly characterProfiles: CharacterProductionService;
+  /** Библиотека анимационных клипов: переиспользуемые движения персонажа. */
+  readonly animationClips: AnimationClipService;
   /** Каталог материалов проекта: чтение, правка, связи со сценами. */
   readonly assets: AssetService;
   /** Потоковый импорт материалов. */
@@ -255,6 +262,7 @@ export function createBackendComposition(
   const characterRepository = createCharacterRepository();
   const canonicalRepository = createCanonicalRepository();
   const characterProductionRepository = createCharacterProductionRepository();
+  const animationClipRepository = createAnimationClipRepository();
 
   const jobRepository = createJobRepository();
   const jobAttemptRepository = createJobAttemptRepository();
@@ -497,6 +505,17 @@ export function createBackendComposition(
     voices: createVoiceModelRepository(),
     profiles: outputProfileRepository,
     settings: productionSettingsRepository,
+    characterProfiles: {
+      findReferenceByScene: (executor, sceneId, characterId) =>
+        characterProductionRepository.findReference(executor, sceneId, characterId),
+      findVersionById: (executor, versionId) =>
+        characterProductionRepository.findVersionById(executor, versionId),
+    },
+    animationClips: {
+      findClipById: (executor, clipId) => animationClipRepository.findClipById(executor, clipId),
+      findApprovedClipByCategory: (executor, projectId, category) =>
+        animationClipRepository.findApprovedClipByCategory(executor, projectId, category),
+    },
     importer: createProductionAssetImporter((projectId, files, request) =>
       assetImporter.importFiles(projectId, files, request),
     ),
@@ -626,6 +645,13 @@ export function createBackendComposition(
     assetImporter,
     deletion: deletionService,
     storageDiagnostics,
+    animationClips: createAnimationClipService({
+      client: options.client,
+      clips: animationClipRepository,
+      projects: projectRepository,
+      audit,
+      clock: options.clock,
+    }),
     collectOutputProfileDiagnostics(): OutputProfileDiagnostic[] {
       return collectOutputProfileDiagnostics(
         options.client,

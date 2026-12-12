@@ -11,6 +11,9 @@
  * form POST не используются: интерфейс работает через `fetch`.
  */
 import {
+  animationClipActionResponseSchema,
+  animationClipListResponseSchema,
+  animationClipResponseSchema,
   assetImportLimitsSchema,
   assetImportResponseSchema,
   assetListResponseSchema,
@@ -57,6 +60,10 @@ import {
   integrationListResponseSchema,
   voiceModelListResponseSchema,
   voiceModelResponseSchema,
+  type AnimationClipActionResponse,
+  type AnimationClipCreateRequest,
+  type AnimationClipDocument,
+  type AnimationClipResponse,
   type AssetImportLimits,
   type AssetImportResponse,
   type AssetResponse,
@@ -352,6 +359,32 @@ export interface ApiClient {
   ): Promise<SceneCharacterProfileReferenceResponse>;
   /** Снимает привязку персонажа сцены к версии профиля. */
   unbindSceneCharacterProfile(sceneId: string, characterId: string): Promise<void>;
+
+  /** Библиотека анимационных клипов проекта. */
+  listAnimationClips(projectId: string, signal?: AbortSignal): Promise<AnimationClipResponse[]>;
+  /** Возвращает клип библиотеки. */
+  getAnimationClip(
+    projectId: string,
+    clipId: string,
+    signal?: AbortSignal,
+  ): Promise<AnimationClipResponse>;
+  /** Создаёт черновик анимационного клипа. */
+  createAnimationClip(
+    projectId: string,
+    input: AnimationClipCreateRequest,
+  ): Promise<AnimationClipResponse>;
+  /** Сохраняет документ черновика анимационного клипа. */
+  updateAnimationClip(
+    projectId: string,
+    clipId: string,
+    document: AnimationClipDocument,
+  ): Promise<AnimationClipResponse>;
+  /** Отправляет анимационный клип на проверку. */
+  submitAnimationClip(projectId: string, clipId: string): Promise<AnimationClipActionResponse>;
+  /** Утверждает анимационный клип. */
+  approveAnimationClip(projectId: string, clipId: string): Promise<AnimationClipActionResponse>;
+  /** Архивирует анимационный клип. */
+  archiveAnimationClip(projectId: string, clipId: string): Promise<AnimationClipActionResponse>;
 
   listAssets(projectId: string, filter?: AssetListFilter, signal?: AbortSignal): Promise<AssetResponse[]>;
   importAssets(projectId: string, options: AssetImportOptions): Promise<AssetImportResponse>;
@@ -867,6 +900,57 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         z.unknown(),
       );
     },
+
+    listAnimationClips: async (projectId, signal) => {
+      const envelope = await request(
+        'GET',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/animation-clips`,
+        animationClipListResponseSchema,
+        undefined,
+        signal,
+      );
+      return envelope;
+    },
+    getAnimationClip: (projectId, clipId, signal) =>
+      request(
+        'GET',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/animation-clips/${encodeURIComponent(clipId)}`,
+        animationClipResponseSchema,
+        undefined,
+        signal,
+      ),
+    createAnimationClip: (projectId, input) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/animation-clips`,
+        animationClipResponseSchema,
+        input,
+      ),
+    updateAnimationClip: (projectId, clipId, document) =>
+      request(
+        'PUT',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/animation-clips/${encodeURIComponent(clipId)}`,
+        animationClipResponseSchema,
+        { document },
+      ),
+    submitAnimationClip: (projectId, clipId) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/animation-clips/${encodeURIComponent(clipId)}/submit`,
+        animationClipActionResponseSchema,
+      ),
+    approveAnimationClip: (projectId, clipId) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/animation-clips/${encodeURIComponent(clipId)}/approve`,
+        animationClipActionResponseSchema,
+      ),
+    archiveAnimationClip: (projectId, clipId) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/animation-clips/${encodeURIComponent(clipId)}/archive`,
+        animationClipActionResponseSchema,
+      ),
 
     listAssets: (projectId, filter, signal) =>
       request(

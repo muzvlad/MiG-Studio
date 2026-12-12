@@ -111,6 +111,11 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   CHARACTER_PROFILE_NOT_APPROVABLE: 'Действие с версией профиля недоступно в её текущем статусе.',
   CHARACTER_PROFILE_IN_USE: 'Версия профиля используется сценой: её нельзя архивировать.',
   SCENE_COMPOSITION_INVALID: 'Композиция сцены недопустима.',
+  ANIMATION_CLIP_NOT_FOUND: 'Анимационный клип не найден.',
+  ANIMATION_CLIP_INVALID: 'Документ анимационного клипа нарушает доменные правила.',
+  ANIMATION_CLIP_IMMUTABLE: 'Изменить можно только черновик анимационного клипа.',
+  ANIMATION_CLIP_NOT_APPROVABLE:
+    'Действие с анимационным клипом недоступно в его текущем статусе.',
   TTS_ENGINE_UNAVAILABLE: 'Локальный синтезатор речи недоступен.',
   TTS_GENERATION_FAILED: 'Не удалось сгенерировать голос реплики.',
   RENDER_ENGINE_UNAVAILABLE: 'FFmpeg недоступен: рендер сцены невозможен.',

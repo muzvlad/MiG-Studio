@@ -100,6 +100,15 @@ export interface CharacterProfileDocument {
   readonly parts: readonly CharacterProfilePart[];
   /** Позы. */
   readonly poses: readonly CharacterProfilePose[];
+  /**
+   * Сопоставление семантической роли с костью: «arm_r» → идентификатор кости.
+   *
+   * Роли нужны анимационным клипам: клип библиотеки адресует кость по смыслу
+   * и поэтому работает у разных персонажей. Поле необязательное: профиль без
+   * ролей остаётся валидным, но не может использовать клипы с адресацией по
+   * костям.
+   */
+  readonly boneRoles?: Readonly<Record<string, string>> | undefined;
   /** Настройки голоса. */
   readonly voice: CharacterProfileVoice;
 }
@@ -164,6 +173,7 @@ export function createEmptyCharacterProfileDocument(): CharacterProfileDocument 
     bones: [],
     parts: [],
     poses: [],
+    boneRoles: {},
     voice: { voiceModelId: null, speed: 1, pitch: 0, pauseMs: 0 },
   };
 }

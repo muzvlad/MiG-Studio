@@ -26,6 +26,8 @@ export type JobAttemptId = Brand<string, 'JobAttemptId'>;
 export type DeletionOperationId = Brand<string, 'DeletionOperationId'>;
 
 export {
+  ANIMATION_CLIP_CATEGORY_VALUES,
+  ANIMATION_INTERPOLATION_VALUES,
   APPROVAL_STATUS_VALUES,
   ASSET_CATEGORY_VALUES,
   AUDIT_ENTITY_TYPE_VALUES,
@@ -78,6 +80,36 @@ export {
 } from './rig.js';
 
 export type {
+  AnimationClipDocument,
+  AnimationDialogueTiming,
+  AnimationKeyframe,
+  AnimationSegment,
+  AnimationState,
+  AnimationTrack,
+  AnimationTransform,
+  DefaultAnimationSegmentsInput,
+  SceneLayerMotion,
+} from './animation.js';
+
+export {
+  applyCharacterTransform,
+  blendAnimationStates,
+  buildAnimationPose,
+  buildRoleByBone,
+  createEmptyAnimationState,
+  evaluateAnimationClip,
+  evaluateSceneLayerMotion,
+  findActiveSegment,
+  findBoneByRole,
+  findPreviousSegment,
+  isAnimationRoleSupported,
+  NEUTRAL_ANIMATION_TRANSFORM,
+  resolveDefaultAnimationSegments,
+} from './animation.js';
+
+export type {
+  AnimationClipCategory,
+  AnimationInterpolation,
   ApprovalStatus,
   AssetCategory,
   AuditEntityType,

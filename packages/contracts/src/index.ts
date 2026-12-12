@@ -106,6 +106,7 @@ export {
 
 export {
   characterProductionProfileResponseSchema,
+  characterProfileBoneRolesSchema,
   characterProfileCanvasSchema,
   characterProfileDocumentSchema,
   characterProfilePartSchema,
@@ -118,6 +119,7 @@ export {
   sceneCharacterProfileReferenceListResponseSchema,
   sceneCharacterProfileReferenceResponseSchema,
   type CharacterProductionProfileResponse,
+  type CharacterProfileBoneRoles,
   type CharacterProfileDocument,
   type CharacterProfileVersionActionResponse,
   type CharacterProfileVersionCreateRequest,
@@ -129,6 +131,31 @@ export {
 } from './character-production.js';
 
 export {
+  ANIMATION_CLIP_CATEGORY_VALUES,
+  ANIMATION_INTERPOLATION_VALUES,
+  animationClipActionResponseSchema,
+  animationClipCreateRequestSchema,
+  animationClipDocumentSchema,
+  animationClipListResponseSchema,
+  animationClipResponseSchema,
+  animationClipUpdateRequestSchema,
+  animationKeyframeSchema,
+  animationTrackSchema,
+  sceneLayerClipSegmentSchema,
+  type AnimationClipActionResponse,
+  type AnimationClipCategory,
+  type AnimationClipCreateRequest,
+  type AnimationClipDocument,
+  type AnimationClipListResponse,
+  type AnimationClipResponse,
+  type AnimationClipUpdateRequest,
+  type AnimationInterpolation,
+  type AnimationKeyframe,
+  type AnimationTrack,
+  type SceneLayerClipSegment,
+} from './animation.js';
+
+export {
   PRODUCTION_RENDER_PAYLOAD_KEYS,
   productionEnginesResponseSchema,
   sceneCompositionResponseSchema,
@@ -138,6 +165,7 @@ export {
   sceneDialogueVoiceRequestSchema,
   sceneDialogueVoiceResponseSchema,
   sceneLayerSchema,
+  sceneRenderCharacterSchema,
   sceneRenderDialogueSchema,
   sceneRenderLayerSchema,
   sceneRenderRequestSchema,
@@ -150,6 +178,8 @@ export {
   type SceneDialogueVoiceRequest,
   type SceneDialogueVoiceResponse,
   type SceneLayer,
+  type SceneRenderCharacter,
+  type SceneRenderCharacterSegment,
   type SceneRenderDialogue,
   type SceneRenderLayer,
   type SceneRenderRequest,

@@ -73,6 +73,7 @@ export {
 export { schema, TABLE_NAMES } from './schema/index.js';
 
 export {
+  animationClips,
   appSettings,
   assets,
   auditLogs,

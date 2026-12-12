@@ -101,6 +101,10 @@ export const API_ERROR_CODE_VALUES = [
   'CHARACTER_PROFILE_NOT_APPROVABLE',
   'CHARACTER_PROFILE_IN_USE',
   'SCENE_COMPOSITION_INVALID',
+  'ANIMATION_CLIP_NOT_FOUND',
+  'ANIMATION_CLIP_INVALID',
+  'ANIMATION_CLIP_IMMUTABLE',
+  'ANIMATION_CLIP_NOT_APPROVABLE',
   'TTS_ENGINE_UNAVAILABLE',
   'TTS_GENERATION_FAILED',
   'RENDER_ENGINE_UNAVAILABLE',
@@ -144,6 +148,10 @@ export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
  * отсутствующий профиль или версия, нарушение доменных правил документа,
  * попытка изменить неизменяемую версию, недопустимый статус версии и
  * использование версии сценой (ADR-060).
+ *
+ * Коды этапа 15 описывают отказы анимационной библиотеки: отсутствующий клип,
+ * нарушение доменных правил документа клипа, попытку изменить нечерновиковый
+ * клип и недопустимый статус клипа (ADR-061).
  */
 export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   REMOTE_ADDRESS_NOT_ALLOWED: 403,
@@ -235,6 +243,10 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   CHARACTER_PROFILE_NOT_APPROVABLE: 409,
   CHARACTER_PROFILE_IN_USE: 409,
   SCENE_COMPOSITION_INVALID: 422,
+  ANIMATION_CLIP_NOT_FOUND: 404,
+  ANIMATION_CLIP_INVALID: 422,
+  ANIMATION_CLIP_IMMUTABLE: 409,
+  ANIMATION_CLIP_NOT_APPROVABLE: 409,
   TTS_ENGINE_UNAVAILABLE: 409,
   TTS_GENERATION_FAILED: 500,
   RENDER_ENGINE_UNAVAILABLE: 409,

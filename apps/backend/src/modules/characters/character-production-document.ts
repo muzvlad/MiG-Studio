@@ -90,6 +90,8 @@ export function validateCharacterProfileDocument(
 
   issues.push(...findBoneCycles(document));
 
+  issues.push(...validateBoneRoles(document, boneIds));
+
   const partIds = new Set<string>();
   const partNames = new Set<string>();
   for (const [index, part] of document.parts.entries()) {
@@ -143,8 +145,42 @@ export function validateCharacterProfileDocument(
   }
 }
 
-/** Проверяет материал части: существование, проект и тип файла. */
-function validatePartAsset(
+/**
+ * Проверяет роли костей: роль должна указывать на кость того же документа.
+ *
+ * Роль — это семантическое имя кости («arm_r»), по которому анимационный клип
+ * обращается к персонажу. Роль без кости или роль с чужой костью сделала бы
+ * клип неприменимым, поэтому такая ошибка отвергается сразу.
+ */
+function validateBoneRoles(
+  document: CharacterProfileDocument,
+  boneIds: ReadonlySet<string>,
+): DocumentIssue[] {
+  const boneRoles = document.boneRoles;
+  if (boneRoles === undefined) {
+    return [];
+  }
+
+  const issues: DocumentIssue[] = [];
+  const entries = Object.entries(boneRoles);
+
+  if (entries.length > 64) {
+    issues.push({ path: 'boneRoles', message: 'Ролей костей не может быть больше 64.' });
+  }
+
+  for (const [role, boneId] of entries) {
+    if (!boneIds.has(boneId)) {
+      issues.push({
+        path: `boneRoles.${role}`,
+        message: 'Роль указывает на кость, которой нет в документе.',
+      });
+    }
+  }
+
+  return issues;
+}
+
+/** Проверяет материал части: существование, проект и тип файла. */function validatePartAsset(
   assetId: string,
   index: number,
   scope: CharacterProfileDocumentScope,

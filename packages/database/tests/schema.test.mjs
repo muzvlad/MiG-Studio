@@ -66,8 +66,8 @@ test('схема: состав таблиц совпадает с докумен
     const documented = parseDocumentedTables().map((table) => table.name).sort();
     const actual = readTableNames(temporary.connection.sqlite);
 
-    assert.equal(documented.length, 25, 'документ описывает 25 таблиц');
-    assert.equal(actual.length, 25, `в базе ${actual.length} таблиц`);
+    assert.equal(documented.length, 26, 'документ описывает 26 таблиц');
+    assert.equal(actual.length, 26, `в базе ${actual.length} таблиц`);
     assert.deepEqual(actual, documented, 'состав таблиц совпадает с документом');
   } finally {
     temporary.cleanup();
@@ -140,9 +140,9 @@ test('схема: nullability каждой колонки совпадает с 
     }
 
     assert.deepEqual(problems, [], 'nullability каждой колонки совпадает с документом');
-    assert.equal(nullableCount, 40, `nullable-колонок ${nullableCount}, ожидалось 40`);
-    assert.equal(notNullCount, 217, `NOT NULL колонок ${notNullCount}, ожидалось 217`);
-    assert.equal(nullableCount + notNullCount, 257, 'всего колонок 257');
+    assert.equal(nullableCount, 43, `nullable-колонок ${nullableCount}, ожидалось 43`);
+    assert.equal(notNullCount, 228, `NOT NULL колонок ${notNullCount}, ожидалось 228`);
+    assert.equal(nullableCount + notNullCount, 271, 'всего колонок 271');
   } finally {
     temporary.cleanup();
   }
@@ -180,7 +180,7 @@ test('схема: nullable-колонки полностью совпадают 
     }
 
     assert.deepEqual(problems, [], 'реестр nullable-полей совпадает со схемой');
-    assert.equal(documentedTotal, 40, `в реестре ${documentedTotal} колонок, ожидалось 40`);
+    assert.equal(documentedTotal, 43, `в реестре ${documentedTotal} колонок, ожидалось 43`);
   } finally {
     temporary.cleanup();
   }
@@ -197,7 +197,7 @@ test('схема: состав индексов совпадает с докум
       }
     }
 
-    assert.equal(actual.size, 66, `индексов ${actual.size}, ожидалось 66`);
+    assert.equal(actual.size, 70, `индексов ${actual.size}, ожидалось 70`);
 
     const missing = [...documented].filter((name) => !actual.has(name)).sort();
     assert.deepEqual(missing, [], 'все документированные индексы созданы');
@@ -235,7 +235,7 @@ test('схема: внешние ключи объявлены с ожидаем
       (total, row) => total + (row.sql.match(/FOREIGN KEY/gu) ?? []).length,
       0,
     );
-    assert.equal(foreignKeyCount, 41, `внешних ключей ${foreignKeyCount}, ожидалось 41`);
+    assert.equal(foreignKeyCount, 42, `внешних ключей ${foreignKeyCount}, ожидалось 42`);
 
     // Каскады, зафиксированные в документе: удаление проекта уносит его
     // содержимое, но не канонические материалы и не журнал действий.

@@ -48,6 +48,11 @@ const projectName = computed<string>(() => studio.selectedProject?.name ?? 'Пр
         <RouterLink class="nav__link" :to="`/projects/${projectId}/characters`">Персонажи</RouterLink>
       </li>
       <li>
+        <RouterLink class="nav__link" :to="`/projects/${projectId}/animation-clips`">
+          Анимация
+        </RouterLink>
+      </li>
+      <li>
         <RouterLink class="nav__link" :to="`/projects/${projectId}/episodes`">Эпизоды</RouterLink>
       </li>
       <li>

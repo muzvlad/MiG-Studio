@@ -13,14 +13,24 @@ import { existsSync } from 'node:fs';
 
 import {
   sceneRenderSnapshotSchema,
+  type AnimationClipDocument,
+  type CharacterProfileDocument,
   type SceneComposition,
+  type SceneRenderCharacter,
+  type SceneRenderCharacterSegment,
   type SceneRenderSnapshot,
 } from '@mig-studio/contracts';
 import { resolveStoragePath } from '@mig-studio/media-core';
 import type { TransactionClient } from '@mig-studio/database';
+import { resolveDefaultAnimationSegments, type AnimationClipCategory } from '@mig-studio/shared';
 
 import { readWavDurationMs } from '../../infrastructure/media-duration.js';
 import { DomainError } from '../domain-error.js';
+import {
+  findUnsupportedClipRoles,
+  parseAnimationClipDocument,
+  parseCharacterProfileDocument,
+} from './animation-resolution.js';
 
 /** Чтение ассетов для снимка. */
 export interface SnapshotAssetReader {
@@ -34,6 +44,50 @@ export interface SnapshotAssetReader {
     readonly storedPath: string;
     readonly mimeType: string;
     readonly status: string;
+  } | null;
+}
+
+/** Чтение привязок персонажей сцены к версиям производственного профиля. */
+export interface SnapshotCharacterProfileReader {
+  /** Возвращает привязку персонажа сцены к версии профиля или `null`. */
+  findReferenceByScene(
+    executor: TransactionClient,
+    sceneId: string,
+    characterId: string,
+  ): { readonly versionId: string } | null;
+  /** Возвращает версию профиля или `null`. */
+  findVersionById(
+    executor: TransactionClient,
+    versionId: string,
+  ): {
+    readonly id: string;
+    readonly documentJson: string;
+    readonly status: string;
+  } | null;
+}
+
+/** Чтение анимационных клипов для снимка. */
+export interface SnapshotAnimationClipReader {
+  /** Возвращает клип или `null`. */
+  findClipById(
+    executor: TransactionClient,
+    clipId: string,
+  ): {
+    readonly id: string;
+    readonly projectId: string;
+    readonly status: string;
+    readonly documentJson: string;
+  } | null;
+  /** Возвращает утверждённый клип категории или `null`. */
+  findApprovedClipByCategory(
+    executor: TransactionClient,
+    projectId: string,
+    category: AnimationClipCategory,
+  ): {
+    readonly id: string;
+    readonly projectId: string;
+    readonly status: string;
+    readonly documentJson: string;
   } | null;
 }
 
@@ -90,6 +144,10 @@ export interface RenderSnapshotContext {
   readonly canonical: SnapshotCanonicalReader;
   readonly profiles: SnapshotProfileReader;
   readonly settings: SnapshotSettingsReader;
+  /** Профили персонажей сцены: части, кости и позы. */
+  readonly characterProfiles?: SnapshotCharacterProfileReader;
+  /** Библиотека анимационных клипов проекта. */
+  readonly animationClips?: SnapshotAnimationClipReader;
   readonly executor: TransactionClient;
   /** Корень storage: абсолютные пути материалов вычисляются от него. */
   readonly storageRoot: string;
@@ -126,35 +184,6 @@ export function buildRenderSnapshot(
   }
 
   const fps = context.settings.findByProject(context.executor, context.projectId)?.fps ?? 24;
-
-  const layers = composition.layers
-    .slice()
-    .sort((left, right) => left.zIndex - right.zIndex)
-    .map((layer) => {
-      const storedPath = resolveLayerSource(context, layer.assetId, layer.canonicalVersionId);
-
-      if (storedPath === null) {
-        throw new DomainError('SCENE_COMPOSITION_INVALID', {
-          message: 'Слой не ссылается на доступный материал.',
-          details: { layerId: layer.id, reason: 'source_not_found' },
-        });
-      }
-
-      return {
-        id: layer.id,
-        kind: layer.kind,
-        name: layer.name,
-        characterId: layer.characterId,
-        sourcePath: resolveStoragePath(context.storageRoot, storedPath),
-        positionX: layer.positionX,
-        positionY: layer.positionY,
-        scale: layer.scale,
-        zIndex: layer.zIndex,
-        animation: layer.animation,
-        startMs: layer.startMs,
-        endMs: layer.endMs,
-      };
-    });
 
   const dialogue = composition.dialogue.map((line) => {
     if (line.audioAssetId === null) {
@@ -195,6 +224,57 @@ export function buildRenderSnapshot(
     ...dialogue.map((line) => line.startMs + line.durationMs),
     1000,
   );
+
+  const layers = composition.layers
+    .slice()
+    .sort((left, right) => left.zIndex - right.zIndex)
+    .map((layer) => {
+      const storedPath = resolveLayerSource(context, layer.assetId, layer.canonicalVersionId);
+
+      // Персонаж без плоского источника собирается из частей по производственному
+      // профилю: снимок несёт документ профиля, материалы частей и клипы.
+      if (storedPath === null) {
+        const character = buildCharacterPayload(context, layer, dialogue, durationMs);
+        if (character === null) {
+          throw new DomainError('SCENE_COMPOSITION_INVALID', {
+            message: 'Слой не ссылается на доступный материал.',
+            details: { layerId: layer.id, reason: 'source_not_found' },
+          });
+        }
+
+        return {
+          id: layer.id,
+          kind: layer.kind,
+          name: layer.name,
+          characterId: layer.characterId,
+          sourcePath: null,
+          positionX: layer.positionX,
+          positionY: layer.positionY,
+          scale: layer.scale,
+          zIndex: layer.zIndex,
+          animation: layer.animation,
+          startMs: layer.startMs,
+          endMs: layer.endMs,
+          character,
+        };
+      }
+
+      return {
+        id: layer.id,
+        kind: layer.kind,
+        name: layer.name,
+        characterId: layer.characterId,
+        sourcePath: resolveStoragePath(context.storageRoot, storedPath),
+        positionX: layer.positionX,
+        positionY: layer.positionY,
+        scale: layer.scale,
+        zIndex: layer.zIndex,
+        animation: layer.animation,
+        startMs: layer.startMs,
+        endMs: layer.endMs,
+        character: null,
+      };
+    });
 
   const snapshot = {
     sceneId: context.sceneId,
@@ -266,6 +346,196 @@ function resolveLayerSource(
     return version === null ? null : version.storedPath;
   }
   return null;
+}
+
+/**
+ * Собирает персонажа из частей по производственному профилю.
+ *
+ * Возвращает `null`, если у персонажа нет привязки к профилю: тогда слой
+ * обязан ссылаться на плоский материал, иначе его нечего рисовать.
+ */
+function buildCharacterPayload(
+  context: RenderSnapshotContext,
+  layer: SceneComposition['layers'][number],
+  dialogue: readonly { readonly characterId: string | null; readonly startMs: number; readonly durationMs: number }[],
+  sceneDurationMs: number,
+): SceneRenderCharacter | null {
+  if (layer.kind !== 'character' || layer.characterId === null) {
+    return null;
+  }
+
+  const profiles = context.characterProfiles;
+  if (profiles === undefined) {
+    return null;
+  }
+
+  const reference = profiles.findReferenceByScene(
+    context.executor,
+    context.sceneId,
+    layer.characterId,
+  );
+  if (reference === null) {
+    return null;
+  }
+
+  const version = profiles.findVersionById(context.executor, reference.versionId);
+  if (version === null) {
+    throw new DomainError('SCENE_COMPOSITION_INVALID', {
+      message: 'Версия производственного профиля персонажа не найдена.',
+      details: { layerId: layer.id, reason: 'profile_version_not_found' },
+    });
+  }
+  if (version.status !== 'approved') {
+    throw new DomainError('SCENE_COMPOSITION_INVALID', {
+      message: 'Версия производственного профиля персонажа не утверждена.',
+      details: { layerId: layer.id, reason: 'profile_not_approved' },
+    });
+  }
+
+  const document = parseCharacterProfileDocument(version.documentJson);
+  const partPaths = document.parts.map((part) => {
+    const asset = context.assets.findById(context.executor, part.assetId);
+    if (asset === null) {
+      throw new DomainError('SCENE_COMPOSITION_INVALID', {
+        message: 'Материал части персонажа не найден.',
+        details: { layerId: layer.id, partId: part.id, reason: 'character_part_not_found' },
+      });
+    }
+    if (!asset.mimeType.startsWith('image/')) {
+      throw new DomainError('SCENE_COMPOSITION_INVALID', {
+        message: 'Материал части персонажа должен быть изображением.',
+        details: { layerId: layer.id, partId: part.id, reason: 'character_part_not_image' },
+      });
+    }
+
+    return {
+      partId: part.id,
+      sourcePath: resolveStoragePath(context.storageRoot, asset.storedPath),
+    };
+  });
+
+  const segments = resolveCharacterSegments(context, layer, document, dialogue, sceneDurationMs);
+
+  return {
+    profileVersionId: version.id,
+    document,
+    partPaths,
+    segments,
+  };
+}
+
+/**
+ * Разрешает сегменты клипов персонажа.
+ *
+ * Если постановщик задал сегменты, они используются как есть. Если нет,
+ * студия подставляет фоновой клип `idle` и разговорный клип `talk` по
+ * репликам персонажа: движение синхронизировано с речью по времени.
+ */
+function resolveCharacterSegments(
+  context: RenderSnapshotContext,
+  layer: SceneComposition['layers'][number],
+  document: CharacterProfileDocument,
+  dialogue: readonly { readonly characterId: string | null; readonly startMs: number; readonly durationMs: number }[],
+  sceneDurationMs: number,
+): SceneRenderCharacterSegment[] {
+  const clips = context.animationClips;
+  if (clips === undefined) {
+    return [];
+  }
+
+  if (layer.clips.length > 0) {
+    return layer.clips.map((segment) => {
+      const clip = clips.findClipById(context.executor, segment.clipId);
+      if (clip === null) {
+        throw new DomainError('SCENE_COMPOSITION_INVALID', {
+          message: 'Анимационный клип слоя не найден.',
+          details: { layerId: layer.id, clipId: segment.clipId, reason: 'clip_not_found' },
+        });
+      }
+      if (clip.projectId !== context.projectId) {
+        throw new DomainError('CROSS_PROJECT_REFERENCE');
+      }
+      if (clip.status !== 'approved' && clip.status !== 'archived') {
+        throw new DomainError('SCENE_COMPOSITION_INVALID', {
+          message: 'Анимационный клип слоя не утверждён.',
+          details: { layerId: layer.id, clipId: segment.clipId, reason: 'clip_not_approved' },
+        });
+      }
+
+      const clipDocument = parseAnimationClipDocument(clip.documentJson);
+      assertClipFitsProfile(layer.id, document, clipDocument, segment.clipId);
+
+      return {
+        clipId: segment.clipId,
+        document: clipDocument,
+        startMs: segment.startMs,
+        endMs: segment.endMs,
+        speed: segment.speed,
+        transitionMs: segment.transitionMs,
+      };
+    });
+  }
+
+  const idleClip = clips.findApprovedClipByCategory(context.executor, context.projectId, 'idle');
+  const talkClip = clips.findApprovedClipByCategory(context.executor, context.projectId, 'talk');
+
+  const defaults = resolveDefaultAnimationSegments({
+    layerStartMs: layer.startMs,
+    layerEndMs: layer.endMs,
+    idleClipId: idleClip?.id ?? null,
+    talkClipId: talkClip?.id ?? null,
+    characterId: layer.characterId,
+    dialogue: dialogue.map((line) => ({
+      characterId: line.characterId,
+      startMs: line.startMs,
+      durationMs: line.durationMs,
+    })),
+    sceneDurationMs,
+  });
+
+  const documents = new Map<string, AnimationClipDocument>();
+  if (idleClip !== null) {
+    documents.set(idleClip.id, parseAnimationClipDocument(idleClip.documentJson));
+  }
+  if (talkClip !== null) {
+    documents.set(talkClip.id, parseAnimationClipDocument(talkClip.documentJson));
+  }
+
+  return defaults.map((segment) => {
+    const clipDocument = documents.get(segment.clipId);
+    if (clipDocument === undefined) {
+      throw new DomainError('SCENE_COMPOSITION_INVALID', {
+        message: 'Анимационный клип по умолчанию не найден.',
+        details: { layerId: layer.id, clipId: segment.clipId, reason: 'clip_not_found' },
+      });
+    }
+    assertClipFitsProfile(layer.id, document, clipDocument, segment.clipId);
+
+    return {
+      clipId: segment.clipId,
+      document: clipDocument,
+      startMs: segment.startMs,
+      endMs: segment.endMs,
+      speed: segment.speed,
+      transitionMs: segment.transitionMs,
+    };
+  });
+}
+
+/** Проверяет, что клип применим к профилю персонажа. */
+function assertClipFitsProfile(
+  layerId: string,
+  profile: CharacterProfileDocument,
+  clip: AnimationClipDocument,
+  clipId: string,
+): void {
+  const unsupported = findUnsupportedClipRoles(profile, clip);
+  if (unsupported.length > 0) {
+    throw new DomainError('SCENE_COMPOSITION_INVALID', {
+      message: 'У персонажа нет ролей костей, которые использует клип.',
+      details: { layerId, clipId, roles: unsupported, reason: 'clip_roles_unsupported' },
+    });
+  }
 }
 
 /**

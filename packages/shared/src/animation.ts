@@ -1,0 +1,563 @@
+/**
+ * Математика анимационных клипов.
+ *
+ * Один и тот же код считает состояние персонажа по клипу и для предпросмотра
+ * в браузере, и для сборки кадра в worker'е, и для проверок backend'а. Поэтому
+ * движение, которое пользователь видит на экране, совпадает с движением в
+ * готовом ролике.
+ *
+ * Клип адресует кости по семантическим ролям (`arm_r`, `head`, `body`), а
+ * профиль персонажа сопоставляет роль с конкретной костью. Благодаря этому
+ * один клип библиотеки работает и в Мироне, и в Гере.
+ *
+ * Единицы измерения нормализованы: позиции — доли холста, масштаб — доля
+ * размера части, поворот — градусы.
+ */
+
+import type { AnimationInterpolation } from './enums.js';
+import type {
+  CharacterProfileBone,
+  CharacterProfileBoneState,
+  CharacterProfileDocument,
+  CharacterProfilePartState,
+  CharacterProfilePose,
+  CharacterProfileRigState,
+} from './rig.js';
+
+/** Режим интерполяции между ключевыми кадрами. */
+export type { AnimationInterpolation };
+
+/** Ключевой кадр дорожки анимации. */
+export interface AnimationKeyframe {
+  /** Момент времени от начала клипа, миллисекунды. */
+  readonly timeMs: number;
+  /** Собственный поворот, градусы. */
+  readonly rotation: number;
+  /** Сдвиг по горизонтали, доля холста. */
+  readonly offsetX: number;
+  /** Сдвиг по вертикали, доля холста. */
+  readonly offsetY: number;
+  /** Масштаб. */
+  readonly scale: number;
+  /** Интерполяция до следующего ключевого кадра. */
+  readonly interpolation: AnimationInterpolation;
+}
+
+/** Дорожка анимации: персонаж целиком или одна семантическая роль кости. */
+export interface AnimationTrack {
+  /** `character` — весь персонаж, `bone` — кость по роли. */
+  readonly target: 'character' | 'bone';
+  /** Семантическая роль кости; обязательна для дорожки кости. */
+  readonly role?: string | undefined;
+  /** Ключевые кадры дорожки по возрастанию времени. */
+  readonly keyframes: readonly AnimationKeyframe[];
+}
+
+/** Документ анимационного клипа. */
+export interface AnimationClipDocument {
+  /** Версия формата документа. */
+  readonly version: 1;
+  /** Длительность клипа, миллисекунды. */
+  readonly durationMs: number;
+  /** Признак зацикливания клипа. */
+  readonly loop: boolean;
+  /** Дорожки анимации. */
+  readonly tracks: readonly AnimationTrack[];
+}
+
+/** Преобразование, вычисленное дорожкой анимации. */
+export interface AnimationTransform {
+  /** Поворот, градусы. */
+  readonly rotation: number;
+  /** Сдвиг по горизонтали, доля холста. */
+  readonly offsetX: number;
+  /** Сдвиг по вертикали, доля холста. */
+  readonly offsetY: number;
+  /** Масштаб. */
+  readonly scale: number;
+}
+
+/** Состояние персонажа в конкретный момент времени. */
+export interface AnimationState {
+  /** Преобразование всего персонажа. */
+  readonly character: AnimationTransform;
+  /** Преобразования костей по семантическим ролям. */
+  readonly bones: ReadonlyMap<string, AnimationTransform>;
+}
+
+/** Сегмент воспроизведения клипа в сцене. */
+export interface AnimationSegment {
+  /** Идентификатор клипа. */
+  readonly clipId: string;
+  /** Начало сегмента в сцене, миллисекунды. */
+  readonly startMs: number;
+  /** Конец сегмента в сцене, миллисекунды. */
+  readonly endMs: number;
+  /** Скорость воспроизведения. */
+  readonly speed: number;
+  /** Длительность кроссфейда с предыдущим сегментом, миллисекунды. */
+  readonly transitionMs: number;
+}
+
+/** Нейтральное преобразование: движение отсутствует. */
+export const NEUTRAL_ANIMATION_TRANSFORM: AnimationTransform = {
+  rotation: 0,
+  offsetX: 0,
+  offsetY: 0,
+  scale: 1,
+};
+
+/** Пустое состояние анимации. */
+export function createEmptyAnimationState(): AnimationState {
+  return { character: NEUTRAL_ANIMATION_TRANSFORM, bones: new Map() };
+}
+
+/**
+ * Считает состояние персонажа по клипу в момент времени.
+ *
+ * Время клипа: для зацикливаемого клипа — по модулю длительности, иначе
+ * ограничивается концом клипа. Интерполяция сегмента между ключевыми кадрами
+ * задаётся режимом **левого** кадра: так автор клипа видит привычную
+ * последовательность «от этого кадра к следующему».
+ */
+export function evaluateAnimationClip(
+  clip: AnimationClipDocument,
+  timeMs: number,
+): AnimationState {
+  const clipTime = normalizeClipTime(clip, timeMs);
+
+  let character: AnimationTransform = NEUTRAL_ANIMATION_TRANSFORM;
+  const bones = new Map<string, AnimationTransform>();
+
+  for (const track of clip.tracks) {
+    const transform = evaluateTrack(track, clipTime);
+    if (transform === null) {
+      continue;
+    }
+
+    if (track.target === 'character') {
+      character = transform;
+      continue;
+    }
+
+    if (track.role !== undefined && track.role !== '') {
+      bones.set(track.role, transform);
+    }
+  }
+
+  return { character, bones };
+}
+
+/**
+ * Смешивает два состояния анимации.
+ *
+ * Смешивание используется при переходе между клипами: `ratio = 0` — состояние
+ * `from`, `ratio = 1` — состояние `to`.
+ */
+export function blendAnimationStates(
+  from: AnimationState,
+  to: AnimationState,
+  ratio: number,
+): AnimationState {
+  const t = Math.min(1, Math.max(0, ratio));
+  const bones = new Map<string, AnimationTransform>();
+
+  for (const [role, transform] of to.bones) {
+    const source = from.bones.get(role);
+    bones.set(role, source === undefined ? transform : blendTransforms(source, transform, t));
+  }
+  // Роли, которых нет в следующем состоянии, остаются в предыдущем: клип может
+  // не трогать кость, и она не должна дёрнуться в момент перехода.
+  for (const [role, transform] of from.bones) {
+    if (!bones.has(role)) {
+      bones.set(role, transform);
+    }
+  }
+
+  return {
+    character: blendTransforms(from.character, to.character, t),
+    bones,
+  };
+}
+
+/** Смешивает два преобразования. */
+function blendTransforms(
+  from: AnimationTransform,
+  to: AnimationTransform,
+  ratio: number,
+): AnimationTransform {
+  return {
+    rotation: from.rotation + (to.rotation - from.rotation) * ratio,
+    offsetX: from.offsetX + (to.offsetX - from.offsetX) * ratio,
+    offsetY: from.offsetY + (to.offsetY - from.offsetY) * ratio,
+    scale: from.scale + (to.scale - from.scale) * ratio,
+  };
+}
+
+/** Приводит время к диапазону клипа. */
+function normalizeClipTime(clip: AnimationClipDocument, timeMs: number): number {
+  if (!Number.isFinite(timeMs) || timeMs <= 0) {
+    return 0;
+  }
+  if (clip.loop) {
+    const duration = clip.durationMs > 0 ? clip.durationMs : 1;
+    return timeMs % duration;
+  }
+  return Math.min(timeMs, clip.durationMs);
+}
+
+/** Считает преобразование дорожки в момент времени. */
+function evaluateTrack(track: AnimationTrack, timeMs: number): AnimationTransform | null {
+  const keyframes = track.keyframes;
+  const first = keyframes[0];
+  if (first === undefined) {
+    return null;
+  }
+  if (keyframes.length === 1 || timeMs <= first.timeMs) {
+    return toTransform(first);
+  }
+
+  const last = keyframes[keyframes.length - 1];
+  if (last === undefined) {
+    return toTransform(first);
+  }
+  if (timeMs >= last.timeMs) {
+    return toTransform(last);
+  }
+
+  for (let index = 0; index < keyframes.length - 1; index += 1) {
+    const left = keyframes[index];
+    const right = keyframes[index + 1];
+    if (left === undefined || right === undefined) {
+      continue;
+    }
+    if (timeMs < left.timeMs || timeMs > right.timeMs) {
+      continue;
+    }
+
+    if (left.interpolation === 'step') {
+      return toTransform(left);
+    }
+
+    const span = right.timeMs - left.timeMs;
+    const ratio = span <= 0 ? 0 : (timeMs - left.timeMs) / span;
+    return {
+      rotation: left.rotation + (right.rotation - left.rotation) * ratio,
+      offsetX: left.offsetX + (right.offsetX - left.offsetX) * ratio,
+      offsetY: left.offsetY + (right.offsetY - left.offsetY) * ratio,
+      scale: left.scale + (right.scale - left.scale) * ratio,
+    };
+  }
+
+  return toTransform(last);
+}
+
+/** Преобразует ключевой кадр в преобразование. */
+function toTransform(keyframe: AnimationKeyframe): AnimationTransform {
+  return {
+    rotation: keyframe.rotation,
+    offsetX: keyframe.offsetX,
+    offsetY: keyframe.offsetY,
+    scale: keyframe.scale,
+  };
+}
+
+/**
+ * Собирает позу профиля по состоянию анимации.
+ *
+ * Роли клипа сопоставляются с костями через `boneRoles` документа. Дельта
+ * клипа добавляется к собственным значениям кости, поэтому клип дополняет
+ * позу персонажа, а не затирает её.
+ */
+export function buildAnimationPose(
+  document: CharacterProfileDocument,
+  state: AnimationState,
+): CharacterProfilePose {
+  const roleByBone = buildRoleByBone(document);
+  const transforms: CharacterProfilePose['transforms'][number][] = [];
+
+  for (const bone of document.bones) {
+    const role = roleByBone.get(bone.id);
+    const delta = role === undefined ? undefined : state.bones.get(role);
+    if (delta === undefined) {
+      continue;
+    }
+
+    transforms.push({
+      boneId: bone.id,
+      rotation: bone.rotation + delta.rotation,
+      offsetX: bone.offsetX + delta.offsetX,
+      offsetY: bone.offsetY + delta.offsetY,
+      scale: delta.scale,
+    });
+  }
+
+  return { id: 'animation', name: 'Анимация', transforms };
+}
+
+/** Сопоставление «кость → роль» по документу профиля. */
+export function buildRoleByBone(
+  document: CharacterProfileDocument,
+): ReadonlyMap<string, string> {
+  const roles = new Map<string, string>();
+  const boneRoles = document.boneRoles;
+  if (boneRoles === undefined) {
+    return roles;
+  }
+
+  for (const [role, boneId] of Object.entries(boneRoles)) {
+    roles.set(boneId, role);
+  }
+  return roles;
+}
+
+/**
+ * Применяет преобразование всего персонажа к состоянию рига.
+ *
+ * Поворот и сдвиг считаются относительно центра холста: масштабирование
+ * персонажа не должно уводить его опорную точку из-под ног.
+ */
+export function applyCharacterTransform(
+  rigState: CharacterProfileRigState,
+  transform: AnimationTransform,
+): CharacterProfileRigState {
+  const bones = new Map<string, CharacterProfileBoneState>();
+  for (const [id, bone] of rigState.bones) {
+    bones.set(id, {
+      ...bone,
+      x: 0.5 + (bone.x - 0.5 + transform.offsetX) * transform.scale,
+      y: 0.5 + (bone.y - 0.5 + transform.offsetY) * transform.scale,
+      angle: bone.angle + transform.rotation,
+      scale: bone.scale * transform.scale,
+    });
+  }
+
+  const parts = new Map<string, CharacterProfilePartState>();
+  for (const [id, part] of rigState.parts) {
+    parts.set(id, {
+      ...part,
+      x: 0.5 + (part.x - 0.5 + transform.offsetX) * transform.scale,
+      y: 0.5 + (part.y - 0.5 + transform.offsetY) * transform.scale,
+      angle: part.angle + transform.rotation,
+      scale: part.scale * transform.scale,
+    });
+  }
+
+  return { bones, parts };
+}
+
+/**
+ * Ищет активный сегмент в момент времени.
+ *
+ * Активным считается сегмент с самым поздним началом, содержащий момент
+ * времени: разговорный клип, начавшийся позже, временно вытесняет фоновой
+ * `idle`, а после его окончания фоновой клип возвращается.
+ */
+export function findActiveSegment<T extends AnimationSegment>(
+  segments: readonly T[],
+  timeMs: number,
+): T | null {
+  let active: T | null = null;
+  for (const segment of segments) {
+    if (timeMs < segment.startMs || timeMs >= segment.endMs) {
+      continue;
+    }
+    if (active === null || segment.startMs >= active.startMs) {
+      active = segment;
+    }
+  }
+  return active;
+}
+
+/**
+ * Ищет сегмент, предшествующий указанному.
+ *
+ * Предыдущий сегмент нужен для кроссфейда: переход смешивает позу конца
+ * предыдущего клипа с началом текущего.
+ */
+export function findPreviousSegment<T extends AnimationSegment>(
+  segments: readonly T[],
+  segment: T,
+): T | null {
+  let previous: T | null = null;
+  for (const candidate of segments) {
+    if (candidate.endMs > segment.startMs) {
+      continue;
+    }
+    if (previous === null || candidate.endMs > previous.endMs) {
+      previous = candidate;
+    }
+  }
+  return previous;
+}
+
+/** Реплика сцены, важная для правила клипов по умолчанию. */
+export interface AnimationDialogueTiming {
+  /** Персонаж реплики. */
+  readonly characterId: string | null;
+  /** Начало реплики, миллисекунды. */
+  readonly startMs: number;
+  /** Длительность реплики, миллисекунды. */
+  readonly durationMs: number;
+}
+
+/** Входные данные правила клипов по умолчанию. */
+export interface DefaultAnimationSegmentsInput {
+  /** Начало показа слоя, миллисекунды. */
+  readonly layerStartMs: number;
+  /** Конец показа слоя; `null` — до конца сцены. */
+  readonly layerEndMs: number | null;
+  /** Утверждённый клип категории `idle`; `null` — такого клипа нет. */
+  readonly idleClipId: string | null;
+  /** Утверждённый клип категории `talk`; `null` — такого клипа нет. */
+  readonly talkClipId: string | null;
+  /** Персонаж слоя: разговорный клип ставится только на его реплики. */
+  readonly characterId: string | null;
+  /** Реплики сцены. */
+  readonly dialogue: readonly AnimationDialogueTiming[];
+  /** Длительность сцены, миллисекунды. */
+  readonly sceneDurationMs: number;
+}
+
+/**
+ * Строит сегменты клипов по умолчанию.
+ *
+ * Правило простое и одинаковое в backend'е и интерфейсе: фоновой клип `idle`
+ * занимает всё время показа слоя, а разговорный клип `talk` — интервал каждой
+ * реплики персонажа. Это и есть синхронизация движения с речью.
+ */
+export function resolveDefaultAnimationSegments(
+  input: DefaultAnimationSegmentsInput,
+): AnimationSegment[] {
+  const windowStart = Math.max(0, input.layerStartMs);
+  const windowEnd = Math.min(
+    input.layerEndMs ?? input.sceneDurationMs,
+    input.sceneDurationMs,
+  );
+
+  const segments: AnimationSegment[] = [];
+
+  if (input.idleClipId !== null && windowEnd > windowStart) {
+    segments.push({
+      clipId: input.idleClipId,
+      startMs: windowStart,
+      endMs: windowEnd,
+      speed: 1,
+      transitionMs: 0,
+    });
+  }
+
+  if (input.talkClipId !== null && input.characterId !== null) {
+    for (const line of input.dialogue) {
+      if (line.characterId !== input.characterId || line.durationMs <= 0) {
+        continue;
+      }
+      const startMs = Math.max(windowStart, line.startMs);
+      const endMs = Math.min(windowEnd, line.startMs + line.durationMs);
+      if (endMs <= startMs) {
+        continue;
+      }
+      segments.push({
+        clipId: input.talkClipId,
+        startMs,
+        endMs,
+        speed: 1,
+        transitionMs: 0,
+      });
+    }
+  }
+
+  return segments.sort((left, right) => left.startMs - right.startMs);
+}
+
+/** Проверяет, что роль клипа сопоставлена с костью профиля. */
+export function isAnimationRoleSupported(
+  document: CharacterProfileDocument,
+  role: string,
+): boolean {
+  const boneRoles = document.boneRoles;
+  if (boneRoles === undefined) {
+    return false;
+  }
+  // `boneRoles` отображает роль в кость, поэтому роль — это ключ карты.
+  return Object.prototype.hasOwnProperty.call(boneRoles, role);
+}
+
+/** Кости документа, к которым привязана роль. */
+export function findBoneByRole(
+  document: CharacterProfileDocument,
+  role: string,
+): CharacterProfileBone | null {
+  const boneRoles = document.boneRoles;
+  if (boneRoles === undefined) {
+    return null;
+  }
+  const boneId = boneRoles[role];
+  if (boneId === undefined) {
+    return null;
+  }
+  return document.bones.find((bone) => bone.id === boneId) ?? null;
+}
+
+/**
+ * Движение слоя по шаблону сцены.
+ *
+ * Смещения заданы в долях высоты кадра, поэтому шаблон одинаково выглядит в
+ * кадре 1920×1080 и в превью: движение не зависит от разрешения.
+ */
+export interface SceneLayerMotion {
+  /** Смещение по горизонтали, доли высоты кадра. */
+  readonly offsetX: number;
+  /** Смещение по вертикали, доли высоты кадра. */
+  readonly offsetY: number;
+}
+
+/** Высота кадра, для которой заданы эталонные смещения шаблонов. */
+const MOTION_REFERENCE_HEIGHT = 1080;
+
+/**
+ * Считает смещение слоя по шаблону анимации.
+ *
+ * Шаблоны описывают движение, вычисляемое по времени кадра: `idle` — дыхание,
+ * `talking` — движение во время речи, `gesture_*` — базовые жесты. Раньше эти
+ * смещения считались выражениями FFmpeg; теперь тот же расчёт живёт здесь, и
+ * предпросмотр с кадром считаются одним кодом.
+ */
+export function evaluateSceneLayerMotion(
+  animation: string,
+  timeMs: number,
+): SceneLayerMotion {
+  const seconds = timeMs / 1000;
+  const scale = 1 / MOTION_REFERENCE_HEIGHT;
+
+  switch (animation) {
+    case 'idle':
+      return {
+        offsetX: 4 * scale * Math.sin((seconds * 2 * Math.PI) / 3),
+        offsetY: 6 * scale * Math.sin((seconds * 2 * Math.PI) / 3),
+      };
+    case 'talking':
+      return {
+        offsetX: 3 * scale * Math.sin((seconds * 2 * Math.PI) / 0.7),
+        offsetY: 7 * scale * Math.sin((seconds * 2 * Math.PI) / 0.35),
+      };
+    case 'gesture_wave':
+      return {
+        offsetX: 45 * scale * Math.sin((seconds * 2 * Math.PI) / 0.9),
+        offsetY: 8 * scale * Math.sin((seconds * 2 * Math.PI) / 1.8),
+      };
+    case 'gesture_point':
+      return {
+        offsetX: 55 * scale * Math.sin((seconds * Math.PI) / 1.5),
+        offsetY: -12 * scale * Math.sin((seconds * Math.PI) / 1.5),
+      };
+    case 'gesture_nod':
+      return {
+        offsetX: 4 * scale * Math.sin((seconds * 2 * Math.PI) / 1.1),
+        offsetY: 16 * scale * Math.sin((seconds * 2 * Math.PI) / 1.1),
+      };
+    case 'static':
+    default:
+      return { offsetX: 0, offsetY: 0 };
+  }
+}

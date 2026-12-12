@@ -13,6 +13,9 @@ import { z } from 'zod';
 
 import { SCENE_ANIMATION_VALUES, SCENE_LAYER_KIND_VALUES } from '@mig-studio/shared';
 
+import { animationClipDocumentSchema, sceneLayerClipSegmentSchema } from './animation.js';
+import { characterProfileDocumentSchema } from './character-production.js';
+
 /** Слой композиции сцены. */
 export const sceneLayerSchema = z
   .object({
@@ -39,6 +42,13 @@ export const sceneLayerSchema = z
     startMs: z.number().int().min(0).max(3_600_000).default(0),
     /** Конец показа слоя; `null` — до конца сцены. */
     endMs: z.number().int().min(0).max(3_600_000).nullable().default(null),
+    /**
+     * Сегменты анимации персонажа.
+     *
+     * Пустой список означает «клипы не заданы»: тогда студия подставляет
+     * фоновой клип и разговорный клип по репликам персонажа.
+     */
+    clips: z.array(sceneLayerClipSegmentSchema).max(32).default([]),
   })
   .refine((layer) => layer.endMs === null || layer.endMs > layer.startMs, {
     message: 'Конец показа слоя должен быть позже начала.',
@@ -54,10 +64,33 @@ export const sceneLayerSchema = z
   )
   .refine(
     (layer) =>
-      (layer.assetId === null) !== (layer.canonicalVersionId === null),
+      layer.kind === 'character'
+        ? !(layer.assetId !== null && layer.canonicalVersionId !== null)
+        : (layer.assetId !== null) !== (layer.canonicalVersionId !== null),
     {
-      message: 'Слой должен ссылаться ровно на один источник: материал или каноническую версию.',
+      message:
+        'Слой должен ссылаться ровно на один источник: материал или каноническую версию.',
       path: ['assetId'],
+    },
+  )
+  .refine(
+    (layer) => {
+      const sorted = [...layer.clips].sort((left, right) => left.startMs - right.startMs);
+      for (let index = 1; index < sorted.length; index += 1) {
+        const previous = sorted[index - 1];
+        const current = sorted[index];
+        if (previous === undefined || current === undefined) {
+          continue;
+        }
+        if (current.startMs < previous.endMs) {
+          return false;
+        }
+      }
+      return true;
+    },
+    {
+      message: 'Сегменты анимации слоя не должны перекрываться.',
+      path: ['clips'],
     },
   );
 
@@ -185,14 +218,51 @@ export const PRODUCTION_RENDER_PAYLOAD_KEYS = [
   'dialogue',
 ] as const;
 
+/** Путь к материалу части персонажа. */
+export const sceneRenderCharacterPartPathSchema = z.object({
+  partId: z.string().min(1).max(120),
+  sourcePath: z.string().min(1).max(4_096),
+});
+
+/** Сегмент клипа в снимке рендера: документ клипа несёт сам worker. */
+export const sceneRenderCharacterSegmentSchema = z.object({
+  clipId: z.string().min(1).max(120),
+  document: animationClipDocumentSchema,
+  startMs: z.number().int().min(0),
+  endMs: z.number().int().min(0),
+  speed: z.number().min(0.25).max(4),
+  transitionMs: z.number().int().min(0).max(2_000),
+});
+
+/** Сегмент клипа в снимке рендера: документ клипа несёт сам worker. */
+export type SceneRenderCharacterSegment = z.infer<typeof sceneRenderCharacterSegmentSchema>;
+
+/**
+ * Персонаж из частей в снимке рендера.
+ *
+ * Снимок самодостаточен: worker не читает базу, поэтому документ профиля,
+ * пути к материалам частей и документы клипов приезжают вместе с задачей.
+ */
+export const sceneRenderCharacterSchema = z.object({
+  profileVersionId: z.string().min(1).max(120),
+  document: characterProfileDocumentSchema,
+  partPaths: z.array(sceneRenderCharacterPartPathSchema).max(1_024),
+  segments: z.array(sceneRenderCharacterSegmentSchema).max(32),
+});
+
 /** Слой снимка рендера: путь к файлу вычислен backend'ом. */
 export const sceneRenderLayerSchema = z.object({
   id: z.string().min(1).max(100),
   kind: z.enum(SCENE_LAYER_KIND_VALUES),
   name: z.string().min(1).max(200),
   characterId: z.string().nullable(),
-  /** Абсолютный путь файла внутри storage root. */
-  sourcePath: z.string().min(1).max(4_096),
+  /**
+   * Абсолютный путь файла внутри storage root.
+   *
+   * `null` — слой персонажа, который рисуется из частей по производственному
+   * профилю: у него нет единственной картинки.
+   */
+  sourcePath: z.string().min(1).max(4_096).nullable(),
   positionX: z.number().min(0).max(1),
   positionY: z.number().min(0).max(1),
   scale: z.number().min(0.05).max(3),
@@ -200,10 +270,15 @@ export const sceneRenderLayerSchema = z.object({
   animation: z.enum(SCENE_ANIMATION_VALUES),
   startMs: z.number().int().min(0),
   endMs: z.number().int().min(0).nullable(),
+  /** Персонаж из частей: профиль, материалы частей и сегменты клипов. */
+  character: sceneRenderCharacterSchema.nullable().default(null),
 });
 
 /** Слой снимка рендера. */
 export type SceneRenderLayer = z.infer<typeof sceneRenderLayerSchema>;
+
+/** Персонаж из частей в снимке рендера. */
+export type SceneRenderCharacter = z.infer<typeof sceneRenderCharacterSchema>;
 
 /** Реплика снимка рендера: путь к аудиофайлу вычислен backend'ом. */
 export const sceneRenderDialogueSchema = z.object({

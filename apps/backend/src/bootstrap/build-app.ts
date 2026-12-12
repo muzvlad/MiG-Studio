@@ -19,6 +19,7 @@ import {
   registerCanonicalRoutes,
 } from '../modules/characters/index.js';
 import { registerDashboardRoutes } from '../modules/dashboard/index.js';
+import { registerAnimationClipRoutes } from '../modules/animations/index.js';
 import { registerAssetRoutes } from '../modules/assets/index.js';
 import { registerDeletionRoutes, registerStorageDiagnosticsRoutes } from '../modules/deletion/index.js';
 import {
@@ -136,6 +137,7 @@ export function buildApp(options: BuildAppOptions): BackendApp {
     storageRoot: options.config.storageRoot,
   });
   registerCharacterProductionRoutes(app, { profiles: composition.characterProfiles });
+  registerAnimationClipRoutes(app, { clips: composition.animationClips });
   registerAssetRoutes(app, {
     assets: composition.assets,
     importer: composition.assetImporter,

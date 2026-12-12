@@ -14,6 +14,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { SCENE_ANIMATION_VALUES, SCENE_LAYER_KIND_VALUES } from '@mig-studio/shared';
 import type { SceneLayerKind } from '@mig-studio/shared';
 import type {
+  AnimationClipResponse,
   AssetResponse,
   CanonicalAssetResponse,
   JobResponse,
@@ -88,6 +89,22 @@ const voices = useResource<VoiceModelResponse[]>({
   loader: (signal) => api.listVoiceModels({ includeGlobal: true }, signal),
   isEmpty: (value) => value.length === 0,
 });
+
+/**
+ * Библиотека анимационных клипов проекта.
+ *
+ * Клипы назначаются слоям персонажа: пустой список означает «клипы не заданы»,
+ * и тогда студия подставляет фоновой клип и разговорный клип по репликам.
+ */
+const animationClips = useResource<AnimationClipResponse[]>({
+  loader: (signal) => api.listAnimationClips(props.projectId, signal),
+  isEmpty: (value) => value.length === 0,
+});
+
+/** Утверждённые клипы: только их можно назначить слою. */
+const approvedAnimationClips = computed<readonly AnimationClipResponse[]>(() =>
+  (animationClips.data.value ?? []).filter((clip) => clip.status === 'approved'),
+);
 
 /** Флаг явного обновления: следующая загрузка запускает проверку движков. */
 const enginesRefreshRequested = ref(false);
@@ -182,6 +199,7 @@ async function load(): Promise<void> {
     canonicalAssets.reload(),
     voices.reload(),
     engines.reload(),
+    animationClips.reload(),
   ]);
   try {
     const response = await api.getSceneComposition(props.sceneId);
@@ -283,6 +301,7 @@ function addLayer(): void {
         animation: 'idle',
         startMs: 0,
         endMs: null,
+        clips: [],
       },
     ];
     newLayerVersionId.value = '';
@@ -311,6 +330,7 @@ function addLayer(): void {
       animation: 'static',
       startMs: 0,
       endMs: null,
+      clips: [],
     },
   ];
   newLayerMaterialId.value = '';
@@ -320,6 +340,46 @@ function addLayer(): void {
 /** Удаляет слой из постановки. */
 function removeLayer(layerId: string): void {
   layers.value = layers.value.filter((layer) => layer.id !== layerId);
+  savedNotice.value = false;
+}
+
+/**
+ * Назначает слою персонажа сегмент анимационного клипа.
+ *
+ * Сегмент начинается там, где закончился предыдущий: так клипы не
+ * перекрываются, а backend принимает композицию без дополнительных правок.
+ */
+function addClipSegment(layerId: string): void {
+  const clip = approvedAnimationClips.value[0];
+  const layer = layers.value.find((item) => item.id === layerId);
+  if (clip === undefined || layer === undefined) {
+    return;
+  }
+
+  const startMs = layer.clips.reduce(
+    (latest, segment) => Math.max(latest, segment.endMs),
+    layer.startMs,
+  );
+
+  layer.clips.push({
+    id: crypto.randomUUID(),
+    clipId: clip.id,
+    startMs,
+    endMs: startMs + clip.durationMs,
+    speed: 1,
+    transitionMs: 0,
+  });
+  savedNotice.value = false;
+}
+
+/** Снимает сегмент клипа со слоя. */
+function removeClipSegment(layerId: string, segmentId: string): void {
+  const layer = layers.value.find((item) => item.id === layerId);
+  if (layer === undefined) {
+    return;
+  }
+
+  layer.clips = layer.clips.filter((segment) => segment.id !== segmentId);
   savedNotice.value = false;
 }
 
@@ -596,6 +656,82 @@ onBeforeUnmount(stopPolling);
                   </option>
                 </select>
               </label>
+            </div>
+            <div v-if="layer.kind === 'character'" class="composer__clips">
+              <p class="studio-muted">
+                {{
+                  layer.clips.length === 0
+                    ? 'Клипы не заданы: студия подставит фоновой клип и разговорный клип по репликам.'
+                    : 'Сегменты анимации:'
+                }}
+              </p>
+              <div
+                v-for="segment in layer.clips"
+                :key="segment.id"
+                class="composer__clip"
+              >
+                <select
+                  v-model="segment.clipId"
+                  class="studio-field__control"
+                >
+                  <option
+                    v-for="clip in approvedAnimationClips"
+                    :key="clip.id"
+                    :value="clip.id"
+                  >
+                    {{ clip.name }}
+                  </option>
+                </select>
+                <input
+                  v-model.number="segment.startMs"
+                  class="studio-field__control"
+                  type="number"
+                  min="0"
+                  step="100"
+                  aria-label="Начало сегмента, мс"
+                />
+                <input
+                  v-model.number="segment.endMs"
+                  class="studio-field__control"
+                  type="number"
+                  min="0"
+                  step="100"
+                  aria-label="Конец сегмента, мс"
+                />
+                <input
+                  v-model.number="segment.speed"
+                  class="studio-field__control"
+                  type="number"
+                  min="0.25"
+                  max="4"
+                  step="0.25"
+                  aria-label="Скорость клипа"
+                />
+                <input
+                  v-model.number="segment.transitionMs"
+                  class="studio-field__control"
+                  type="number"
+                  min="0"
+                  max="2000"
+                  step="50"
+                  aria-label="Переход, мс"
+                />
+                <button
+                  class="studio-button studio-button--danger"
+                  type="button"
+                  @click="removeClipSegment(layer.id, segment.id)"
+                >
+                  Убрать
+                </button>
+              </div>
+              <button
+                class="studio-button"
+                type="button"
+                :disabled="approvedAnimationClips.length === 0"
+                @click="addClipSegment(layer.id)"
+              >
+                Назначить клип
+              </button>
             </div>
             <button class="studio-button studio-button--danger" type="button" @click="removeLayer(layer.id)">
               Убрать
@@ -900,6 +1036,20 @@ onBeforeUnmount(stopPolling);
   grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
   gap: var(--space-2);
   flex: 1 1 30rem;
+}
+
+.composer__clips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 20rem;
+}
+
+.composer__clip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(4, minmax(4.5rem, auto)) auto;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .composer__line-body {

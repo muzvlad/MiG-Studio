@@ -246,14 +246,19 @@ Render Adapter остаётся обязательным интерфейсом 
 57. Ответы backend API совпадают с сохранённым состоянием, а отказ называет свою причину: роль профиля выдачи проверяется только при фактическом назначении, архивирование используемого профиля отклоняется (`OUTPUT_PROFILE_IN_USE`), `PATCH /scenes/:id` отвечает сохранёнными метаданными вместе с зарезервированным ключом `composition`, `changedFields` считает только реально изменившиеся поля, архивный проект читается во всех модулях и не принимает запись (`PROJECT_ARCHIVED`), передача текущего master-растра вместе с новым FPS допустима, а фактическое изменение растра отклоняется (`MASTER_FORMAT_IMMUTABLE`), исчезнувший файл отдаётся как `404 NOT_FOUND`, а не как `500` (REQ-50).
 58. Интерфейс управляет тяжёлыми операциями и честно называет причину отказа: импорт файлов отменяем и показывает прогресс отправки, каждый запрос имеет предел ожидания (30 с по умолчанию) и отказ с указанием времени ожидания, доменный отказ, отмена приложением, ошибка транспорта и ошибка кода интерфейса различаются (`REQUEST_ABORTED`, `BACKEND_UNAVAILABLE`, `CLIENT_ERROR`), журнал задачи читается постранично (`limit`, `before`, `hasMore`, `nextBefore`), а размер файла показывается единым форматом со знанием гигабайт (REQ-51).
 59. Персонаж подготовлен к анимации: производственный профиль — отдельная сущность с версиями (`character_production_profiles`, `character_production_profile_versions`), документ версии описывает части тела со ссылками на материалы, кости рига, позы и голос, утверждённая версия неизменяема, не более одной утверждённой версии держит сама БД, версия, привязанная к сцене, не архивируется, а кинематика рига считается одним модулем для предпросмотра и рендера (REQ-52).
+60. Движение — содержимое студии: анимационные клипы — библиотека проекта (`animation_clips`) с approval-циклом и иммутабельным документом, клип адресует семантические роли костей, движение слоя задаётся сегментами клипа с длительностью, скоростью и кроссфейдом, при отсутствии сегментов подставляются фоновой (`idle`) и разговорный (`talk`) клипы по интервалам реплик, математика клипа считается одним модулем для предпросмотра и рендера, а кадр сцены собирает сам worker — в кадре персонаж из частей по ригу, а не плоская картинка (REQ-53).
 
-Статус критериев: все 59 критериев закрыты и имеют проверяемую проверку. Матрица
+Статус критериев: все 60 критериев закрыты и имеют проверяемую проверку. Матрица
 «критерий → реализация → проверка → статус» приведена в
 `docs/reports/STAGE_11_REPORT.md`; этап 11 (10.12.2026) закрыл последние два —
 offline-установку (критерий 19) и приёмочную проверку resource guard'а и heavy
 concurrency (критерий 20). Критерий 59 (REQ-52) закрыт этапом 14 «Character
 Production Profile» (12.12.2026); спецификация:
 `docs/specs/archives/031-character-production-profile.md`, решение: ADR-060.
+Критерий 60 (REQ-53) закрыт этапом 15 «Animation Library and Multi-Layer Render»
+(12.12.2026); спецификация:
+`docs/specs/archives/032-animation-library-and-multi-layer-render.md`, решение:
+ADR-061.
 
 ### 5.4. Статус Stage 2: Data foundation (07.12.2026)
 
@@ -282,7 +287,7 @@ Production Profile» (12.12.2026); спецификация:
 | R-82, TC-02-04 и ADR-045 | нормативно ADR-045: `cross-site` без разрешённого Origin отклоняется (`403 CROSS_SITE_REQUEST_BLOCKED`), с разрешённым dev-origin допускается; TC-02-04 переписан, реализация perimeter не менялась | ADR-045 |
 | R-79, размещение repositories | `packages/database` — инфраструктура хранения; доменные repositories — в `apps/backend/src/modules/<domain>/` (порт и Drizzle-реализация), сборка — в composition root, транзакцию открывает доменный сервис | ADR-052 |
 
-Синхронизированные документы: `docs/ARCHITECTURE.md` (§4, §4.1, §6.1, §6.2.1, §6.3, §14.2, §15), `docs/IMPLEMENTATION_PLAN.md` (§1.3, §2.3, §3.2, §4.3, §4.8, §5.2, §5.3, §7.6), `docs/TEST_SPECIFICATION.md` (TC-02-04, §26.1, §26.2, §27), `docs/RISKS.md` (R-79, R-81, R-82), `docs/TECHNICAL_DECISIONS.md` (ADR-050…ADR-052, раздел 60.5).
+Синхронизированные документы: `docs/ARCHITECTURE.md` (§4, §4.1, §6.1, §6.2.1, §6.3, §14.2, §15), `docs/IMPLEMENTATION_PLAN.md` (§1.3, §2.3, §3.2, §4.3, §4.8, §5.2, §5.3, §7.6), `docs/TEST_SPECIFICATION.md` (TC-02-04, §28.1, §28.2, §28), `docs/RISKS.md` (R-79, R-81, R-82), `docs/TECHNICAL_DECISIONS.md` (ADR-050…ADR-052, раздел 60.5).
 
 Проверки: `npm test` 130/130, `npm run typecheck` 9/9, `npm run build` 9/9, `npm run check:deps` 11/11, `npm run check:sqlite` 17/17, `npm audit` — 0 уязвимостей; реестры непрерывны (R-01…R-82, ADR-001…ADR-052). Отчёт: `docs/reports/PRE_STAGE_04_DECISIONS_REPORT.md`; спецификация: `docs/specs/archives/012-pre-stage-04-decisions.md`. Статус: **READY FOR STAGE 4**.
 
@@ -447,6 +452,20 @@ Foundation закрыт на этапе 11; этап 12 закрывает пе�
 Спецификация `docs/specs/archives/030-frontend-resilience.md` закрыта 11.12.2026: `npm test` — 415 pass / 0 fail / 1 skipped (416), `npm run test --workspace @mig-studio/frontend` — 33/33, `npm run typecheck` — 9/9, `npm run build` — 9/9, `npm run check:deps` — 11/11. Новые сценарии закрыты тестами `apps/frontend/src/shared/api/client.test.ts`, `apps/frontend/src/shared/api/errors.test.ts`, `apps/frontend/src/shared/format-bytes.test.ts`, `apps/frontend/src/modules/jobs/JobPage.test.ts`, `tests/job-log-pagination.test.mjs`.
 
 Спецификация `docs/specs/archives/031-character-production-profile.md` закрыта 12.12.2026: `npm test` — 437 pass / 0 fail / 1 skipped (438), `npm run test --workspace @mig-studio/frontend` — 36/36, `node scripts/workspace-tasks.mjs typecheck` — 9/9, `node scripts/workspace-tasks.mjs build` — 9/9, `npm run check:deps` — 11/11. Новые сценарии закрыты тестами `tests/character-production-profile.test.mjs`, `packages/database/tests/character-production-invariants.test.mjs`, `packages/shared/tests/rig.test.mjs`, `apps/frontend/src/modules/characters/CharacterProductionPage.test.ts`. Схема БД: миграция `0001_character_production_profile` (+3 таблицы, +21 колонка) → 25 таблиц, 257 колонок, 66 индексов, 41 FK, 9 триггеров; `0000_foundation.sql` не редактировалась.
+
+### 5.13. Этап 15: анимационная библиотека и многослойный рендер (12.12.2026)
+
+Карта производственных пробелов (`docs/reports/PRODUCTION_GAP_MAP_2026-12-12.md`)
+зафиксировала второй блок производства «Мирон и Гера»: персонажа уже можно
+подготовить, но двигаться ему нечем — в кадре нет библиотеки повторно
+используемых клипов, нет длительности, скорости, переходов и комбинирования
+движений, а персонаж в кадре остаётся плоской картинкой.
+
+| Спецификация | Находка | Решение | ADR |
+|---|---|---|---|
+| `docs/specs/archives/032-animation-library-and-multi-layer-render.md` | движение персонажа не существует: нет библиотеки клипов, нет переходов, нет управления скоростью и длительностью, нет комбинирования движений, нет синхронизации с репликой; в кадре персонаж — одна плоская картинка | анимационные клипы — библиотека проекта (`animation_clips`) с approval-циклом и иммутабельным документом; клип адресует семантические роли костей, поэтому переносим между персонажами, а совместимость с профилем проверяется при постановке; движение слоя задаётся сегментами клипа (длительность, скорость, кроссфейд), при их отсутствии подставляются `idle` и `talk` по интервалам реплик; математика клипа считается одним модулем; кадр сцены собирает worker: FFmpeg декодирует слои в raw RGBA, worker складывает части персонажа по ригу и клипу и отдаёт кадры в FFmpeg через stdin | ADR-061 |
+
+Проверки прохода: `npm test` — 462 pass / 0 fail / 1 skipped (463), `npm run test --workspace @mig-studio/frontend` — 39/39, `node scripts/workspace-tasks.mjs typecheck` — 9/9, `node scripts/workspace-tasks.mjs build` — 9/9, `npm run check:deps` — 11/11. Новые сценарии закрыты тестами `tests/animation-clips.test.mjs`, `packages/database/tests/animation-clip-invariants.test.mjs`, `packages/shared/tests/animation.test.mjs`, `tests/stage15-multi-layer-render.test.mjs`, `apps/frontend/src/modules/animations/AnimationClipsPage.test.ts`. Схема БД: миграция `0002_animation_clips` (+1 таблица, +14 колонок, пересборка `audit_logs` под `entity_type = 'animation_clip'`) → 26 таблиц, 271 колонка, 70 индексов, 42 FK, 9 триггеров; ранее применённые миграции не редактировались.
 
 ## 6. Стратегия тестирования
 
@@ -971,3 +990,4 @@ OpenToonz round-trip, 9:16 secondary output, preview render 1280×720, scene cac
 | REQ-50 | Корректность доменных ответов backend API: роль проверяется при назначении, используемый профиль не архивируется, ответ из сохранённого значения, архивный проект читается | ARCHITECTURE 6.3, 7.6; ADR-058 | episode profile validation, scene update response, project archive read policy, production settings idempotent patch и file response missing tests, TC-21-01…TC-21-06 |
 | REQ-51 | Устойчивость интерфейса: отменяемый импорт с прогрессом, предел ожидания запроса, различение причин отказа, постраничный журнал задачи, единый формат размера | ARCHITECTURE 5, 6.3, 14.1; ADR-059 | client, errors, format bytes и job page tests, job log pagination test, TC-22-01…TC-22-07 |
 | REQ-52 | Производственный профиль персонажа: части тела, кости рига, позы, голос, версионирование и привязка утверждённой версии к сцене | ARCHITECTURE 6.2, 6.3, 9.4, 14.1; DATABASE_SCHEMA 4.23–4.25, 6.12; ADR-060 | profile lifecycle и binding tests, rig math test, profile page test, TC-23-01…TC-23-19 |
+| REQ-53 | Анимационная библиотека и многослойный рендер: клипы по семантическим ролям костей, сегменты движения в слое сцены, авто-подстановка `idle`/`talk` по репликам, сборка кадра worker'ом из частей персонажа | ARCHITECTURE 6.2, 6.3, 9.7, 10.6.1, 10.6.3, 14.1; DATABASE_SCHEMA 4.26, 6.13, 7.1; ADR-061 | clip lifecycle и composition tests, animation math test, multi-layer render test, clip page test, TC-24-01…TC-24-14 |

@@ -137,6 +137,32 @@ export const SCENE_ANIMATION_VALUES = [
 export type SceneAnimation = (typeof SCENE_ANIMATION_VALUES)[number];
 
 /**
+ * Категория анимационного клипа (Stage 15).
+ *
+ * Категория определяет, в каких сценах клип используется по умолчанию:
+ * `idle` — фоновое движение, `talk` — движение во время реплики, остальные
+ * категории выбираются постановщиком вручную.
+ */
+export const ANIMATION_CLIP_CATEGORY_VALUES = [
+  'idle',
+  'walk',
+  'run',
+  'talk',
+  'gesture',
+  'emotion',
+  'custom',
+] as const;
+export type AnimationClipCategory = (typeof ANIMATION_CLIP_CATEGORY_VALUES)[number];
+
+/**
+ * Режим интерполяции между ключевыми кадрами клипа (Stage 15).
+ *
+ * `linear` — плавное движение, `step` — дискретное переключение позы.
+ */
+export const ANIMATION_INTERPOLATION_VALUES = ['linear', 'step'] as const;
+export type AnimationInterpolation = (typeof ANIMATION_INTERPOLATION_VALUES)[number];
+
+/**
  * Статус задачи: `jobs.status` (§4.12).
  *
  * `jobs.type` НЕ ограничивается CHECK-constraint'ом: новые worker types должны
@@ -219,6 +245,7 @@ export const AUDIT_ENTITY_TYPE_VALUES = [
   'production_settings',
   'output_profile',
   'voice_model',
+  'animation_clip',
   'deletion_operation',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPE_VALUES)[number];

@@ -71,6 +71,21 @@ export const characterProfileCanvasSchema = z.object({
   height: z.number().int().positive().max(16_384),
 });
 
+/**
+ * Сопоставление семантической роли с костью: «arm_r» → идентификатор кости.
+ *
+ * Роли нужны анимационным клипам: клип библиотеки адресует кость по смыслу и
+ * поэтому работает у разных персонажей. Поле необязательное: профиль без ролей
+ * остаётся валидным.
+ */
+export const characterProfileBoneRolesSchema = z.record(
+  z.string().trim().min(1).max(40),
+  characterProfileNodeIdSchema,
+);
+
+/** Сопоставление семантической роли с костью. */
+export type CharacterProfileBoneRoles = z.infer<typeof characterProfileBoneRolesSchema>;
+
 /** Документ производственного профиля персонажа. */
 export const characterProfileDocumentSchema = z.object({
   version: z.literal(1),
@@ -78,6 +93,7 @@ export const characterProfileDocumentSchema = z.object({
   bones: z.array(characterProfileBoneSchema).max(512),
   parts: z.array(characterProfilePartSchema).max(1_024),
   poses: z.array(characterProfilePoseSchema).max(256),
+  boneRoles: characterProfileBoneRolesSchema.optional(),
   voice: characterProfileVoiceSchema,
 });
 

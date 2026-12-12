@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import type {
+  CharacterProfileDocument,
   JobCreateRequest,
   SceneComposition,
   SceneCompositionResponse,
@@ -48,11 +49,18 @@ import {
   assertLayerFileExists,
   buildRenderSnapshot,
   type RenderSnapshotContext,
+  type SnapshotAnimationClipReader,
   type SnapshotAssetReader,
   type SnapshotCanonicalReader,
+  type SnapshotCharacterProfileReader,
   type SnapshotProfileReader,
   type SnapshotSettingsReader,
 } from './render-snapshot.js';
+import {
+  findUnsupportedClipRoles,
+  parseAnimationClipDocument,
+  parseCharacterProfileDocument,
+} from './animation-resolution.js';
 import type { VoiceGenerationService } from './voice-generation.js';
 
 /** Чтение сцены в объёме, необходимом модулю производства. */
@@ -182,6 +190,10 @@ export interface ProductionServiceOptions {
   readonly voices: ProductionVoiceModelReader;
   readonly profiles: SnapshotProfileReader;
   readonly settings: SnapshotSettingsReader;
+  /** Профили персонажей сцены: части, кости и позы. */
+  readonly characterProfiles?: SnapshotCharacterProfileReader;
+  /** Библиотека анимационных клипов проекта. */
+  readonly animationClips?: SnapshotAnimationClipReader;
   readonly importer: ProductionAssetImporter;
   readonly jobs: ProductionJobEnqueuer;
   readonly voice: VoiceGenerationService;
@@ -293,6 +305,102 @@ export function createProductionService(options: ProductionServiceOptions): Prod
     };
   }
 
+  /**
+   * Проверяет клипы слоя персонажа.
+   *
+   * Клип должен существовать, принадлежать проекту и быть утверждённым. Если у
+   * персонажа есть производственный профиль, клип должен быть совместим с ним:
+   * каждая роль кости клипа должна быть определена в профиле.
+   */
+  function assertLayerClipsAreValid(
+    executor: TransactionClient,
+    scene: { readonly id: string; readonly projectId: string },
+    layer: SceneComposition['layers'][number],
+  ): void {
+    if (layer.clips.length === 0) {
+      return;
+    }
+
+    const clips = options.animationClips;
+    if (clips === undefined) {
+      return;
+    }
+
+    const profile = resolveCharacterProfile(executor, scene.id, layer.characterId);
+
+    for (const segment of layer.clips) {
+      const clip = clips.findClipById(executor, segment.clipId);
+      if (clip === null) {
+        throw new DomainError('SCENE_COMPOSITION_INVALID', {
+          message: 'Анимационный клип слоя не найден.',
+          details: { layerId: layer.id, clipId: segment.clipId, reason: 'clip_not_found' },
+        });
+      }
+      if (clip.projectId !== scene.projectId) {
+        throw new DomainError('CROSS_PROJECT_REFERENCE');
+      }
+      if (clip.status !== 'approved' && clip.status !== 'archived') {
+        throw new DomainError('SCENE_COMPOSITION_INVALID', {
+          message: 'Анимационный клип слоя не утверждён.',
+          details: { layerId: layer.id, clipId: segment.clipId, reason: 'clip_not_approved' },
+        });
+      }
+
+      if (profile === null) {
+        continue;
+      }
+
+      const unsupported = findUnsupportedClipRoles(
+        profile.document,
+        parseAnimationClipDocument(clip.documentJson),
+      );
+      if (unsupported.length > 0) {
+        throw new DomainError('SCENE_COMPOSITION_INVALID', {
+          message: 'У персонажа нет ролей костей, которые использует клип.',
+          details: {
+            layerId: layer.id,
+            clipId: segment.clipId,
+            roles: unsupported,
+            reason: 'clip_roles_unsupported',
+          },
+        });
+      }
+    }
+  }
+
+  /**
+   * Возвращает утверждённый профиль персонажа сцены или `null`.
+   *
+   * Профиль без утверждённой версии не ограничивает клипы: персонаж без
+   * частей рендерится плоской картинкой, и роли ему не нужны.
+   */
+  function resolveCharacterProfile(
+    executor: TransactionClient,
+    sceneId: string,
+    characterId: string | null,
+  ): { readonly document: CharacterProfileDocument } | null {
+    if (characterId === null) {
+      return null;
+    }
+
+    const profiles = options.characterProfiles;
+    if (profiles === undefined) {
+      return null;
+    }
+
+    const reference = profiles.findReferenceByScene(executor, sceneId, characterId);
+    if (reference === null) {
+      return null;
+    }
+
+    const version = profiles.findVersionById(executor, reference.versionId);
+    if (version === null || version.status !== 'approved') {
+      return null;
+    }
+
+    return { document: parseCharacterProfileDocument(version.documentJson) };
+  }
+
   /** Проверяет слои и реплики композиции. */
   function assertCompositionIsValid(
     executor: TransactionClient,
@@ -320,6 +428,8 @@ export function createProductionService(options: ProductionServiceOptions): Prod
             details: { layerId: layer.id, reason: 'character_not_in_scene' },
           });
         }
+
+        assertLayerClipsAreValid(executor, scene, layer);
       }
 
       if (layer.assetId !== null && layer.canonicalVersionId !== null) {
@@ -647,6 +757,12 @@ export function createProductionService(options: ProductionServiceOptions): Prod
           canonical: options.canonical,
           profiles: options.profiles,
           settings: options.settings,
+          ...(options.characterProfiles === undefined
+            ? {}
+            : { characterProfiles: options.characterProfiles }),
+          ...(options.animationClips === undefined
+            ? {}
+            : { animationClips: options.animationClips }),
           executor: tx,
           storageRoot: options.storageRoot,
           dialogueDurations,
