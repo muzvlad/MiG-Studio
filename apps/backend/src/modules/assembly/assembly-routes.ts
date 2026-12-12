@@ -1,9 +1,9 @@
 /**
- * REST-маршруты монтажа и сборки эпизода.
+ * REST-маршруты монтажа, контроля качества и сборки эпизода.
  *
  * Группы `/episodes/:episodeId/timeline`, `/episodes/:episodeId/audio-tracks`,
- * `/episodes/:episodeId/render` и `/episodes/:episodeId/assembly` из
- * `docs/ARCHITECTURE.md` §6.2.
+ * `/episodes/:episodeId/render`, `/episodes/:episodeId/preflight` и
+ * `/episodes/:episodeId/assembly` из `docs/ARCHITECTURE.md` §6.2.
  *
  * Таймлайн — производная модель: сервер собирает его из сцен эпизода,
  * переходов и аудиодорожек, поэтому отдельного хранилища таймлайна нет.
@@ -73,6 +73,11 @@ export function registerAssemblyRoutes(app: BackendApp, options: AssemblyRoutesO
   app.post('/api/v1/episodes/:episodeId/render', async (request) => {
     const episodeId = parseIdParam(request.params, 'episodeId');
     return options.assembly.renderEpisode(episodeId);
+  });
+
+  app.get('/api/v1/episodes/:episodeId/preflight', async (request) => {
+    const episodeId = parseIdParam(request.params, 'episodeId');
+    return options.assembly.preflight(episodeId);
   });
 
   app.post('/api/v1/episodes/:episodeId/assembly', async (request) => {

@@ -37,6 +37,7 @@ import {
   episodeResponseSchema,
   episodeScriptResponseSchema,
   episodeAssemblyResponseSchema,
+  episodePreflightResponseSchema,
   episodeRenderBatchResponseSchema,
   episodeTimelineResponseSchema,
   healthResponseSchema,
@@ -110,6 +111,7 @@ import {
   type AudioTrackUpdateRequest,
   type EpisodeAssemblyRequest,
   type EpisodeAssemblyResponse,
+  type EpisodePreflightResponse,
   type EpisodeRenderBatchResponse,
   type EpisodeTimelineResponse,
   type JobAttemptResponse,
@@ -383,6 +385,15 @@ export interface ApiClient {
   deleteEpisodeAudioTrack(episodeId: string, trackId: string): Promise<void>;
   /** Ставит рендер всех сцен эпизода в очередь. */
   renderEpisodeScenes(episodeId: string): Promise<EpisodeRenderBatchResponse>;
+  /**
+   * Проверяет готовность эпизода к рендеру и сборке.
+   *
+   * Проверка ничего не сохраняет: ответ всегда отражает текущее состояние.
+   */
+  getEpisodePreflight(
+    episodeId: string,
+    signal?: AbortSignal,
+  ): Promise<EpisodePreflightResponse>;
   /** Ставит сборку эпизода в очередь. */
   assembleEpisode(
     episodeId: string,
@@ -1057,6 +1068,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         `/api/v1/episodes/${encodeURIComponent(episodeId)}/render`,
         episodeRenderBatchResponseSchema,
         {},
+      ),
+    getEpisodePreflight: (episodeId, signal) =>
+      request(
+        'GET',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/preflight`,
+        episodePreflightResponseSchema,
+        undefined,
+        signal,
       ),
     assembleEpisode: (episodeId, input) =>
       request(

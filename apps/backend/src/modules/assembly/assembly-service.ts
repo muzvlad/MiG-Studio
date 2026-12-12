@@ -19,11 +19,15 @@ import type {
   AudioTrackUpdateRequest,
   EpisodeAssemblyRequest,
   EpisodeAssemblyResponse,
+  EpisodePreflightResponse,
   EpisodeRenderBatchResponse,
   EpisodeTimelineResponse,
   JobCreateRequest,
+  PreflightFinding,
+  PreflightScene,
   SceneRenderRequest,
   SceneRenderResponse,
+  SceneRenderState,
   TimelineAdaptationCheck,
   TimelineAudioTrack,
   TimelineCharacter,
@@ -42,6 +46,7 @@ import {
 } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
+import { toIsoTimestamp } from '../../infrastructure/clock.js';
 import type { AuditModule } from '../audit/audit-module.js';
 import { DomainError } from '../domain-error.js';
 import type { JobEnqueueResult } from '../jobs/job-service.js';
@@ -166,8 +171,40 @@ export interface AssemblyCompositionReader {
   } | null;
 }
 
+/** Данные таймлайна эпизода, собранные одной транзакцией. */
+interface TimelineContext {
+  readonly episode: {
+    readonly id: string;
+    readonly projectId: string;
+    readonly title: string;
+    readonly targetDurationSeconds: number;
+    readonly primaryProfileRole: string;
+    readonly secondaryProfileRole: string;
+  };
+  readonly episodeId: string;
+  readonly scenes: readonly {
+    readonly id: string;
+    readonly projectId: string;
+    readonly title: string;
+    readonly heading: string | null;
+    readonly sortOrder: number;
+    readonly durationSeconds: number;
+  }[];
+  readonly transitions: ReadonlyMap<
+    string,
+    { readonly type: TimelineTransition['type']; readonly durationMs: number }
+  >;
+  readonly masterProfile: TimelineOutputProfile | null;
+  /** Активный master-профиль: растр, по которому выбирается кадр. */
+  readonly masterRaster: { readonly width: number; readonly height: number } | null;
+  readonly adaptedProfile: TimelineOutputProfile | null;
+  readonly adaptationCheck: TimelineAdaptationCheck | null;
+  readonly characters: ReadonlyMap<string, TimelineCharacter[]>;
+  readonly audioTracks: TimelineAudioTrack[];
+}
+
 /** Готовый рендер сцены, пригодный для сборки. */
-export interface SceneRenderResult {
+export interface SceneRenderCandidate {
   /** Задача, породившая рендер. */
   readonly jobId: string;
   /** Абсолютный путь файла рендера внутри storage root. */
@@ -177,6 +214,15 @@ export interface SceneRenderResult {
   /** Разрешение рендера. */
   readonly width: number;
   readonly height: number;
+  /**
+   * Отпечаток снимка рендера.
+   *
+   * `null` — снимок задачи не разобран. Такой рендер нельзя считать
+   * актуальным: неизвестно, какому состоянию сцены он соответствует.
+   */
+  readonly fingerprint: string | null;
+  /** Файл результата на месте. */
+  readonly fileExists: boolean;
 }
 
 /** Чтение готовых рендеров сцен. */
@@ -187,7 +233,17 @@ export interface SceneRenderReader {
    * Список, а не один рендер: у сцены могут быть кадры в разных профилях
    * выдачи, и решение «какой из них master» принимает доменный слой.
    */
-  listRenders(executor: TransactionClient, sceneId: string): SceneRenderResult[];
+  listRenders(executor: TransactionClient, sceneId: string): SceneRenderCandidate[];
+  /**
+   * Возвращает готовые рендеры по списку сцен.
+   *
+   * Чтение одним запросом: монтаж спрашивает кандидатов для всех сцен
+   * эпизода сразу, и обход по сценам дал бы N+1 на каждом чтении таймлайна.
+   */
+  listRendersByScene(
+    executor: TransactionClient,
+    sceneIds: readonly string[],
+  ): Map<string, SceneRenderCandidate[]>;
 }
 
 /** Постановка задачи сборки эпизода. */
@@ -200,6 +256,14 @@ export interface AssemblyJobEnqueuer {
 export interface SceneRenderEnqueuer {
   /** Ставит рендер сцены в очередь. */
   renderScene(sceneId: string, input: SceneRenderRequest): Promise<SceneRenderResponse>;
+  /**
+   * Возвращает состояние кадров сцен: находки контроля качества и отпечаток
+   * текущего кадра.
+   *
+   * Отпечаток — признак актуальности готового рендера: монтаж берёт только
+   * тот кадр, который соответствует текущему состоянию сцены (ADR-064).
+   */
+  readRenderStates(sceneIds: readonly string[]): Promise<SceneRenderState[]>;
 }
 
 /** Зависимости сервиса монтажа. */
@@ -230,15 +294,15 @@ export interface AssemblyServiceOptions {
 /** Сервис монтажа и сборки эпизода. */
 export interface AssemblyService {
   /** Собирает монтажный таймлайн эпизода. */
-  readTimeline(episodeId: string): EpisodeTimelineResponse;
+  readTimeline(episodeId: string): Promise<EpisodeTimelineResponse>;
   /** Создаёт или меняет переход между кадрами. */
   saveTransition(
     episodeId: string,
     sceneId: string,
     input: TimelineTransitionRequest,
-  ): EpisodeTimelineResponse;
+  ): Promise<EpisodeTimelineResponse>;
   /** Убирает переход между кадрами: возвращается обычная склейка. */
-  deleteTransition(episodeId: string, sceneId: string): EpisodeTimelineResponse;
+  deleteTransition(episodeId: string, sceneId: string): Promise<EpisodeTimelineResponse>;
   /** Возвращает аудиодорожки эпизода. */
   listAudioTracks(episodeId: string): AudioTrackListResponse;
   /** Создаёт аудиодорожку эпизода. */
@@ -254,13 +318,29 @@ export interface AssemblyService {
   ): TimelineAudioTrack;
   /** Удаляет аудиодорожку эпизода. */
   deleteAudioTrack(episodeId: string, trackId: string): void;
-  /** Ставит рендер всех сцен эпизода в очередь. */
+  /**
+   * Ставит рендер сцен эпизода в очередь.
+   *
+   * Кадр, соответствующий текущему состоянию сцены, переиспользуется: задача
+   * для него не ставится, а сцена попадает в список `reused`.
+   */
   renderEpisode(episodeId: string): Promise<EpisodeRenderBatchResponse>;
-  /** Ставит сборку эпизода в очередь. */
+  /**
+   * Проверяет готовность эпизода к рендеру и сборке.
+   *
+   * Проверка ничего не сохраняет: отчёт всегда отражает текущее состояние.
+   */
+  preflight(episodeId: string): Promise<EpisodePreflightResponse>;
+  /**
+   * Ставит сборку эпизода в очередь.
+   *
+   * В монтаж идут только актуальные рендеры сцен: устаревший кадр означил бы
+   * файл по прежней редакции сцены.
+   */
   assembleEpisode(
     episodeId: string,
     input: EpisodeAssemblyRequest,
-  ): EpisodeAssemblyResponse;
+  ): Promise<EpisodeAssemblyResponse>;
 }
 
 /** Категории ассетов, пригодных для аудиодорожки. */
@@ -330,30 +410,75 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
   }
 
   /**
-   * Находит master-рендер сцены.
+   * Находит актуальный master-рендер сцены.
    *
-   * Роль профиля в снимке рендера не хранится, поэтому master определяется по
-   * растру: вертикальный кадр в горизонтальный эпизод не годится. Среди
-   * подходящих кадров выбирается свежий.
+   * Рендер актуален, если его отпечаток совпадает с текущим состоянием сцены,
+   * растр совпадает с master-профилем (горизонтальный кадр в горизонтальный
+   * эпизод не годится) и файл результата на месте.
    */
-  function findMasterRender(
-    executor: TransactionClient,
-    sceneId: string,
+  function findCurrentRender(
+    candidates: readonly SceneRenderCandidate[],
+    fingerprint: string | null,
     masterProfile: { readonly width: number; readonly height: number } | null,
-  ): SceneRenderResult | null {
-    if (masterProfile === null) {
+  ): SceneRenderCandidate | null {
+    if (fingerprint === null || masterProfile === null) {
       return null;
     }
-    for (const render of options.renders.listRenders(executor, sceneId)) {
-      if (render.width === masterProfile.width && render.height === masterProfile.height) {
-        return render;
+    for (const candidate of candidates) {
+      if (candidate.fingerprint !== fingerprint) {
+        continue;
       }
+      if (candidate.width !== masterProfile.width || candidate.height !== masterProfile.height) {
+        continue;
+      }
+      if (!candidate.fileExists) {
+        continue;
+      }
+      return candidate;
     }
     return null;
   }
 
-  /** Собирает таймлайн эпизода. */
-  function buildTimeline(executor: TransactionClient, episodeId: string): EpisodeTimelineResponse {
+  /**
+   * Находит устаревший master-рендер сцены.
+   *
+   * Устаревший рендер — тот, что соответствует прежнему состоянию сцены:
+   * он показывает, что кадр когда-то рисовали, но состав кадра с тех пор
+   * изменился.
+   */
+  function findStaleRender(
+    candidates: readonly SceneRenderCandidate[],
+    fingerprint: string | null,
+    masterProfile: { readonly width: number; readonly height: number } | null,
+  ): SceneRenderCandidate | null {
+    if (fingerprint === null || masterProfile === null) {
+      return null;
+    }
+    for (const candidate of candidates) {
+      if (candidate.fingerprint === fingerprint) {
+        continue;
+      }
+      if (candidate.width !== masterProfile.width || candidate.height !== masterProfile.height) {
+        continue;
+      }
+      if (!candidate.fileExists) {
+        continue;
+      }
+      return candidate;
+    }
+    return null;
+  }
+
+  /**
+   * Собирает данные таймлайна эпизода.
+   *
+   * Чтение вынесено отдельно от построения ответа: отпечатки кадров
+   * вычисляются вне транзакции, поэтому ответ строится двумя шагами.
+   */
+  function collectTimelineContext(
+    executor: TransactionClient,
+    episodeId: string,
+  ): TimelineContext {
     const episode = requireEpisode(executor, episodeId);
     const scenes = listShots(executor, episodeId);
     const transitions = readTransitions(
@@ -367,23 +492,13 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
       episode.primaryProfileRole,
     );
     const masterProfile = toProfileResponse(masterProfileRecord);
+    const adaptedProfile = toProfileResponse(
+      options.profiles.findActiveByRole(executor, episode.projectId, episode.secondaryProfileRole),
+    );
 
-    const renders = new Map<string, SceneRenderResult | null>();
-    const shots: TimelineShotInput[] = scenes.map((scene) => {
-      const render = findMasterRender(executor, scene.id, masterProfileRecord);
-      renders.set(scene.id, render);
-      const transition = transitions.get(scene.id) ?? null;
-      return {
-        durationMs: render?.durationMs ?? Math.round(scene.durationSeconds * 1000),
-        transition: transition === null ? null : { durationMs: transition.durationMs },
-      };
-    });
-    const timing = computeTimelineTiming(shots);
-
-    const timelineShots: TimelineShot[] = scenes.map((scene, index) => {
-      const transition = transitions.get(scene.id) ?? null;
-      const effectiveTransitionMs = timing[index]?.transitionDurationMs ?? 0;
-      const characters: TimelineCharacter[] = options.sceneCharacters
+    const characters = new Map<string, TimelineCharacter[]>();
+    for (const scene of scenes) {
+      const sceneCharacters: TimelineCharacter[] = options.sceneCharacters
         .listByScene(executor, scene.id)
         .map((link) => {
           const character = options.characters.findById(executor, link.characterId);
@@ -393,6 +508,58 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
           };
         })
         .sort((left, right) => left.name.localeCompare(right.name, 'ru'));
+      characters.set(scene.id, sceneCharacters);
+    }
+
+    const adaptationCheck = buildAdaptationCheck(
+      executor,
+      episode.projectId,
+      scenes.map((scene) => scene.id),
+      adaptedProfile,
+    );
+
+    return {
+      episode,
+      episodeId,
+      scenes,
+      transitions,
+      masterProfile,
+      masterRaster: masterProfileRecord,
+      adaptedProfile,
+      adaptationCheck,
+      characters,
+      audioTracks: options.tracks
+        .listByEpisode(executor, episodeId)
+        .map((track) => toTrackResponse(executor, track)),
+    };
+  }
+
+  /** Собирает таймлайн эпизода по собранным данным и состоянию кадров. */
+  function buildTimelineResponse(
+    context: TimelineContext,
+    fingerprints: ReadonlyMap<string, string | null>,
+    candidates: ReadonlyMap<string, readonly SceneRenderCandidate[]>,
+  ): EpisodeTimelineResponse {
+    const scenes = context.scenes;
+    const renders = new Map<string, SceneRenderCandidate | null>();
+    const shots: TimelineShotInput[] = scenes.map((scene) => {
+      const render = findCurrentRender(
+        candidates.get(scene.id) ?? [],
+        fingerprints.get(scene.id) ?? null,
+        context.masterRaster,
+      );
+      renders.set(scene.id, render);
+      const transition = context.transitions.get(scene.id) ?? null;
+      return {
+        durationMs: render?.durationMs ?? Math.round(scene.durationSeconds * 1000),
+        transition: transition === null ? null : { durationMs: transition.durationMs },
+      };
+    });
+    const timing = computeTimelineTiming(shots);
+
+    const timelineShots: TimelineShot[] = scenes.map((scene, index) => {
+      const transition = context.transitions.get(scene.id) ?? null;
+      const effectiveTransitionMs = timing[index]?.transitionDurationMs ?? 0;
       const render = renders.get(scene.id) ?? null;
 
       return {
@@ -409,33 +576,20 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
         transitionStartMs: timing[index]?.transitionStartMs ?? 0,
         rendered: render !== null,
         renderJobId: render?.jobId ?? null,
-        characters,
+        characters: context.characters.get(scene.id) ?? [],
       };
     });
 
-    const adaptedProfile = toProfileResponse(
-      options.profiles.findActiveByRole(executor, episode.projectId, episode.secondaryProfileRole),
-    );
-
-    const adaptationCheck = buildAdaptationCheck(
-      executor,
-      episode.projectId,
-      scenes.map((scene) => scene.id),
-      adaptedProfile,
-    );
-
     return {
-      projectId: episode.projectId,
-      episodeId,
+      projectId: context.episode.projectId,
+      episodeId: context.episodeId,
       shots: timelineShots,
-      audioTracks: options.tracks
-        .listByEpisode(executor, episodeId)
-        .map((track) => toTrackResponse(executor, track)),
+      audioTracks: context.audioTracks,
       totalDurationMs: sumTimelineDurationMs(shots),
-      targetDurationMs: episode.targetDurationSeconds * 1000,
-      masterProfile,
-      adaptedProfile,
-      adaptationCheck,
+      targetDurationMs: context.episode.targetDurationSeconds * 1000,
+      masterProfile: context.masterProfile,
+      adaptedProfile: context.adaptedProfile,
+      adaptationCheck: context.adaptationCheck,
       rendersReady:
         timelineShots.length > 0 && timelineShots.every((shot) => shot.rendered === true),
     };
@@ -536,23 +690,179 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
     }
   }
 
-  return {
-    readTimeline(episodeId: string): EpisodeTimelineResponse {
-      return withTransaction(options.client, (tx) => {
-        const episode = requireEpisode(tx, episodeId);
-        requireReadableProject(options.projects, tx, episode.projectId);
-        return buildTimeline(tx, episodeId);
+  /**
+   * Возвращает отпечатки текущих кадров сцен.
+   *
+   * Отпечаток — признак актуальности готового рендера: он вычисляется из
+   * снимка кадра тем же кодом, что и при постановке рендера (ADR-064).
+   */
+  async function readFingerprints(
+    sceneIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string | null>> {
+    if (sceneIds.length === 0) {
+      return new Map();
+    }
+    const states = await options.production.readRenderStates(sceneIds);
+    return new Map(states.map((state) => [state.sceneId, state.fingerprint]));
+  }
+
+  /** Собирает монтажный таймлайн эпизода. */
+  async function readTimelineFor(episodeId: string): Promise<EpisodeTimelineResponse> {
+    const context = withTransaction(options.client, (tx) => {
+      const episode = requireEpisode(tx, episodeId);
+      requireReadableProject(options.projects, tx, episode.projectId);
+      return collectTimelineContext(tx, episodeId);
+    });
+    const sceneIds = context.scenes.map((scene) => scene.id);
+    const fingerprints = await readFingerprints(sceneIds);
+    const candidates = withTransaction(options.client, (tx) =>
+      options.renders.listRendersByScene(tx, sceneIds),
+    );
+    return buildTimelineResponse(context, fingerprints, candidates);
+  }
+
+  /**
+   * Проверяет готовность эпизода к рендеру и сборке.
+   *
+   * Проверка ничего не сохраняет: она всегда отражает текущее состояние, иначе
+   * отчёт о готовности сам устарел бы (ADR-064).
+   */
+  async function preflightFor(episodeId: string): Promise<EpisodePreflightResponse> {
+    const context = withTransaction(options.client, (tx) => {
+      const episode = requireEpisode(tx, episodeId);
+      requireReadableProject(options.projects, tx, episode.projectId);
+      return collectTimelineContext(tx, episodeId);
+    });
+    const sceneIds = context.scenes.map((scene) => scene.id);
+    const states = await options.production.readRenderStates(sceneIds);
+    const candidates = withTransaction(options.client, (tx) =>
+      options.renders.listRendersByScene(tx, sceneIds),
+    );
+
+    const findings: PreflightFinding[] = [];
+
+    if (context.masterProfile === null) {
+      findings.push({
+        code: 'PREFLIGHT_MASTER_PROFILE_MISSING',
+        severity: 'error',
+        sceneId: null,
+        subject: null,
+        message: 'В проекте нет активного master-профиля выдачи.',
       });
+    }
+    if (context.adaptedProfile === null) {
+      findings.push({
+        code: 'PREFLIGHT_ADAPTED_PROFILE_MISSING',
+        severity: 'warning',
+        sceneId: null,
+        subject: null,
+        message: 'В проекте нет активного вертикального профиля выдачи.',
+      });
+    }
+    if (context.adaptationCheck !== null && !context.adaptationCheck.passed) {
+      findings.push({
+        code: 'PREFLIGHT_SAFE_AREA_VIOLATION',
+        severity: 'error',
+        sceneId: null,
+        subject: null,
+        message: `Кадры эпизода не проходят safe area: нарушений ${context.adaptationCheck.violations.length}.`,
+      });
+    }
+
+    for (const track of context.audioTracks) {
+      const asset = withTransaction(options.client, (tx) =>
+        options.assets.findById(tx, track.assetId),
+      );
+      if (asset === null) {
+        findings.push({
+          code: 'PREFLIGHT_AUDIO_TRACK_INVALID',
+          severity: 'error',
+          sceneId: null,
+          subject: track.id,
+          message: `Материал аудиодорожки «${track.name}» не найден.`,
+        });
+        continue;
+      }
+      if (asset.status === 'archived' || !asset.mimeType.startsWith('audio/')) {
+        findings.push({
+          code: 'PREFLIGHT_AUDIO_TRACK_INVALID',
+          severity: 'error',
+          sceneId: null,
+          subject: track.id,
+          message: `Материал аудиодорожки «${track.name}» непригоден для монтажа.`,
+        });
+      }
+    }
+
+    const stateByScene = new Map(states.map((state) => [state.sceneId, state]));
+    const scenes: PreflightScene[] = context.scenes.map((scene, index) => {
+      const state = stateByScene.get(scene.id) ?? null;
+      findings.push(...(state?.findings ?? []));
+
+      const fingerprint = state?.fingerprint ?? null;
+      const current = findCurrentRender(
+        candidates.get(scene.id) ?? [],
+        fingerprint,
+        context.masterRaster,
+      );
+      const stale =
+        current === null
+          ? findStaleRender(candidates.get(scene.id) ?? [], fingerprint, context.masterRaster)
+          : null;
+
+      const blocked = (state?.findings ?? []).some((finding) => finding.severity === 'error');
+      if (current === null && !blocked) {
+        findings.push({
+          code: stale === null ? 'PREFLIGHT_RENDER_MISSING' : 'PREFLIGHT_RENDER_STALE',
+          severity: 'warning',
+          sceneId: scene.id,
+          subject: null,
+          message:
+            stale === null
+              ? 'Сцена ещё не отрендерена в master-профиле.'
+              : 'Рендер сцены устарел: состав кадра изменился.',
+        });
+      }
+
+      return {
+        sceneId: scene.id,
+        number: index + 1,
+        title: scene.title,
+        current: current !== null,
+        staleJobId: stale?.jobId ?? null,
+      };
+    });
+
+    const errorCount = findings.filter((finding) => finding.severity === 'error').length;
+    const warningCount = findings.length - errorCount;
+
+    return {
+      episodeId,
+      projectId: context.episode.projectId,
+      checkedAt: toIsoTimestamp(options.clock.now()),
+      passed: errorCount === 0,
+      readyToAssemble:
+        errorCount === 0 && scenes.length > 0 && scenes.every((scene) => scene.current),
+      errorCount,
+      warningCount,
+      findings,
+      scenes,
+    };
+  }
+
+  return {
+    async readTimeline(episodeId: string): Promise<EpisodeTimelineResponse> {
+      return readTimelineFor(episodeId);
     },
 
-    saveTransition(
+    async saveTransition(
       episodeId: string,
       sceneId: string,
       input: TimelineTransitionRequest,
-    ): EpisodeTimelineResponse {
+    ): Promise<EpisodeTimelineResponse> {
       const now = options.clock.now();
 
-      return withTransaction(options.client, (tx) => {
+      withTransaction(options.client, (tx) => {
         const episode = requireEpisode(tx, episodeId);
         requireActiveProject(options.projects, tx, episode.projectId);
 
@@ -596,13 +906,16 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
           },
           tx,
         );
-
-        return buildTimeline(tx, episodeId);
       });
+
+      return readTimelineFor(episodeId);
     },
 
-    deleteTransition(episodeId: string, sceneId: string): EpisodeTimelineResponse {
-      return withTransaction(options.client, (tx) => {
+    async deleteTransition(
+      episodeId: string,
+      sceneId: string,
+    ): Promise<EpisodeTimelineResponse> {
+      withTransaction(options.client, (tx) => {
         const episode = requireEpisode(tx, episodeId);
         requireActiveProject(options.projects, tx, episode.projectId);
 
@@ -625,9 +938,9 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
           },
           tx,
         );
-
-        return buildTimeline(tx, episodeId);
       });
+
+      return readTimelineFor(episodeId);
     },
 
     listAudioTracks(episodeId: string): AudioTrackListResponse {
@@ -770,10 +1083,36 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
         return listShots(tx, episodeId).map((scene) => scene.id);
       });
 
+      // Кадр, соответствующий текущему состоянию сцены, уже готов: рисовать
+      // его заново незачем. Так работает пересборка только изменившейся части.
+      const fingerprints = await readFingerprints(sceneIds);
+      const candidates = withTransaction(options.client, (tx) =>
+        options.renders.listRendersByScene(tx, sceneIds),
+      );
+      const masterProfile = withTransaction(options.client, (tx) => {
+        const episode = requireEpisode(tx, episodeId);
+        return options.profiles.findActiveByRole(
+          tx,
+          episode.projectId,
+          episode.primaryProfileRole,
+        );
+      });
+
       const enqueued: { sceneId: string; jobId: string }[] = [];
+      const reused: { sceneId: string; jobId: string }[] = [];
       const skipped: { sceneId: string; code: string; message: string }[] = [];
 
       for (const sceneId of sceneIds) {
+        const ready = findCurrentRender(
+          candidates.get(sceneId) ?? [],
+          fingerprints.get(sceneId) ?? null,
+          masterProfile,
+        );
+        if (ready !== null) {
+          reused.push({ sceneId, jobId: ready.jobId });
+          continue;
+        }
+
         try {
           const result = await options.production.renderScene(sceneId, {});
           enqueued.push({ sceneId, jobId: result.jobId });
@@ -789,14 +1128,18 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
         }
       }
 
-      return { episodeId, enqueued, skipped };
+      return { episodeId, enqueued, reused, skipped };
     },
 
-    assembleEpisode(
+    async preflight(episodeId: string): Promise<EpisodePreflightResponse> {
+      return preflightFor(episodeId);
+    },
+
+    async assembleEpisode(
       episodeId: string,
       input: EpisodeAssemblyRequest,
-    ): EpisodeAssemblyResponse {
-      const snapshot = withTransaction(options.client, (tx) => {
+    ): Promise<EpisodeAssemblyResponse> {
+      const context = withTransaction(options.client, (tx) => {
         const episode = requireEpisode(tx, episodeId);
         requireActiveProject(options.projects, tx, episode.projectId);
 
@@ -824,29 +1167,6 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
           });
         }
 
-        const shots = scenes.map((scene) => {
-          const render = findMasterRender(tx, scene.id, masterProfile);
-          const transition = transitions.get(scene.id) ?? null;
-          return {
-            scene,
-            render,
-            transition,
-            durationMs: render?.durationMs ?? Math.round(scene.durationSeconds * 1000),
-          };
-        });
-
-        // Кадр, отрендеренный по другому профилю, нельзя вмонтировать: его
-        // растр не совпадёт с остальными, и склейка развалится.
-        const missing = shots
-          .filter((shot) => shot.render === null)
-          .map((shot) => shot.scene.id);
-        if (missing.length > 0) {
-          throw new DomainError('ASSEMBLY_SCENE_RENDER_MISSING', {
-            message: 'Часть сцен ещё не отрендерена в master-профиле: собирать эпизод рано.',
-            details: { episodeId, missingSceneIds: missing },
-          });
-        }
-
         const adaptedProfile =
           input.includeAdapted !== false
             ? options.profiles.findActiveByRole(
@@ -861,37 +1181,103 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
           scenes.map((scene) => scene.id),
         );
 
-        if (adaptedProfile !== null) {
-          const check = checkAdaptation({
-            snapshot: {
-              role: 'adapted',
-              reframePolicy: parseJsonObject(adaptedProfile.reframePolicyJson),
+        return {
+          episode,
+          scenes,
+          transitions,
+          masterProfile,
+          adaptedProfile,
+          keyObjects,
+        };
+      });
+
+      // Контроль качества идёт до постановки: собирать заведомо негодный
+      // эпизод — значит потратить время на заведомо негодный файл.
+      const preflight = await preflightFor(episodeId);
+      if (!preflight.passed) {
+        throw new DomainError('PREFLIGHT_FAILED', {
+          message: 'Эпизод не проходит контроль качества: есть блокирующие находки.',
+          details: {
+            episodeId,
+            errorCount: preflight.errorCount,
+            findings: preflight.findings
+              .filter((finding) => finding.severity === 'error')
+              .map((finding) => ({
+                code: finding.code,
+                sceneId: finding.sceneId,
+                subject: finding.subject,
+                message: finding.message,
+              })),
+          },
+        });
+      }
+
+      const sceneIds = context.scenes.map((scene) => scene.id);
+      const fingerprints = await readFingerprints(sceneIds);
+      const candidates = withTransaction(options.client, (tx) =>
+        options.renders.listRendersByScene(tx, sceneIds),
+      );
+
+      const shots = context.scenes.map((scene) => {
+        const render = findCurrentRender(
+          candidates.get(scene.id) ?? [],
+          fingerprints.get(scene.id) ?? null,
+          context.masterProfile,
+        );
+        const transition = context.transitions.get(scene.id) ?? null;
+        return {
+          scene,
+          render,
+          transition,
+          durationMs: render?.durationMs ?? Math.round(scene.durationSeconds * 1000),
+        };
+      });
+
+      // Кадр, отрендеренный по другому профилю или по устаревшему снимку, нельзя
+      // вмонтировать: его растр не совпадёт с остальными, а картинка будет из
+      // прежней редакции сцены.
+      const missing = shots
+        .filter((shot) => shot.render === null)
+        .map((shot) => shot.scene.id);
+      if (missing.length > 0) {
+        throw new DomainError('ASSEMBLY_SCENE_RENDER_MISSING', {
+          message: 'Часть сцен ещё не отрендерена в master-профиле: собирать эпизод рано.',
+          details: { episodeId, missingSceneIds: missing },
+        });
+      }
+
+      if (context.adaptedProfile !== null) {
+        const check = checkAdaptation({
+          snapshot: {
+            role: 'adapted',
+            reframePolicy: parseJsonObject(context.adaptedProfile.reframePolicyJson),
+          },
+          composition: { keyObjects: context.keyObjects },
+        });
+        if (!check.passed) {
+          throw new DomainError('ADAPTATION_CHECK_FAILED', {
+            message: 'Кадры эпизода не проходят safe area адаптированного профиля.',
+            details: {
+              episodeId,
+              violations: check.violations.map((violation) => ({
+                objectId: violation.objectId,
+                reason: violation.reason,
+              })),
             },
-            composition: { keyObjects },
           });
-          if (!check.passed) {
-            throw new DomainError('ADAPTATION_CHECK_FAILED', {
-              message: 'Кадры эпизода не проходят safe area адаптированного профиля.',
-              details: {
-                episodeId,
-                violations: check.violations.map((violation) => ({
-                  objectId: violation.objectId,
-                  reason: violation.reason,
-                })),
-              },
-            });
-          }
         }
+      }
 
-        const timelineInputs: TimelineShotInput[] = shots.map((shot) => ({
-          durationMs: shot.durationMs,
-          transition:
-            shot.transition === null ? null : { durationMs: shot.transition.durationMs },
-        }));
-        const timing = computeTimelineTiming(timelineInputs);
-        const totalDurationMs = sumTimelineDurationMs(timelineInputs);
+      const timelineInputs: TimelineShotInput[] = shots.map((shot) => ({
+        durationMs: shot.durationMs,
+        transition:
+          shot.transition === null ? null : { durationMs: shot.transition.durationMs },
+      }));
+      const timing = computeTimelineTiming(timelineInputs);
+      const totalDurationMs = sumTimelineDurationMs(timelineInputs);
 
-        const audioTracks = options.tracks
+      const audioTracks = withTransaction(options.client, (tx) =>
+        options.tracks
           .listByEpisode(tx, episodeId)
           .filter((track) => track.muted !== 1)
           .map((track) => {
@@ -911,46 +1297,48 @@ export function createAssemblyService(options: AssemblyServiceOptions): Assembly
               volume: track.volume,
               muted: false,
             };
-          });
+          }),
+      );
 
-        const fps = options.settings.findByProject(tx, episode.projectId)?.fps ?? 24;
+      const fps = withTransaction(options.client, (tx) =>
+        options.settings.findByProject(tx, context.episode.projectId)?.fps ?? 24,
+      );
 
-        return {
-          episodeId,
-          projectId: episode.projectId,
-          width: masterProfile.width,
-          height: masterProfile.height,
-          fps,
-          shots: shots.map((shot, index) => ({
-            sceneId: shot.scene.id,
-            sourcePath: shot.render?.sourcePath ?? '',
-            durationMs: shot.durationMs,
-            transition:
-              shot.transition === null || (timing[index]?.transitionDurationMs ?? 0) <= 0
-                ? null
-                : {
-                    type: shot.transition.type,
-                    durationMs: timing[index]?.transitionDurationMs ?? 0,
-                  },
-          })),
-          audioTracks,
-          totalDurationMs,
-          preview:
-            input.includePreview !== false
-              ? { width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT }
-              : null,
-          adapted:
-            adaptedProfile === null
+      const snapshot = {
+        episodeId,
+        projectId: context.episode.projectId,
+        width: context.masterProfile.width,
+        height: context.masterProfile.height,
+        fps,
+        shots: shots.map((shot, index) => ({
+          sceneId: shot.scene.id,
+          sourcePath: shot.render?.sourcePath ?? '',
+          durationMs: shot.durationMs,
+          transition:
+            shot.transition === null || (timing[index]?.transitionDurationMs ?? 0) <= 0
               ? null
               : {
-                  width: adaptedProfile.width,
-                  height: adaptedProfile.height,
-                  policy: readPolicyName(adaptedProfile.reframePolicyJson),
-                  safeArea: readSafeArea(adaptedProfile.reframePolicyJson),
+                  type: shot.transition.type,
+                  durationMs: timing[index]?.transitionDurationMs ?? 0,
                 },
-          composition: { keyObjects },
-        };
-      });
+        })),
+        audioTracks,
+        totalDurationMs,
+        preview:
+          input.includePreview !== false
+            ? { width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT }
+            : null,
+        adapted:
+          context.adaptedProfile === null
+            ? null
+            : {
+                width: context.adaptedProfile.width,
+                height: context.adaptedProfile.height,
+                policy: readPolicyName(context.adaptedProfile.reframePolicyJson),
+                safeArea: readSafeArea(context.adaptedProfile.reframePolicyJson),
+              },
+        composition: { keyObjects: context.keyObjects },
+      };
 
       const enqueued = options.jobs.enqueueAssembly({
         type: 'assemble_episode',

@@ -15,6 +15,7 @@ import { RouterLink } from 'vue-router';
 import type {
   AssetResponse,
   EpisodeAssemblyResponse,
+  EpisodePreflightResponse,
   EpisodeRenderBatchResponse,
   EpisodeTimelineResponse,
   TimelineAudioTrack,
@@ -47,6 +48,20 @@ const timeline = useResource<EpisodeTimelineResponse>({
 });
 
 const { state: timelineState, error: timelineError, data: timelineData } = timeline;
+
+/**
+ * Контроль качества эпизода.
+ *
+ * Проверка — производная величина: сервер ничего не сохраняет, поэтому
+ * страница читает её заново после каждого действия и показывает список
+ * находок целиком, а не первую попавшуюся.
+ */
+const preflight = useResource<EpisodePreflightResponse>({
+  loader: (signal) => api.getEpisodePreflight(props.episodeId, signal),
+  isEmpty: () => false,
+});
+
+const { state: preflightState, error: preflightError, data: preflightData } = preflight;
 
 /** Аудиоматериалы проекта: из них набираются дорожки эпизода. */
 const assets = useResource<AssetResponse[]>({
@@ -106,6 +121,34 @@ const safeAreaState = computed<string>(() => {
   }
   return check.passed ? 'в порядке' : 'нарушения';
 });
+
+/** Итог контроля качества: готов эпизод или нет. */
+const qualityState = computed<string>(() => {
+  const report = preflightData.value;
+  if (report === null) {
+    return 'не проверялось';
+  }
+  if (!report.passed) {
+    return 'есть ошибки';
+  }
+  return report.readyToAssemble ? 'готов к сборке' : 'нужен рендер';
+});
+
+/** Состояние кадра сцены по данным контроля качества. */
+function shotState(sceneId: string): { label: string; state: 'ok' | 'warning' | 'idle' } {
+  const report = preflightData.value;
+  const scene = report?.scenes.find((item) => item.sceneId === sceneId) ?? null;
+  if (scene === null) {
+    return { label: 'не отрендерено', state: 'idle' };
+  }
+  if (scene.current) {
+    return { label: 'готово', state: 'ok' };
+  }
+  if (scene.staleJobId !== null) {
+    return { label: 'устарел', state: 'warning' };
+  }
+  return { label: 'не отрендерено', state: 'idle' };
+}
 
 /** Типы переходов, доступные в монтаже. */
 const transitionTypes: readonly { value: TimelineTransition['type']; label: string }[] = [
@@ -231,6 +274,14 @@ async function removeTrack(track: TimelineAudioTrack): Promise<void> {
 async function renderScenes(): Promise<void> {
   await runAction('Рендер сцен поставлен в очередь.', async () => {
     lastRender.value = await api.renderEpisodeScenes(props.episodeId);
+    await Promise.all([timeline.reload(), preflight.reload()]);
+  });
+}
+
+/** Проверяет готовность эпизода к рендеру и сборке. */
+async function checkQuality(): Promise<void> {
+  await runAction('Проверка готовности выполнена.', async () => {
+    await preflight.reload();
   });
 }
 
@@ -249,9 +300,10 @@ function formatDuration(durationMs: number): string {
   return `${(durationMs / 1000).toFixed(2)} с`;
 }
 
-/** Загружает монтажный лист и материалы проекта. */
+/** Загружает монтажный лист, отчёт о готовности и материалы проекта. */
 function reload(): void {
   void timeline.reload();
+  void preflight.reload();
   void assets.reload();
 }
 
@@ -296,6 +348,81 @@ watch(() => props.episodeId, reload);
       >
         <span class="studio-strip__caption">Safe area</span>
         <span class="studio-strip__value">{{ safeAreaState }}</span>
+      </div>
+    </div>
+
+    <div class="studio-panel">
+      <div class="studio-panel__header">
+        <h2 class="studio-panel__title">Контроль качества</h2>
+        <div class="assembly__actions">
+          <span class="studio-mono studio-muted">
+            ошибок: {{ preflightData?.errorCount ?? 0 }} · предупреждений:
+            {{ preflightData?.warningCount ?? 0 }}
+          </span>
+          <button class="studio-button" type="button" :disabled="busy" @click="checkQuality">
+            Проверить готовность
+          </button>
+        </div>
+      </div>
+
+      <div class="studio-panel__body">
+        <StateMessage
+          v-if="preflightState === 'loading'"
+          state="loading"
+          title="Проверяю готовность эпизода"
+          detail="Смотрю материалы, голоса, профили и актуальность кадров."
+        />
+        <StateMessage
+          v-else-if="preflightState === 'offline'"
+          state="offline"
+          title="Backend недоступен"
+          detail="Запустите студию командой npm run dev и повторите попытку."
+          :error="preflightError"
+        />
+        <StateMessage
+          v-else-if="preflightState === 'error'"
+          state="error"
+          title="Не удалось проверить готовность"
+          :detail="preflightError?.message ?? ''"
+          :error="preflightError"
+        />
+        <template v-else-if="preflightData !== null">
+          <p class="assembly__quality">
+            <span class="assembly__state" :data-state="preflightData.readyToAssemble ? 'ok' : (preflightData.passed ? 'warning' : 'idle')">
+              {{ qualityState }}
+            </span>
+            <span class="studio-mono studio-muted">
+              сцен: {{ preflightData.scenes.length }} · готово к сборке:
+              {{ preflightData.readyToAssemble ? 'да' : 'нет' }}
+            </span>
+          </p>
+
+          <StateMessage
+            v-if="preflightData.findings.length === 0"
+            state="empty"
+            title="Находок нет"
+            detail="Эпизод проходит контроль качества без замечаний."
+          />
+
+          <ul v-else class="studio-sheet">
+            <li
+              v-for="(finding, index) in preflightData.findings"
+              :key="`${finding.code}:${finding.sceneId ?? 'episode'}:${finding.subject ?? index}`"
+              class="studio-sheet__row"
+              :data-severity="finding.severity"
+            >
+              <span class="studio-sheet__index">{{ finding.severity === 'error' ? '!' : '?' }}</span>
+              <div>
+                <p class="studio-sheet__title">{{ finding.message }}</p>
+                <p class="studio-sheet__meta">
+                  <span class="studio-mono">{{ finding.code }}</span>
+                  <span v-if="finding.sceneId !== null"> · сцена {{ finding.sceneId }}</span>
+                  <span v-if="finding.subject !== null"> · объект {{ finding.subject }}</span>
+                </p>
+              </div>
+            </li>
+          </ul>
+        </template>
       </div>
     </div>
 
@@ -367,7 +494,9 @@ watch(() => props.episodeId, reload);
               </p>
             </div>
             <div class="assembly__row-actions">
-              <StatusBadge :value="shot.rendered ? 'готово' : 'не отрендерено'" />
+              <span class="assembly__state" :data-state="shotState(shot.sceneId).state">
+                {{ shotState(shot.sceneId).label }}
+              </span>
               <RouterLink
                 v-if="shot.renderJobId !== null"
                 class="studio-button"
@@ -385,7 +514,8 @@ watch(() => props.episodeId, reload);
         </p>
         <p v-if="actionNotice !== ''" class="assembly__notice">{{ actionNotice }}</p>
         <p v-if="lastRender !== null" class="studio-mono studio-muted">
-          рендер поставлен: {{ lastRender.enqueued.length }}, пропущено: {{ lastRender.skipped.length }}
+          рендер поставлен: {{ lastRender.enqueued.length }}, переиспользовано:
+          {{ lastRender.reused.length }}, пропущено: {{ lastRender.skipped.length }}
         </p>
         <p v-if="lastAssembly !== null" class="studio-mono studio-muted">
           сборка: задача {{ lastAssembly.jobId }} · кадров {{ lastAssembly.shotCount }} ·
@@ -645,6 +775,45 @@ watch(() => props.episodeId, reload);
   margin: var(--space-3) 0 0;
   font-size: 0.8125rem;
   color: var(--color-accent);
+}
+
+.assembly__quality {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.assembly__state {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+.assembly__state[data-state='ok'] {
+  border-color: rgba(95, 174, 122, 0.5);
+  color: var(--color-ok);
+}
+
+.assembly__state[data-state='warning'] {
+  border-color: rgba(216, 163, 93, 0.5);
+  color: var(--color-warning);
+}
+
+.studio-sheet__row[data-severity='error'] .studio-sheet__index {
+  border-color: rgba(211, 106, 106, 0.5);
+  color: var(--color-fail);
+}
+
+.studio-sheet__row[data-severity='warning'] .studio-sheet__index {
+  border-color: rgba(216, 163, 93, 0.5);
+  color: var(--color-warning);
 }
 
 .assembly__link {

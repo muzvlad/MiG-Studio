@@ -30,7 +30,7 @@ export {
   type AssemblySettingsReader,
   type SceneRenderEnqueuer,
   type SceneRenderReader,
-  type SceneRenderResult,
+  type SceneRenderCandidate,
 } from './assembly-service.js';
 export { registerAssemblyRoutes, type AssemblyRoutesOptions } from './assembly-routes.js';
 export { createSceneRenderReader } from './scene-render-reader.js';

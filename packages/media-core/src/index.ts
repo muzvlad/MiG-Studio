@@ -30,6 +30,11 @@ export {
 } from './paths.js';
 
 export {
+  canonicalJson,
+  computeRenderFingerprint,
+} from './render-fingerprint.js';
+
+export {
   FileOperationError,
   atomicMove,
   copyFileExclusive,

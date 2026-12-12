@@ -7,15 +7,23 @@
  * производный файл вторым каталогом означало бы два места хранения одного и
  * того же файла.
  *
+ * Кандидат рендера несёт **отпечаток снимка** — SHA-256 от канонического JSON
+ * снимка. Отпечаток — признак актуальности: монтаж берёт только тот кадр,
+ * отпечаток которого совпадает с текущим состоянием сцены (ADR-064).
+ *
  * Профиль выдачи в снимке рендера не хранится, поэтому роль определяется по
  * растру: у проекта две роли, `master` (16:9) и `adapted` (9:16), и кадр,
  * снятый в другой роли, в монтаж не годится.
  */
-import { resolveStoragePath } from '@mig-studio/media-core';
+import { existsSync } from 'node:fs';
+
+import { sceneRenderSnapshotSchema } from '@mig-studio/contracts';
 import type { TransactionClient } from '@mig-studio/database';
+import { resolveStoragePath } from '@mig-studio/media-core';
 
 import type { JobRepository } from '../jobs/job-repository.js';
-import type { SceneRenderReader, SceneRenderResult } from './assembly-service.js';
+import { computeSceneRenderFingerprint } from '../production/render-fingerprint.js';
+import type { SceneRenderCandidate, SceneRenderReader } from './assembly-service.js';
 
 /** Тип задачи рендера сцены. */
 const RENDER_SCENE_JOB_TYPE = 'render_scene';
@@ -25,32 +33,67 @@ export function createSceneRenderReader(
   jobs: JobRepository,
   storageRoot: string,
 ): SceneRenderReader {
+  const read = (job: {
+    readonly id: string;
+    readonly inputJson: string;
+    readonly outputJson: string | null;
+  }): SceneRenderCandidate | null => readRender(job, storageRoot);
+
   return {
-    listRenders(executor: TransactionClient, sceneId: string): SceneRenderResult[] {
-      const renders: SceneRenderResult[] = [];
+    listRenders(executor: TransactionClient, sceneId: string): SceneRenderCandidate[] {
+      const renders: SceneRenderCandidate[] = [];
       for (const job of jobs.listCompletedByScene(
         executor,
         sceneId,
         RENDER_SCENE_JOB_TYPE,
       )) {
-        const render = readRender(job.inputJson, job.outputJson, job.id, storageRoot);
+        const render = read(job);
         if (render !== null) {
           renders.push(render);
         }
       }
       return renders;
     },
+
+    listRendersByScene(
+      executor: TransactionClient,
+      sceneIds: readonly string[],
+    ): Map<string, SceneRenderCandidate[]> {
+      const byScene = new Map<string, SceneRenderCandidate[]>();
+      for (const sceneId of sceneIds) {
+        byScene.set(sceneId, []);
+      }
+      for (const job of jobs.listCompletedBySceneIds(
+        executor,
+        sceneIds,
+        RENDER_SCENE_JOB_TYPE,
+      )) {
+        const sceneId = job.sceneId;
+        if (sceneId === null) {
+          continue;
+        }
+        const render = read(job);
+        if (render === null) {
+          continue;
+        }
+        const bucket = byScene.get(sceneId);
+        if (bucket === undefined) {
+          byScene.set(sceneId, [render]);
+          continue;
+        }
+        bucket.push(render);
+      }
+      return byScene;
+    },
   };
 }
 
 /** Читает параметры рендера из снимка задачи и результата. */
 function readRender(
-  inputJson: string,
-  outputJson: string | null,
-  jobId: string,
+  job: { readonly id: string; readonly inputJson: string; readonly outputJson: string | null },
   storageRoot: string,
-): SceneRenderResult | null {
-  const input = parseJsonObject(inputJson);
+): SceneRenderCandidate | null {
+  const input = parseJsonObject(job.inputJson);
   const width = input['width'];
   const height = input['height'];
   const durationMs = input['durationMs'];
@@ -63,18 +106,38 @@ function readRender(
     return null;
   }
 
-  const relativePath = findRenderedVideoPath(outputJson);
+  const relativePath = findRenderedVideoPath(job.outputJson);
   if (relativePath === null) {
     return null;
   }
 
+  const sourcePath = resolveStoragePath(storageRoot, relativePath);
+
   return {
-    jobId,
-    sourcePath: resolveStoragePath(storageRoot, relativePath),
+    jobId: job.id,
+    sourcePath,
     durationMs: Math.round(durationMs),
     width: Math.round(width),
     height: Math.round(height),
+    fingerprint: readFingerprint(job.inputJson),
+    fileExists: existsSync(sourcePath),
   };
+}
+
+/**
+ * Вычисляет отпечаток снимка задачи.
+ *
+ * Снимок разбирается той же схемой, что и при постановке рендера: разбор
+ * приводит документ к канонической форме, поэтому отпечаток совпадает с
+ * отпечатком текущего состояния сцены. Неразобранный снимок отпечатка не
+ * имеет: неизвестно, какому состоянию сцены он соответствует.
+ */
+function readFingerprint(inputJson: string): string | null {
+  const parsed = sceneRenderSnapshotSchema.safeParse(parseJsonObject(inputJson));
+  if (!parsed.success) {
+    return null;
+  }
+  return computeSceneRenderFingerprint(parsed.data);
 }
 
 /** Ищет путь опубликованного видеофайла в результате задачи. */

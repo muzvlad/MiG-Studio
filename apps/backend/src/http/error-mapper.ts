@@ -128,6 +128,7 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   ASSEMBLY_EMPTY: 'В эпизоде нет сцен: собирать нечего.',
   ASSEMBLY_SCENE_RENDER_MISSING: 'Часть сцен ещё не отрендерена: собирать эпизод рано.',
   ASSEMBLY_FAILED: 'Сборка эпизода завершилась ошибкой.',
+  PREFLIGHT_FAILED: 'Эпизод не проходит контроль качества: есть блокирующие находки.',
   TTS_ENGINE_UNAVAILABLE: 'Локальный синтезатор речи недоступен.',
   TTS_GENERATION_FAILED: 'Не удалось сгенерировать голос реплики.',
   RENDER_ENGINE_UNAVAILABLE: 'FFmpeg недоступен: рендер сцены невозможен.',

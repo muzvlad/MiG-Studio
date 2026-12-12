@@ -204,6 +204,21 @@ export const episodeRenderSkipSchema = z.object({
 /** Сцена, пропущенная при пакетном рендере. */
 export type EpisodeRenderSkip = z.infer<typeof episodeRenderSkipSchema>;
 
+/**
+ * Кадр, переиспользованный при пакетном рендере.
+ *
+ * Сцена не перерисовывается: её текущий отпечаток совпал с отпечатком уже
+ * готового рендера, поэтому файл уже готов.
+ */
+export const episodeRenderReuseSchema = z.object({
+  sceneId: z.string().min(1),
+  /** Задача, породившая готовый кадр. */
+  jobId: z.string().min(1),
+});
+
+/** Кадр, переиспользованный при пакетном рендере. */
+export type EpisodeRenderReuse = z.infer<typeof episodeRenderReuseSchema>;
+
 /** Ответ на `POST /episodes/:episodeId/render`. */
 export const episodeRenderBatchResponseSchema = z.object({
   episodeId: z.string().min(1),
@@ -214,6 +229,13 @@ export const episodeRenderBatchResponseSchema = z.object({
       jobId: z.string().min(1),
     }),
   ),
+  /**
+   * Сцены, рендер которых переиспользован.
+   *
+   * Кадр уже готов и соответствует текущему состоянию сцены, поэтому
+   * повторная сборка не нужна.
+   */
+  reused: z.array(episodeRenderReuseSchema),
   /** Сцены, которые поставить не удалось. */
   skipped: z.array(episodeRenderSkipSchema),
 });

@@ -136,8 +136,21 @@ export interface RenderSnapshotContext {
   readonly sceneId: string;
   readonly projectId: string;
   readonly episodeId: string;
-  /** Длительность сцены в секундах. */
+  /**
+   * Длительность сцены в секундах, по которой строится кадр.
+   *
+   * Может отличаться от плановой длительности сцены: постановщик вправе
+   * отрендерить укороченный кадр.
+   */
   readonly durationSeconds: number;
+  /**
+   * Плановая длительность сцены в секундах.
+   *
+   * Входит в отпечаток кадра: смена плановой длительности означает, что кадр
+   * надо рисовать заново, даже если фактическая длительность файла не
+   * изменилась.
+   */
+  readonly plannedDurationSeconds: number;
   /** Профиль выдачи по идентификатору; `null` — активный профиль роли `master`. */
   readonly outputProfileId: string | null;
   readonly assets: SnapshotAssetReader;
@@ -225,6 +238,15 @@ export function buildRenderSnapshot(
     1000,
   );
 
+  // Окно анимации — свойство сцены, а не параметр выдачи: сегменты клипов
+  // считаются по плановой длительности сцены, иначе рендер с укороченной
+  // длительностью отличался бы от сцены (ADR-064).
+  const animationWindowMs = Math.max(
+    Math.round(context.plannedDurationSeconds * 1000),
+    ...dialogue.map((line) => line.startMs + line.durationMs),
+    1000,
+  );
+
   const layers = composition.layers
     .slice()
     .sort((left, right) => left.zIndex - right.zIndex)
@@ -234,7 +256,7 @@ export function buildRenderSnapshot(
       // Персонаж без плоского источника собирается из частей по производственному
       // профилю: снимок несёт документ профиля, материалы частей и клипы.
       if (storedPath === null) {
-        const character = buildCharacterPayload(context, layer, dialogue, durationMs);
+        const character = buildCharacterPayload(context, layer, dialogue, animationWindowMs);
         if (character === null) {
           throw new DomainError('SCENE_COMPOSITION_INVALID', {
             message: 'Слой не ссылается на доступный материал.',
@@ -284,6 +306,7 @@ export function buildRenderSnapshot(
     height: profile.height,
     fps,
     durationMs,
+    plannedDurationMs: Math.round(context.plannedDurationSeconds * 1000),
     backgroundColor: '#101828',
     layers,
     dialogue,

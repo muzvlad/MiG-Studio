@@ -5,9 +5,16 @@
  * показывает кадры с хронометражом и переходами, переход сохраняется для
  * выбранного кадра, аудиодорожка добавляется из материалов проекта, а сборка
  * эпизода ставится в очередь.
+ *
+ * Панель контроля качества (TC-27-16) показывает находки проверки, состояние
+ * кадров сцен и запускает проверку и пакетный рендер.
  */
 import { describe, expect, it, vi } from 'vitest';
-import type { EpisodeTimelineResponse, TimelineAudioTrack } from '@mig-studio/contracts';
+import type {
+  EpisodePreflightResponse,
+  EpisodeTimelineResponse,
+  TimelineAudioTrack,
+} from '@mig-studio/contracts';
 
 import AssemblyPage from './AssemblyPage.vue';
 import { mountWithApi } from '../../test/harness';
@@ -107,10 +114,49 @@ function track(): TimelineAudioTrack {
   };
 }
 
+/** Отчёт контроля качества с одной находкой и устаревшим кадром. */
+function preflight(): EpisodePreflightResponse {
+  return {
+    episodeId: EPISODE_ID,
+    projectId: PROJECT_ID,
+    checkedAt: '2026-12-12T00:00:00.000Z',
+    passed: true,
+    readyToAssemble: false,
+    errorCount: 0,
+    warningCount: 1,
+    findings: [
+      {
+        code: 'PREFLIGHT_RENDER_STALE',
+        severity: 'warning',
+        sceneId: SCENE_ID,
+        subject: null,
+        message: 'Рендер сцены устарел: состав кадра изменился.',
+      },
+    ],
+    scenes: [
+      {
+        sceneId: SCENE_ID,
+        number: 1,
+        title: 'В комнате',
+        current: false,
+        staleJobId: 'job-old',
+      },
+      {
+        sceneId: 'scene-2',
+        number: 2,
+        title: 'На балконе',
+        current: false,
+        staleJobId: null,
+      },
+    ],
+  };
+}
+
 /** API-заглушка страницы: таймлайн, материалы и действия монтажа. */
 function apiStub() {
   return {
     getEpisodeTimeline: vi.fn(async (_episodeId: string, _signal?: AbortSignal) => timeline()),
+    getEpisodePreflight: vi.fn(async (_episodeId: string, _signal?: AbortSignal) => preflight()),
     listAssets: vi.fn(async (_projectId: string, _filter?: unknown, _signal?: AbortSignal) => [
       {
         id: ASSET_ID,
@@ -146,6 +192,7 @@ function apiStub() {
     renderEpisodeScenes: vi.fn(async (_episodeId: string) => ({
       episodeId: EPISODE_ID,
       enqueued: [{ sceneId: SCENE_ID, jobId: 'job-2' }],
+      reused: [{ sceneId: 'scene-2', jobId: 'job-1' }],
       skipped: [],
     })),
     assembleEpisode: vi.fn(async (_episodeId: string, _input: unknown) => ({
@@ -300,5 +347,67 @@ describe('страница монтажа эпизода', () => {
     });
 
     expect(api.renderEpisodeScenes.mock.calls[0]?.[0]).toBe(EPISODE_ID);
+  });
+
+  it('TC-27-16: панель контроля качества показывает находки и состояние кадров', async () => {
+    const api = apiStub();
+    const wrapper = await mountWithApi(AssemblyPage, {
+      props: { projectId: PROJECT_ID, episodeId: EPISODE_ID },
+      api,
+    });
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Рендер сцены устарел');
+    });
+
+    expect(api.getEpisodePreflight).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain('PREFLIGHT_RENDER_STALE');
+    expect(wrapper.text()).toContain('нужен рендер');
+    expect(wrapper.text()).toContain('устарел');
+    expect(wrapper.text()).toContain('ошибок: 0 · предупреждений: 1');
+  });
+
+  it('TC-27-16: проверка готовности запускается по кнопке', async () => {
+    const api = apiStub();
+    const wrapper = await mountWithApi(AssemblyPage, {
+      props: { projectId: PROJECT_ID, episodeId: EPISODE_ID },
+      api,
+    });
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Рендер сцены устарел');
+    });
+
+    const checkButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Проверить готовность');
+    await checkButton?.trigger('click');
+
+    await vi.waitFor(() => {
+      expect(api.getEpisodePreflight).toHaveBeenCalledTimes(2);
+    });
+
+    expect(api.getEpisodePreflight.mock.calls[1]?.[0]).toBe(EPISODE_ID);
+  });
+
+  it('TC-27-16: пакетный рендер показывает переиспользованные кадры', async () => {
+    const api = apiStub();
+    const wrapper = await mountWithApi(AssemblyPage, {
+      props: { projectId: PROJECT_ID, episodeId: EPISODE_ID },
+      api,
+    });
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('ИНТ. КОМНАТА ГЕРА — НОЧЬ');
+    });
+
+    const renderButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Отрендерить сцены');
+    await renderButton?.trigger('click');
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('переиспользовано: 1');
+    });
   });
 });

@@ -228,6 +228,40 @@ export const AUDIO_TRACK_KIND_VALUES = ['music', 'sound_effects'] as const;
 export type AudioTrackKind = (typeof AUDIO_TRACK_KIND_VALUES)[number];
 
 /**
+ * Код находки контроля качества (Stage 18).
+ *
+ * Находка — не отказ API, а описание состояния: поэтому коды находок живут
+ * отдельно от кодов доменных отказов (`packages/contracts/src/errors.ts`).
+ */
+export const PREFLIGHT_FINDING_CODES = [
+  'PREFLIGHT_SCENE_EMPTY',
+  'PREFLIGHT_ASSET_INVALID',
+  'PREFLIGHT_ASSET_FILE_MISSING',
+  'PREFLIGHT_CANONICAL_INVALID',
+  'PREFLIGHT_CHARACTER_PROFILE_INVALID',
+  'PREFLIGHT_CLIP_INVALID',
+  'PREFLIGHT_AUDIO_MISSING',
+  'PREFLIGHT_AUDIO_EMPTY',
+  'PREFLIGHT_DIALOGUE_OVERFLOW',
+  'PREFLIGHT_SNAPSHOT_INVALID',
+  'PREFLIGHT_MASTER_PROFILE_MISSING',
+  'PREFLIGHT_ADAPTED_PROFILE_MISSING',
+  'PREFLIGHT_SAFE_AREA_VIOLATION',
+  'PREFLIGHT_RENDER_MISSING',
+  'PREFLIGHT_RENDER_STALE',
+  'PREFLIGHT_AUDIO_TRACK_INVALID',
+] as const;
+export type PreflightFindingCode = (typeof PREFLIGHT_FINDING_CODES)[number];
+
+/**
+ * Серьёзность находки контроля качества (Stage 18).
+ *
+ * `error` блокирует сборку эпизода, `warning` — нет.
+ */
+export const PREFLIGHT_SEVERITIES = ['error', 'warning'] as const;
+export type PreflightSeverity = (typeof PREFLIGHT_SEVERITIES)[number];
+
+/**
  * Статус задачи: `jobs.status` (§4.12).
  *
  * `jobs.type` НЕ ограничивается CHECK-constraint'ом: новые worker types должны

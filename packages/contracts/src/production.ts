@@ -213,6 +213,7 @@ export const PRODUCTION_RENDER_PAYLOAD_KEYS = [
   'height',
   'fps',
   'durationMs',
+  'plannedDurationMs',
   'backgroundColor',
   'layers',
   'dialogue',
@@ -308,6 +309,16 @@ export const sceneRenderSnapshotSchema = z.object({
   height: z.number().int().min(16).max(7_680),
   fps: z.number().int().min(1).max(120),
   durationMs: z.number().int().min(1).max(3_600_000),
+  /**
+   * Плановая длительность сцены, миллисекунды.
+   *
+   * `durationMs` — фактическая длительность кадра: она больше плановой, если
+   * реплика заканчивается позже. Плановая длительность хранится отдельно,
+   * потому что отпечаток кадра описывает содержание сцены, а не параметры
+   * конкретного рендера: рендер с укороченной длительностью остаётся кадром
+   * той же сцены (ADR-064).
+   */
+  plannedDurationMs: z.number().int().min(1).max(3_600_000).optional(),
   backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   layers: z.array(sceneRenderLayerSchema).min(1).max(200),
   dialogue: z.array(sceneRenderDialogueSchema).max(200),

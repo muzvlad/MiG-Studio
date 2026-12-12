@@ -116,6 +116,7 @@ export const API_ERROR_CODE_VALUES = [
   'ASSEMBLY_EMPTY',
   'ASSEMBLY_SCENE_RENDER_MISSING',
   'ASSEMBLY_FAILED',
+  'PREFLIGHT_FAILED',
   'TTS_ENGINE_UNAVAILABLE',
   'TTS_GENERATION_FAILED',
   'RENDER_ENGINE_UNAVAILABLE',
@@ -172,6 +173,10 @@ export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
  * Коды этапа 17 описывают отказы монтажа: недопустимый переход между кадрами,
  * недопустимую аудиодорожку, пустой эпизод, отсутствие готовых рендеров сцен
  * и ошибку самой сборки (ADR-063).
+ *
+ * Код этапа 18 `PREFLIGHT_FAILED` описывает отказ сборки эпизода, который не
+ * проходит контроль качества: у сцены нет материала, голоса, утверждённого
+ * профиля или актуального рендера (ADR-064).
  */
 export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   REMOTE_ADDRESS_NOT_ALLOWED: 403,
@@ -278,6 +283,7 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   ASSEMBLY_EMPTY: 409,
   ASSEMBLY_SCENE_RENDER_MISSING: 409,
   ASSEMBLY_FAILED: 500,
+  PREFLIGHT_FAILED: 422,
   TTS_ENGINE_UNAVAILABLE: 409,
   TTS_GENERATION_FAILED: 500,
   RENDER_ENGINE_UNAVAILABLE: 409,

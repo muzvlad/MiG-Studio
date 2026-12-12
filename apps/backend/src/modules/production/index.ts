@@ -36,6 +36,14 @@ export {
 } from './render-snapshot.js';
 
 export {
+  inspectSceneFrame,
+  type SceneFrameInspection,
+  type SceneFrameInspectionResult,
+} from './render-state.js';
+
+export { computeSceneRenderFingerprint } from './render-fingerprint.js';
+
+export {
   createVoiceGenerationService,
   type TtsEngineStatus,
   type TtsProvider,

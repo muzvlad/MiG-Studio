@@ -144,6 +144,8 @@ export const renderScenePayloadSchema = z
     height: z.number().int().positive().optional(),
     fps: z.number().int().positive().optional(),
     durationMs: z.number().int().positive().optional(),
+    /** Плановая длительность сцены; входит в отпечаток кадра (ADR-064). */
+    plannedDurationMs: z.number().int().positive().optional(),
     backgroundColor: z.string().optional(),
     layers: z.array(z.record(z.string(), z.unknown())).optional(),
     dialogue: z.array(z.record(z.string(), z.unknown())).optional(),

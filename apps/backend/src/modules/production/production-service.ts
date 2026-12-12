@@ -29,6 +29,8 @@ import type {
   SceneDialogueVoiceResponse,
   SceneRenderRequest,
   SceneRenderResponse,
+  SceneRenderSnapshot,
+  SceneRenderState,
 } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
 import {
@@ -61,6 +63,8 @@ import {
   parseAnimationClipDocument,
   parseCharacterProfileDocument,
 } from './animation-resolution.js';
+import { inspectSceneFrame } from './render-state.js';
+import { computeSceneRenderFingerprint } from './render-fingerprint.js';
 import type { VoiceGenerationService } from './voice-generation.js';
 
 /** Чтение сцены в объёме, необходимом модулю производства. */
@@ -256,6 +260,16 @@ export interface ProductionService {
   ): Promise<SceneDialogueVoiceResponse>;
   /** Ставит задачу рендера сцены. */
   renderScene(sceneId: string, input: SceneRenderRequest): Promise<SceneRenderResponse>;
+  /**
+   * Возвращает состояние кадра сцены: находки контроля качества и отпечаток
+   * текущего кадра.
+   *
+   * Отпечаток нужен монтажу: он отличает «кадр уже нарисован» от «кадр
+   * устарел», не заводя отдельного хранилища кэша (ADR-064).
+   */
+  readRenderState(sceneId: string): Promise<SceneRenderState>;
+  /** Возвращает состояние кадров нескольких сцен одним чтением. */
+  readRenderStates(sceneIds: readonly string[]): Promise<SceneRenderState[]>;
   /** Возвращает состояние локальных движков производства. */
   readEngines(): Promise<ProductionEnginesStatus>;
   /** Проверяет движки заново и возвращает их состояние. */
@@ -562,6 +576,119 @@ export function createProductionService(options: ProductionServiceOptions): Prod
     }
   }
 
+  /**
+   * Возвращает состояние кадров нескольких сцен.
+   *
+   * Проверка идёт одной транзакцией на весь список сцен: состояние кадра
+   * читается при каждом чтении таймлайна, и обход по сценам дал бы N+1.
+   *
+   * Ничего не сохраняется: проверка — производная величина, и её результат
+   * не должен устаревать (ADR-064).
+   */
+  async function readRenderStatesFor(
+    sceneIds: readonly string[],
+  ): Promise<SceneRenderState[]> {
+    if (sceneIds.length === 0) {
+      return [];
+    }
+
+    const inspected = withTransaction(options.client, (tx) =>
+      sceneIds.map((sceneId) => {
+        const scene = requireScene(tx, sceneId);
+        const composition = readCompositionDocument(tx, sceneId);
+        const inspection = inspectSceneFrame({
+          sceneId: scene.id,
+          projectId: scene.projectId,
+          durationMs: Math.round(scene.durationSeconds * 1000),
+          composition,
+          assets: options.assets,
+          canonical: options.canonical,
+          ...(options.characterProfiles === undefined
+            ? {}
+            : { characterProfiles: options.characterProfiles }),
+          ...(options.animationClips === undefined
+            ? {}
+            : { animationClips: options.animationClips }),
+          storageRoot: options.storageRoot,
+          executor: tx,
+        });
+        return {
+          scene,
+          inspection,
+          audio: collectAudioSources(tx, composition),
+        };
+      }),
+    );
+
+    // Длительности измеряются вне транзакции: внешний процесс не должен
+    // выполняться при открытой базе.
+    const measured = await Promise.all(
+      inspected.map(async (item) => ({
+        item,
+        dialogueDurations: await measureDialogueDurations(item.audio),
+      })),
+    );
+
+    // Снимок собирается тем же кодом, что и при рендере: отпечаток кадра
+    // обязан совпадать с отпечатком сохранённой задачи.
+    const snapshots = withTransaction(options.client, (tx) => {
+      const map = new Map<string, SceneRenderSnapshot | null>();
+      for (const entry of measured) {
+        if (entry.item.inspection.blocked) {
+          map.set(entry.item.scene.id, null);
+          continue;
+        }
+        try {
+          const composition = readCompositionDocument(tx, entry.item.scene.id);
+          const context: RenderSnapshotContext = {
+            sceneId: entry.item.scene.id,
+            projectId: entry.item.scene.projectId,
+            episodeId: entry.item.scene.episodeId,
+            durationSeconds: entry.item.scene.durationSeconds,
+            plannedDurationSeconds: entry.item.scene.durationSeconds,
+            outputProfileId: null,
+            assets: options.assets,
+            canonical: options.canonical,
+            profiles: options.profiles,
+            settings: options.settings,
+            ...(options.characterProfiles === undefined
+              ? {}
+              : { characterProfiles: options.characterProfiles }),
+            ...(options.animationClips === undefined
+              ? {}
+              : { animationClips: options.animationClips }),
+            executor: tx,
+            storageRoot: options.storageRoot,
+            dialogueDurations: entry.dialogueDurations,
+          };
+          map.set(entry.item.scene.id, buildRenderSnapshot(composition, context));
+        } catch {
+          map.set(entry.item.scene.id, null);
+        }
+      }
+      return map;
+    });
+
+    return inspected.map((item) => {
+      const snapshot = snapshots.get(item.scene.id) ?? null;
+      const findings = [...item.inspection.findings];
+      if (snapshot === null && !item.inspection.blocked) {
+        findings.push({
+          code: 'PREFLIGHT_SNAPSHOT_INVALID',
+          severity: 'error',
+          sceneId: item.scene.id,
+          subject: null,
+          message: 'Кадр сцены не собрался: снимок рендера неполон.',
+        });
+      }
+      return {
+        sceneId: item.scene.id,
+        fingerprint: snapshot === null ? null : computeSceneRenderFingerprint(snapshot),
+        findings,
+      };
+    });
+  }
+
   return {
     readComposition(sceneId: string): SceneCompositionResponse {
       return withTransaction(options.client, (tx) => {
@@ -752,6 +879,7 @@ export function createProductionService(options: ProductionServiceOptions): Prod
           projectId: prepared.scene.projectId,
           episodeId: prepared.scene.episodeId,
           durationSeconds: input.durationSeconds ?? prepared.scene.durationSeconds,
+          plannedDurationSeconds: prepared.scene.durationSeconds,
           outputProfileId: input.outputProfileId ?? null,
           assets: options.assets,
           canonical: options.canonical,
@@ -782,7 +910,6 @@ export function createProductionService(options: ProductionServiceOptions): Prod
           ? {}
           : { outputProfileId: input.outputProfileId }),
       });
-
       withTransaction(options.client, (tx) => {
         options.audit.record(
           {
@@ -807,6 +934,19 @@ export function createProductionService(options: ProductionServiceOptions): Prod
         sceneId: prepared.scene.id,
         status: enqueued.job.status,
       };
+    },
+
+    async readRenderState(sceneId: string): Promise<SceneRenderState> {
+      const states = await readRenderStatesFor([sceneId]);
+      const state = states[0];
+      if (state === undefined) {
+        throw new DomainError('NOT_FOUND');
+      }
+      return state;
+    },
+
+    async readRenderStates(sceneIds: readonly string[]): Promise<SceneRenderState[]> {
+      return readRenderStatesFor(sceneIds);
     },
 
     async readEngines(): Promise<ProductionEnginesStatus> {

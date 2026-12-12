@@ -56,6 +56,18 @@ export interface JobRepository {
     sceneId: string,
     type: string,
   ): JobRecord[];
+  /**
+   * Возвращает завершённые задачи указанного типа по списку сцен.
+   *
+   * Список сцен читается одним запросом: монтаж и контроль качества
+   * спрашивают кандидатов рендера для всех сцен эпизода сразу, и обход по
+   * сценам дал бы N+1 на каждом чтении таймлайна (ADR-064, REQ-49).
+   */
+  listCompletedBySceneIds(
+    executor: TransactionClient,
+    sceneIds: readonly string[],
+    type: string,
+  ): JobRecord[];
   /** Возвращает задачи в очереди указанных типов, самые старые — первыми. */
   listQueuedByTypes(executor: TransactionClient, types: readonly string[]): JobRecord[];
   /** Переводит задачу в `running` и фиксирует назначенного worker'а. */

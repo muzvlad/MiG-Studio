@@ -316,10 +316,73 @@ test('Stage 17: пакетный рендер ставит задачи по в�
   assert.equal(batch.skipped[0].sceneId, scenes[0].id);
 });
 
+/**
+ * Ставит композицию сцены: фон и одна реплика со звуком.
+ *
+ * Сцена должна быть готова к рендеру: иначе сборка остановится на контроле
+ * качества (Stage 18), а не на отсутствии готовых кадров.
+ */
+async function composeScene(harness, scene, background, audio) {
+  const response = await inject(harness, {
+    method: 'PUT',
+    url: `/api/v1/scenes/${scene.id}/composition`,
+    headers: MUTATION_HEADERS,
+    payload: {
+      layers: [
+        {
+          id: '77777777-7777-4777-8777-777777777777',
+          kind: 'background',
+          name: 'Фон',
+          assetId: background.id,
+          canonicalVersionId: null,
+          characterId: null,
+          positionX: 0.5,
+          positionY: 0.5,
+          scale: 1,
+          zIndex: 0,
+          animation: 'static',
+          startMs: 0,
+          endMs: null,
+        },
+      ],
+      dialogue: [
+        {
+          id: '99999999-9999-4999-8999-999999999999',
+          characterId: null,
+          text: 'Привет!',
+          voiceModelId: null,
+          audioAssetId: audio.id,
+          startMs: 0,
+          durationMs: 1000,
+        },
+      ],
+    },
+  });
+  assert.equal(response.statusCode, 200, response.body);
+}
+
 test('Stage 17: сборка без готовых кадров отклоняется', async (t) => {
   const harness = await harnessFor(t);
   const project = await createProject(harness);
   const { episode, scenes } = await createEpisodeWithScenes(harness, project.id, 2);
+
+  const background = await importAsset(
+    harness,
+    project.id,
+    'Фон.png',
+    createPng(320, 180, { r: 20, g: 40, b: 90 }),
+    'backgrounds',
+  );
+  const voice = await importAsset(
+    harness,
+    project.id,
+    'Реплика.wav',
+    createWav({ seconds: 1.5 }),
+    'audio',
+  );
+  for (const scene of scenes) {
+    await composeScene(harness, scene, background, voice);
+  }
 
   const response = await inject(harness, {
     method: 'POST',

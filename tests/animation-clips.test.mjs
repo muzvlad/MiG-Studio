@@ -625,6 +625,9 @@ test('TC-24-11: клипы по умолчанию подставляются п
   assert.equal(layer.character.segments.length, 1, 'подставлен только фоновой клип');
   assert.equal(layer.character.segments[0].clipId, idle.id);
   assert.equal(layer.character.segments[0].startMs, 0);
-  assert.equal(layer.character.segments[0].endMs, 3000);
+  // Окно анимации — свойство сцены, а не параметр выдачи: укороченный рендер
+  // показывает начало сцены, поэтому сегмент идёт по плановой длительности
+  // сцены (ADR-064).
+  assert.equal(layer.character.segments[0].endMs, 30_000);
   assert.equal(layer.character.partPaths.length, 2, 'части персонажа указаны с путями к материалам');
 });

@@ -233,6 +233,17 @@ export {
 } from './assembly.js';
 
 export {
+  episodePreflightResponseSchema,
+  preflightFindingSchema,
+  preflightSceneSchema,
+  sceneRenderStateSchema,
+  type EpisodePreflightResponse,
+  type PreflightFinding,
+  type PreflightScene,
+  type SceneRenderState,
+} from './qc.js';
+
+export {
   dashboardChangeSchema,
   dashboardJobSchema,
   dashboardResponseSchema,

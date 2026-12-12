@@ -79,6 +79,28 @@ export function createJobRepository(): JobRepository {
         .all();
     },
 
+    listCompletedBySceneIds(
+      executor: TransactionClient,
+      sceneIds: readonly string[],
+      type: string,
+    ): JobRecord[] {
+      if (sceneIds.length === 0) {
+        return [];
+      }
+      return executor
+        .select()
+        .from(jobs)
+        .where(
+          and(
+            inArray(jobs.sceneId, [...sceneIds]),
+            eq(jobs.type, type),
+            eq(jobs.status, 'completed'),
+          ),
+        )
+        .orderBy(desc(jobs.finishedAt), desc(jobs.id))
+        .all();
+    },
+
     listQueuedByTypes(executor: TransactionClient, types: readonly string[]): JobRecord[] {
       if (types.length === 0) {
         return [];
