@@ -1,7 +1,11 @@
 /**
  * Порт доступа к таблице `scenes`.
  */
-import type { SceneReadinessStatus } from '@mig-studio/shared';
+import type {
+  CameraMovement,
+  SceneReadinessStatus,
+  ShotType,
+} from '@mig-studio/shared';
 import type { scenes, TransactionClient } from '@mig-studio/database';
 
 /** Строка таблицы `scenes`. */
@@ -33,8 +37,30 @@ export interface SceneRepository {
       readonly readinessStatus?: SceneReadinessStatus;
       readonly notes?: string;
       readonly metadataJson?: string;
+      /** Сценарий (ревизия), которому принадлежит сцена. */
+      readonly scriptId?: string | null;
+      /** Slug line кадра. */
+      readonly heading?: string | null;
+      /** Локация кадра. */
+      readonly locationId?: string | null;
+      /** Тип кадра. */
+      readonly shotType?: ShotType | null;
+      /** Движение камеры. */
+      readonly cameraMovement?: CameraMovement | null;
       readonly updatedAt: number;
     },
+  ): void;
+  /**
+   * Привязывает сцены к сценарию.
+   *
+   * Сценарий покрывает эпизод целиком, поэтому привязка выполняется списком
+   * сцен: одна операция переводит все сцены эпизода в новую ревизию.
+   */
+  attachScript(
+    executor: TransactionClient,
+    scriptId: string,
+    sceneIds: readonly string[],
+    updatedAt: number,
   ): void;
   /** Удаляет сцену; её связи с персонажами, ассетами и каноном удаляются каскадом. */
   delete(executor: TransactionClient, sceneId: string): void;

@@ -107,13 +107,39 @@ export interface RunMigrationsOptions {
  * Повторный запуск безопасен: уже применённые миграции повторно не выполняются.
  * Ошибка миграции прерывает применение и откатывает текущую транзакцию —
  * база остаётся в согласованном состоянии.
+ *
+ * Проверка внешних ключей на время применения выключается: SQLite не умеет
+ * менять её внутри транзакции, а пересборка таблицы (смена внешних ключей)
+ * выполняется через `DROP TABLE`, который иначе неявным `DELETE FROM` удалил
+ * бы строки зависимых таблиц. После применения целостность проверяется
+ * отдельно — `PRAGMA foreign_key_check`.
  */
 export function runMigrations(
   client: DatabaseClient,
   options: RunMigrationsOptions = {},
 ): void {
   const migrationsFolder = options.migrationsFolder ?? resolveMigrationsFolder();
-  migrate(client, { migrationsFolder });
+  const sqlite = client.$client;
+
+  const foreignKeysEnabled = sqlite.pragma('foreign_keys', { simple: true }) === 1;
+  if (foreignKeysEnabled) {
+    sqlite.pragma('foreign_keys = OFF');
+  }
+
+  try {
+    migrate(client, { migrationsFolder });
+  } finally {
+    if (foreignKeysEnabled) {
+      sqlite.pragma('foreign_keys = ON');
+    }
+  }
+
+  const violations = sqlite.pragma('foreign_key_check') as Array<Record<string, unknown>>;
+  if (violations.length > 0) {
+    throw new Error(
+      `после миграции нарушены внешние ключи: ${violations.length} нарушений`,
+    );
+  }
 }
 
 /**

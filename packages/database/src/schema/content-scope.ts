@@ -1,7 +1,8 @@
 /**
- * Контентная область схемы: эпизоды, сцены, связи сцены и единый каталог ассетов.
+ * Контентная область схемы: эпизоды, сцены, связи сцены, единый каталог
+ * ассетов, локации, сценарий эпизода и строки сценария.
  *
- * Соответствие: `docs/DATABASE_SCHEMA.md` §4.6…§4.11.
+ * Соответствие: `docs/DATABASE_SCHEMA.md` §4.6…§4.11, §4.27…§4.29.
  *
  * `project_id` в join-таблицах и в `scenes` — denormalized scope key (ADR-033):
  * он делает невозможной связь сущностей разных проектов на уровне самой БД,
@@ -10,9 +11,12 @@
 import {
   ASSET_CATEGORY_VALUES,
   APPROVAL_STATUS_VALUES,
+  CAMERA_MOVEMENT_VALUES,
   CANONICAL_KIND_VALUES,
   EPISODE_STATUS_VALUES,
   SCENE_READINESS_STATUS_VALUES,
+  SCRIPT_LINE_KIND_VALUES,
+  SHOT_TYPE_VALUES,
 } from '@mig-studio/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -156,6 +160,103 @@ export const assets = sqliteTable(
 );
 
 /**
+ * `locations` — каталог локаций проекта (§4.27).
+ *
+ * Локация — переиспользуемое место действия: «комната Геры» из первого
+ * эпизода и из второго — одна и та же строка. Фон локации — ассет категории
+ * `backgrounds`, поэтому ссылка на него хранится composite-foreign key'ом и
+ * не может указать на материал другого проекта.
+ *
+ * Удаления нет: локация архивируется, чтобы история сцен сохраняла место
+ * действия.
+ */
+export const locations = sqliteTable(
+  'locations',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    /** Ассет категории `backgrounds`: плашка локации. */
+    backgroundAssetId: text('background_asset_id'),
+    status: text('status', { enum: APPROVAL_STATUS_VALUES }).notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_locations_project_id').on(table.projectId, table.id),
+    uniqueIndex('uq_locations_active_name')
+      .on(table.projectId, table.name)
+      .where(sql`${table.status} != 'archived'`),
+    index('idx_locations_project_status').on(table.projectId, table.status),
+    foreignKey({
+      columns: [table.projectId],
+      foreignColumns: [projects.id],
+      name: 'fk_locations_projects',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.backgroundAssetId],
+      foreignColumns: [assets.projectId, assets.id],
+      name: 'fk_locations_assets_scope',
+    })
+      .onDelete('no action')
+      .onUpdate('no action'),
+    check('chk_locations_status', inListCheck(table.status, APPROVAL_STATUS_VALUES)),
+    check('chk_locations_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
+  ],
+);
+
+/**
+ * `episode_scripts` — сценарий (ревизия) эпизода (§4.28).
+ *
+ * Сценарий — текстовый слой производства: логлайн, синопсис и строки сценария
+ * в сценах эпизода. Lifecycle тот же, что у канонических версий и клипа:
+ * `draft → pending_approval → approved → archived`.
+ *
+ * Partial unique index `uq_episode_scripts_active` не даёт завести два
+ * неархивированных сценария эпизода, а `uq_episode_scripts_approved` —
+ * два утверждённых.
+ */
+export const episodeScripts = sqliteTable(
+  'episode_scripts',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    episodeId: text('episode_id').notNull(),
+    title: text('title').notNull(),
+    logline: text('logline').notNull().default(''),
+    synopsis: text('synopsis').notNull().default(''),
+    status: text('status', { enum: APPROVAL_STATUS_VALUES }).notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    submittedAt: integer('submitted_at'),
+    approvedAt: integer('approved_at'),
+    archivedAt: integer('archived_at'),
+  },
+  (table) => [
+    uniqueIndex('uq_episode_scripts_project_id').on(table.projectId, table.id),
+    uniqueIndex('uq_episode_scripts_active')
+      .on(table.episodeId)
+      .where(sql`${table.status} in ('draft', 'pending_approval')`),
+    uniqueIndex('uq_episode_scripts_approved')
+      .on(table.episodeId)
+      .where(sql`${table.status} = 'approved'`),
+    index('idx_episode_scripts_project_status').on(table.projectId, table.status),
+    foreignKey({
+      columns: [table.projectId, table.episodeId],
+      foreignColumns: [episodes.projectId, episodes.id],
+      name: 'fk_episode_scripts_episodes_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    check('chk_episode_scripts_status', inListCheck(table.status, APPROVAL_STATUS_VALUES)),
+    check('chk_episode_scripts_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
+  ],
+);
+
+/**
  * `scenes` — сцена эпизода (§4.8).
  *
  * Список персонажей и ассетов не хранится JSON: для него используются join-таблицы.
@@ -174,6 +275,16 @@ export const scenes = sqliteTable(
     readinessStatus: text('readiness_status', { enum: SCENE_READINESS_STATUS_VALUES }).notNull(),
     notes: text('notes').notNull().default(''),
     metadataJson: text('metadata_json').notNull(),
+    /** Сценарий (ревизия), которому принадлежит сцена. */
+    scriptId: text('script_id'),
+    /** Slug line кадра: «ИНТ. КОМНАТА — ДЕНЬ». */
+    heading: text('heading'),
+    /** Локация, в которой снимается кадр. */
+    locationId: text('location_id'),
+    /** Тип кадра. */
+    shotType: text('shot_type', { enum: SHOT_TYPE_VALUES }),
+    /** Движение камеры. */
+    cameraMovement: text('camera_movement', { enum: CAMERA_MOVEMENT_VALUES }),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
@@ -181,6 +292,8 @@ export const scenes = sqliteTable(
     uniqueIndex('uq_scenes_episode_order').on(table.episodeId, table.sortOrder),
     uniqueIndex('uq_scenes_project_id').on(table.projectId, table.id),
     index('idx_scenes_episode_readiness').on(table.episodeId, table.readinessStatus),
+    index('idx_scenes_script').on(table.scriptId),
+    index('idx_scenes_location').on(table.locationId),
     foreignKey({
       columns: [table.projectId, table.episodeId],
       foreignColumns: [episodes.projectId, episodes.id],
@@ -195,11 +308,30 @@ export const scenes = sqliteTable(
     })
       .onDelete('cascade')
       .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.scriptId],
+      foreignColumns: [episodeScripts.projectId, episodeScripts.id],
+      name: 'fk_scenes_episode_scripts_scope',
+    })
+      .onDelete('no action')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.locationId],
+      foreignColumns: [locations.projectId, locations.id],
+      name: 'fk_scenes_locations_scope',
+    })
+      .onDelete('no action')
+      .onUpdate('no action'),
     check('chk_scenes_sort_order', nonNegativeCheck(table.sortOrder)),
     check('chk_scenes_duration_seconds', positiveCheck(table.durationSeconds)),
     check(
       'chk_scenes_readiness_status',
       inListCheck(table.readinessStatus, SCENE_READINESS_STATUS_VALUES),
+    ),
+    check('chk_scenes_shot_type', inListCheck(table.shotType, SHOT_TYPE_VALUES)),
+    check(
+      'chk_scenes_camera_movement',
+      inListCheck(table.cameraMovement, CAMERA_MOVEMENT_VALUES),
     ),
     check('chk_scenes_metadata_json', jsonValidCheck(table.metadataJson)),
     check('chk_scenes_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
@@ -371,7 +503,6 @@ export const sceneCanonicalReferences = sqliteTable(
 /**
  * `scene_character_profile_references` — привязка персонажа сцены к утверждённой
  * версии производственного профиля (§4.25).
- *
  * Сцена помнит, какую версию профиля утвердили: новая утверждённая версия не
  * меняет уже собранную сцену молча. Механизм повторяет
  * `scene_canonical_references`, но привязывает персонажа к целому
@@ -428,5 +559,54 @@ export const sceneCharacterProfileReferences = sqliteTable(
     })
       .onDelete('restrict')
       .onUpdate('no action'),
+  ],
+);
+
+/**
+ * `script_lines` — строки сценария внутри сцены (§4.29).
+ *
+ * Строка — либо описание действия (`action`), либо реплика персонажа
+ * (`dialogue`). Реплика всегда принадлежит персонажу сцены, поэтому ссылка на
+ * персонажа объявлена composite-foreign key'ом: строка не может сослаться на
+ * персонажа чужого проекта.
+ *
+ * Порядок строк непрерывный и задаётся `sort_order`; уникальный индекс
+ * `uq_script_lines_scene_order` не допускает двух строк с одной позицией.
+ */
+export const scriptLines = sqliteTable(
+  'script_lines',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    sceneId: text('scene_id').notNull(),
+    sortOrder: integer('sort_order').notNull(),
+    kind: text('kind', { enum: SCRIPT_LINE_KIND_VALUES }).notNull(),
+    /** Персонаж реплики; для `action` — `null`. */
+    characterId: text('character_id'),
+    text: text('text').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_script_lines_scene_order').on(table.sceneId, table.sortOrder),
+    index('idx_script_lines_scene').on(table.sceneId),
+    index('idx_script_lines_character').on(table.characterId),
+    foreignKey({
+      columns: [table.projectId, table.sceneId],
+      foreignColumns: [scenes.projectId, scenes.id],
+      name: 'fk_script_lines_scenes_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.characterId],
+      foreignColumns: [characters.projectId, characters.id],
+      name: 'fk_script_lines_characters_scope',
+    })
+      .onDelete('no action')
+      .onUpdate('no action'),
+    check('chk_script_lines_kind', inListCheck(table.kind, SCRIPT_LINE_KIND_VALUES)),
+    check('chk_script_lines_sort_order', nonNegativeCheck(table.sortOrder)),
+    check('chk_script_lines_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
   ],
 );

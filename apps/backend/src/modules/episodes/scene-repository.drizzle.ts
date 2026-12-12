@@ -1,10 +1,14 @@
 /**
  * Реализация порта `scenes` поверх Drizzle.
  */
-import { eq, max } from 'drizzle-orm';
+import { eq, inArray, max } from 'drizzle-orm';
 
 import { scenes, type TransactionClient } from '@mig-studio/database';
-import type { SceneReadinessStatus } from '@mig-studio/shared';
+import type {
+  CameraMovement,
+  SceneReadinessStatus,
+  ShotType,
+} from '@mig-studio/shared';
 
 import type {
   NewSceneRecord,
@@ -57,6 +61,11 @@ export function createSceneRepository(): SceneRepository {
         readonly readinessStatus?: SceneReadinessStatus;
         readonly notes?: string;
         readonly metadataJson?: string;
+        readonly scriptId?: string | null;
+        readonly heading?: string | null;
+        readonly locationId?: string | null;
+        readonly shotType?: ShotType | null;
+        readonly cameraMovement?: CameraMovement | null;
         readonly updatedAt: number;
       },
     ): void {
@@ -69,6 +78,11 @@ export function createSceneRepository(): SceneRepository {
         readinessStatus?: SceneReadinessStatus;
         notes?: string;
         metadataJson?: string;
+        scriptId?: string | null;
+        heading?: string | null;
+        locationId?: string | null;
+        shotType?: ShotType | null;
+        cameraMovement?: CameraMovement | null;
         updatedAt: number;
       } = { updatedAt: patch.updatedAt };
       if (patch.sortOrder !== undefined) {
@@ -95,7 +109,38 @@ export function createSceneRepository(): SceneRepository {
       if (patch.metadataJson !== undefined) {
         values.metadataJson = patch.metadataJson;
       }
+      if (patch.scriptId !== undefined) {
+        values.scriptId = patch.scriptId;
+      }
+      if (patch.heading !== undefined) {
+        values.heading = patch.heading;
+      }
+      if (patch.locationId !== undefined) {
+        values.locationId = patch.locationId;
+      }
+      if (patch.shotType !== undefined) {
+        values.shotType = patch.shotType;
+      }
+      if (patch.cameraMovement !== undefined) {
+        values.cameraMovement = patch.cameraMovement;
+      }
       executor.update(scenes).set(values).where(eq(scenes.id, sceneId)).run();
+    },
+
+    attachScript(
+      executor: TransactionClient,
+      scriptId: string,
+      sceneIds: readonly string[],
+      updatedAt: number,
+    ): void {
+      if (sceneIds.length === 0) {
+        return;
+      }
+      executor
+        .update(scenes)
+        .set({ scriptId, updatedAt })
+        .where(inArray(scenes.id, [...sceneIds]))
+        .run();
     },
 
     delete(executor: TransactionClient, sceneId: string): void {

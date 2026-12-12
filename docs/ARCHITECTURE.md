@@ -373,6 +373,29 @@ PUT    /scenes/:sceneId/composition
 POST   /scenes/:sceneId/dialogue/:lineId/voice
 POST   /scenes/:sceneId/render
 
+GET    /projects/:projectId/locations
+POST   /projects/:projectId/locations
+GET    /projects/:projectId/locations/:locationId
+PUT    /projects/:projectId/locations/:locationId
+POST   /projects/:projectId/locations/:locationId/approve
+POST   /projects/:projectId/locations/:locationId/archive
+
+GET    /episodes/:episodeId/script
+POST   /episodes/:episodeId/script
+PUT    /episodes/:episodeId/script
+POST   /episodes/:episodeId/script/submit
+POST   /episodes/:episodeId/script/approve
+POST   /episodes/:episodeId/script/archive
+
+GET    /scenes/:sceneId/script-lines
+POST   /scenes/:sceneId/script-lines
+PUT    /scenes/:sceneId/script-lines/:lineId
+DELETE /scenes/:sceneId/script-lines/:lineId
+PUT    /scenes/:sceneId/script-lines/order
+
+GET    /episodes/:episodeId/storyboard
+POST   /scenes/:sceneId/script/sync
+
 GET    /production/engines
 
 GET    /jobs
@@ -426,6 +449,16 @@ PATCH  /voices/:voiceId
 
 Маршруты анимационной библиотеки реализованы этапом 15 в модуле `modules/animations` (раздел 9.7). `GET /projects/:projectId/animation-clips` возвращает клипы проекта; `POST` создаёт черновик; `GET /projects/:projectId/animation-clips/:clipId` читает клип; `PUT` сохраняет документ черновика; `submit`, `approve` и `archive` проводят клип по lifecycle `draft → pending_approval → approved → archived`. Клип чужого проекта не виден (`404 ANIMATION_CLIP_NOT_FOUND`), правка нечерновика отклоняется (`409 ANIMATION_CLIP_IMMUTABLE`), нарушение правил документа отклоняется одним кодом с перечнем проблем (`422 ANIMATION_CLIP_INVALID`).
 
+Маршруты сценария, раскадровки и локаций реализованы этапом 16 в модуле `modules/script` (раздел 9.8). `GET /projects/:projectId/locations` возвращает переиспользуемые места действия проекта; `POST` создаёт локацию, `PUT` сохраняет её (только в статусе `draft`), `approve` и `archive` проводят локацию по lifecycle `draft → approved → archived`. Фон локации обязан быть ассетом категории `backgrounds` того же проекта (`422 LOCATION_INVALID`), удаления локации нет.
+
+`GET /episodes/:episodeId/script` возвращает активный сценарий эпизода или `null`; `POST` создаёт ревизию сценария (прежняя архивируется, все сцены эпизода переходят в новую), `PUT` сохраняет заголовок, логлайн и синопсис, `submit`, `approve` и `archive` проводят сценарий по lifecycle `draft → pending_approval → approved → archived`. Правка доступна только черновику: утверждённый сценарий — иммутабельный снимок (`409 EPISODE_SCRIPT_IMMUTABLE`).
+
+`GET /scenes/:sceneId/script-lines` возвращает реплики и действия сценария сцены; `POST` добавляет строку, `PUT /scenes/:sceneId/script-lines/:lineId` сохраняет её, `DELETE` удаляет, а `PUT /scenes/:sceneId/script-lines/order` переставляет строки полным списком идентификаторов. Для реплики персонаж обязателен, для действия — нет (`422 SCRIPT_LINE_INVALID`).
+
+`GET /episodes/:episodeId/storyboard` собирает лист кадров эпизода: slug line, тип и движение камеры, локацию, состав персонажей, строки сценария, длительность, накопленное начало, оценку длительности речи и перебор хронометража. Раскадровка — производная модель, отдельного хранилища у неё нет.
+
+`POST /scenes/:sceneId/script/sync` переносит реплики сценария в композицию сцены: идентификатор реплики совпадает с идентификатором строки сценария, поэтому уже сгенерированный голос сохраняется; говорящий персонаж привязывается к сцене, а слои композиции не меняются.
+
 Маршруты производственного конвейера сцены реализованы этапом 12 в модуле `modules/production` (раздел 10.6). `PUT /scenes/:sceneId/composition` сохраняет структурированную композицию сцены под зарезервированным ключом `composition` в `scenes.metadata_json`; общий `PATCH /scenes/:sceneId` этот ключ не принимает. `POST /scenes/:sceneId/dialogue/:lineId/voice` синтезирует речь локальным движком и публикует результат как обычный ассет категории `audio`. `POST /scenes/:sceneId/render` ставит задачу `render_scene` со снимком композиции, собранным backend'ом. `GET /production/engines` возвращает фактическую доступность локальных движков (`piper-python`, `piper-cli`, `sapi`, `ffmpeg`) с машинными причинами недоступности; пути на диске наружу не выдаются.
 
 ### 6.2.1. Health и version
@@ -441,7 +474,7 @@ PATCH  /voices/:voiceId
   "uptimeSeconds": 12.345,
   "database": {
     "status": "ok",
-    "schemaVersion": "0002_animation_clips"
+    "schemaVersion": "0003_script_storyboard"
   }
 }
 ```
@@ -460,7 +493,7 @@ PATCH  /voices/:voiceId
 {
   "service": "mig-studio-backend",
   "version": "0.1.0",
-  "schemaVersion": "0002_animation_clips",
+  "schemaVersion": "0003_script_storyboard",
   "build": {
     "nodeVersion": "24.23.0"
   }
@@ -645,6 +678,19 @@ PATCH  /voices/:voiceId
 Ошибка постановки сцены использует существующий код `SCENE_COMPOSITION_INVALID`
 (422) с уточняющей причиной в `details.reason`: клип не найден, не утверждён,
 не принадлежит проекту или несовместим с профилем персонажа (раздел 9.7).
+
+Коды сценария, раскадровки и локаций (этап 16) добавлены в реестр
+`packages/contracts/src/errors.ts` вместе с модулем `modules/script`. Шесть
+кодов перечислены ниже.
+
+| Код | HTTP | Источник |
+|---|---:|---|
+| `LOCATION_NOT_FOUND` | 404 | локация не найдена в проекте (раздел 9.8) |
+| `LOCATION_INVALID` | 422 | фон локации не является ассетом категории `backgrounds` того же проекта; локация не в статусе `draft`; название локации уже занято (раздел 9.8) |
+| `EPISODE_SCRIPT_NOT_FOUND` | 404 | у эпизода нет активного сценария (раздел 9.8) |
+| `EPISODE_SCRIPT_IMMUTABLE` | 409 | правка сценария, который не является черновиком, или строки сцены, входящей в такой сценарий (раздел 9.8) |
+| `EPISODE_SCRIPT_NOT_APPROVABLE` | 409 | недопустимый переход статуса сценария: не черновик, не отправлен на проверку или пустой сценарий (раздел 9.8) |
+| `SCRIPT_LINE_INVALID` | 422 | строка сценария нарушает доменные правила: у реплики нет персонажа, у действия есть персонаж, позиция вне диапазона или новый порядок не содержит всех строк ровно по одному разу (раздел 9.8) |
 
 Клиентские коды интерфейса лежат вне серверного реестра: они описывают
 состояние браузера, а не ответ backend, поэтому в `packages/contracts/src/errors.ts`
@@ -1241,6 +1287,67 @@ archive-old → approve-new.
 декодирует фон и части в raw RGBA, worker складывает слои в порядке `zIndex`
 (части персонажа — по ригу и клипу), затем отдаёт готовые кадры в FFmpeg через
 stdin. Один путь сборки для сцен с профилем и без него.
+
+### 9.8. Сценарий, раскадровка и локации (ADR-062)
+
+Производственный цикл начинается с текста. Сценарий эпизода — ревизия
+(`episode_scripts`), строки реплик и действий принадлежат сцене
+(`script_lines`), а локации (`locations`) — переиспользуемые места действия
+проекта.
+
+**Сцена — это кадр.** Отдельной таблицы «кадр» нет: сцена остаётся единицей
+рендера, а её постановочные характеристики (`script_id`, `heading`,
+`location_id`, `shot_type`, `camera_movement`) добавлены в `scenes`. Длительность
+кадра — существующая `scenes.duration_seconds`, поэтому хронометраж кадра не
+имеет двух источников правды. Поля кадра принимаются общим
+`PATCH /scenes/:sceneId`.
+
+**Сценарий — ревизия.** Lifecycle `draft → pending_approval → approved →
+archived`. Неархивированный сценарий один на эпизод
+(`uq_episode_scripts_active`), утверждённый — не более одного
+(`uq_episode_scripts_approved`): ограничения держит сама БД. Правка доступна
+только черновику (`409 EPISODE_SCRIPT_IMMUTABLE`). Создание сценария
+архивирует прежнюю ревизию и переводит в новую все сцены эпизода: сценарий
+покрывает эпизод целиком, а не выборочные сцены. Удаления сценария нет.
+
+**Строки сценария принадлежат сцене.** `sort_order` непрерывен и уникален в
+пределах сцены (`uq_script_lines_scene_order`), а реплика не может сослаться на
+персонажа другого проекта (composite foreign key). Перестановка — отдельная
+операция с полным списком идентификаторов: порядок переписывается целиком,
+поэтому он всегда однозначен.
+
+**Локация принадлежит проекту.** Фон локации — ассет категории `backgrounds`
+того же проекта; проверку выполняет домен (`422 LOCATION_INVALID`), границу
+проектов — composite foreign key. Название локации уникально среди
+неархивированных (`uq_locations_active_name`): архивирование освобождает его.
+Удаления локации нет — она архивируется, чтобы история сцен сохраняла место
+действия. Preflight удаления ассета отказывает с `DELETE_TARGET_IN_USE`, если
+ассет служит фоном локации.
+
+**Раскадровка — производная модель.** `GET /episodes/:episodeId/storyboard`
+собирает лист кадров из сцен эпизода, строк сценария, локаций и композиций:
+slug line, тип и движение камеры, локация, состав персонажей, строки,
+длительность, накопленное начало (`startMs`), оценка длительности речи
+(`estimatedDialogueMs`) и перебор хронометража (`overflowMs`). Отдельного
+хранилища раскадровки нет: кадр, добавленный в сцену, появляется в листе сам.
+
+Математика оценки и тайминга живёт в `packages/shared/src/storyboard.ts`:
+`SPEECH_CHARS_PER_SECOND = 10`, `SPEECH_LINE_PAUSE_MS = 400`,
+`SPEECH_MIN_LINE_MS = 600`. Это оценка, а не измерение: точная длительность
+появляется после синтеза голоса.
+
+Фон кадра в раскадровке — реальный ассет фонового слоя композиции сцены, а не
+заглушка: кадр без композиции показывает пустое состояние.
+
+**Сценарий → постановка.** `POST /scenes/:sceneId/script/sync` переносит строки
+вида `dialogue` в композицию сцены: идентификатор реплики совпадает с
+идентификатором строки сценария, поэтому уже сгенерированный голос
+(`voiceModelId`, `audioAssetId`) сохраняется; говорящий персонаж
+привязывается к сцене; тайминг идёт по порядку — измеренная длительность
+аудио, иначе оценка; ручные реплики композиции сохраняются и идут после
+реплик сценария; слои композиции не меняются. После синхронизации работает
+конвейер этапов 12 и 15: голос синтезируется локально, разговорный клип `talk`
+подставляется на интервал реплики, кадр рендерится в MP4.
 
 ## 10. Job Manager
 

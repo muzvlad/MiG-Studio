@@ -40,7 +40,24 @@ interface AssetRestorePayload {
 export interface AssetDeletionHandlerOptions {
   readonly assets: AssetRepository;
   readonly sceneLinks: AssetSceneLinkRepository;
+  /** Локации, использующие ассет как фон: такой ассет удалить нельзя. */
+  readonly locations: LocationBackgroundReader;
   readonly audit: AuditModule;
+}
+
+/**
+ * Узкий порт чтения локаций.
+ *
+ * Фон локации — ассет категории `backgrounds`: удаление такого ассета
+ * оставило бы локацию без плашки, поэтому фон считается используемым
+ * содержимым (ADR-062).
+ */
+export interface LocationBackgroundReader {
+  /** Возвращает идентификаторы локаций, у которых фон — этот ассет. */
+  findLocationIdsByBackgroundAsset(
+    executor: TransactionClient,
+    assetId: string,
+  ): string[];
 }
 
 /** Создаёт обработчик удаления ассета. */
@@ -89,6 +106,17 @@ export function createAssetDeletionHandler(
         throw new DomainError('DELETE_TARGET_IN_USE', {
           details: {
             conflictingSceneIds: links.map((link) => link.sceneId).sort(),
+          },
+        });
+      }
+
+      // Фон локации — тоже используемое содержимое: без него локация теряет
+      // плашку, а внешний ключ запретил бы удаление молча.
+      const locationIds = options.locations.findLocationIdsByBackgroundAsset(executor, entityId);
+      if (locationIds.length > 0) {
+        throw new DomainError('DELETE_TARGET_IN_USE', {
+          details: {
+            conflictingLocationIds: [...locationIds].sort(),
           },
         });
       }

@@ -21,7 +21,11 @@ import type {
   SceneUpdateRequest,
 } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
-import { CANONICAL_KIND_VALUES, type CanonicalKind } from '@mig-studio/shared';
+import {
+  CANONICAL_KIND_VALUES,
+  type ApprovalStatus,
+  type CanonicalKind,
+} from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
 import { toIsoTimestamp } from '../../infrastructure/clock.js';
@@ -34,7 +38,7 @@ import type { CanonicalRepository } from '../characters/canonical-repository.js'
 import { COMPOSITION_METADATA_KEY } from '../production/composition-repository.js';
 import { requireActiveProject, requireReadableProject } from '../projects/project-access.js';
 import type { ProjectStatusReader } from '../projects/project-repository.js';
-import type { EpisodeRepository } from './episode-repository.js';
+import type { EpisodeRecord, EpisodeRepository } from './episode-repository.js';
 import type { SceneCharacterRepository } from './scene-character-repository.js';
 import type {
   SceneCanonicalReferenceRepository,
@@ -52,6 +56,44 @@ export interface SceneDeletionPort {
   deleteScene(sceneId: string): Promise<void>;
 }
 
+/**
+ * Узкий порт чтения сценария эпизода.
+ *
+ * Сцена знает только ревизию сценария и её статус: модуль сценария не читает
+ * строки сценария и не знает о его логике (ADR-052).
+ */
+export interface SceneScriptReader {
+  /** Возвращает сценарий по идентификатору или `null`. */
+  findScriptById(
+    executor: TransactionClient,
+    scriptId: string,
+  ): {
+    readonly id: string;
+    readonly projectId: string;
+    readonly episodeId: string;
+    readonly status: ApprovalStatus;
+  } | null;
+  /** Возвращает неархивированный сценарий эпизода или `null`. */
+  findActiveScriptByEpisode(
+    executor: TransactionClient,
+    episodeId: string,
+  ): { readonly id: string; readonly status: ApprovalStatus } | null;
+}
+
+/**
+ * Узкий порт чтения локации.
+ *
+ * Сцена ссылается на место действия: границу проектов проверяет домен, а не
+ * только внешний ключ базы.
+ */
+export interface SceneLocationReader {
+  /** Возвращает локацию по идентификатору или `null`. */
+  findLocationById(
+    executor: TransactionClient,
+    locationId: string,
+  ): { readonly id: string; readonly projectId: string } | null;
+}
+
 /** Зависимости сервиса сцен. */
 export interface SceneServiceOptions {
   readonly client: DatabaseClient;
@@ -63,6 +105,10 @@ export interface SceneServiceOptions {
   readonly canonical: CanonicalRepository;
   readonly jobs: JobDependencyRepository;
   readonly projects: ProjectStatusReader;
+  /** Чтение сценария эпизода: привязка сцены к ревизии сценария. */
+  readonly scripts: SceneScriptReader;
+  /** Чтение локации: привязка сцены к месту действия. */
+  readonly locations: SceneLocationReader;
   readonly audit: AuditModule;
   readonly clock: Clock;
   /** Удаление содержимого сцены через workflow карантина. */
@@ -141,6 +187,13 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
           input.sortOrder ?? options.scenes.maxSortOrder(tx, episodeId) + 1;
         assertSortOrderIsFree(options.scenes, tx, episodeId, sortOrder, null);
 
+        // Сценарий покрывает эпизод целиком: новая сцена попадает в активный
+        // черновик автоматически. Утверждённая ревизия неизменна, поэтому к ней
+        // сцена не привязывается — для неё создаётся новая ревизия.
+        const scriptId = resolveScriptId(options, tx, episode, input.scriptId);
+
+        const locationId = resolveLocationId(options, tx, episode.projectId, input.locationId);
+
         options.scenes.insert(tx, {
           id: sceneId,
           // `project_id` — denormalized scope key сцены (ADR-033): значение
@@ -155,6 +208,11 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
           readinessStatus: input.readinessStatus ?? 'draft',
           notes: input.notes ?? '',
           metadataJson: JSON.stringify(input.metadata ?? {}),
+          scriptId,
+          heading: input.heading ?? null,
+          locationId,
+          shotType: input.shotType ?? null,
+          cameraMovement: input.cameraMovement ?? null,
           createdAt: now,
           updatedAt: now,
         });
@@ -184,6 +242,11 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
           readinessStatus: input.readinessStatus ?? 'draft',
           notes: input.notes ?? '',
           metadata: input.metadata ?? {},
+          scriptId,
+          heading: input.heading ?? null,
+          locationId,
+          shotType: input.shotType ?? null,
+          cameraMovement: input.cameraMovement ?? null,
           createdAt: toIsoTimestamp(now),
           updatedAt: toIsoTimestamp(now),
         };
@@ -204,6 +267,21 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
         if (input.sortOrder !== undefined && input.sortOrder !== scene.sortOrder) {
           assertSortOrderIsFree(options.scenes, tx, scene.episodeId, input.sortOrder, sceneId);
         }
+
+        if (
+          input.scriptId !== undefined &&
+          input.scriptId !== null &&
+          input.scriptId !== scene.scriptId
+        ) {
+          // Привязка сцены — часть сценария, поэтому утверждённая ревизия
+          // остаётся неизменной (ADR-062).
+          assertScriptIsEditable(options, tx, scene, input.scriptId);
+        }
+
+        const nextLocationId =
+          input.locationId === undefined
+            ? undefined
+            : resolveLocationId(options, tx, scene.projectId, input.locationId);
 
         // Фактически записанные метаданные вычисляются один раз: в БД уходит
         // это же значение, и в ответе возвращается оно, а не переданный
@@ -228,6 +306,13 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
             : { readinessStatus: input.readinessStatus }),
           ...(input.notes === undefined ? {} : { notes: input.notes }),
           ...(nextMetadata === undefined ? {} : { metadata: nextMetadata }),
+          ...(input.scriptId === undefined ? {} : { scriptId: input.scriptId }),
+          ...(input.heading === undefined ? {} : { heading: input.heading }),
+          ...(nextLocationId === undefined ? {} : { locationId: nextLocationId }),
+          ...(input.shotType === undefined ? {} : { shotType: input.shotType }),
+          ...(input.cameraMovement === undefined
+            ? {}
+            : { cameraMovement: input.cameraMovement }),
           updatedAt: toIsoTimestamp(now),
         };
 
@@ -242,6 +327,11 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
           'scriptText',
           'readinessStatus',
           'notes',
+          'scriptId',
+          'heading',
+          'locationId',
+          'shotType',
+          'cameraMovement',
         ] as const) {
           if (next[field] !== current[field]) {
             changedFields.push(field);
@@ -264,6 +354,13 @@ export function createSceneService(options: SceneServiceOptions): SceneService {
             : { readinessStatus: input.readinessStatus }),
           ...(input.notes === undefined ? {} : { notes: input.notes }),
           ...(nextMetadata === undefined ? {} : { metadataJson: JSON.stringify(nextMetadata) }),
+          ...(input.scriptId === undefined ? {} : { scriptId: input.scriptId }),
+          ...(input.heading === undefined ? {} : { heading: input.heading }),
+          ...(nextLocationId === undefined ? {} : { locationId: nextLocationId }),
+          ...(input.shotType === undefined ? {} : { shotType: input.shotType }),
+          ...(input.cameraMovement === undefined
+            ? {}
+            : { cameraMovement: input.cameraMovement }),
           updatedAt: now,
         });
 
@@ -632,6 +729,83 @@ function assertSortOrderIsFree(
   }
 }
 
+/**
+ * Определяет сценарий сцены.
+ *
+ * Явно переданный сценарий проверяется и принимается только в статусе
+ * `draft`: утверждённая ревизия неизменна. Не переданный сценарий
+ * определяется активным черновиком эпизода — сценарий покрывает эпизод
+ * целиком, поэтому новая сцена попадает в него сама.
+ */
+function resolveScriptId(
+  options: SceneServiceOptions,
+  executor: TransactionClient,
+  episode: { readonly projectId: string; readonly id: string },
+  requested: string | null | undefined,
+): string | null {
+  if (requested === undefined) {
+    const active = options.scripts.findActiveScriptByEpisode(executor, episode.id);
+    return active !== null && active.status === 'draft' ? active.id : null;
+  }
+  if (requested === null) {
+    return null;
+  }
+  assertScriptIsEditable(options, executor, episode, requested);
+  return requested;
+}
+
+/**
+ * Проверяет, что сцена привязывается к изменяемой ревизии сценария.
+ *
+ * Сценарий другого эпизода или проекта для сцены не существует, поэтому
+ * отказ выглядит как «не найден», а утверждённая ревизия неизменна.
+ */
+function assertScriptIsEditable(
+  options: SceneServiceOptions,
+  executor: TransactionClient,
+  episode: { readonly projectId: string; readonly id: string },
+  scriptId: string,
+): void {
+  const script = options.scripts.findScriptById(executor, scriptId);
+  if (script === null || script.episodeId !== episode.id) {
+    throw new DomainError('EPISODE_SCRIPT_NOT_FOUND');
+  }
+  if (script.projectId !== episode.projectId) {
+    throw new DomainError('CROSS_PROJECT_REFERENCE');
+  }
+  if (script.status !== 'draft') {
+    throw new DomainError('EPISODE_SCRIPT_IMMUTABLE', {
+      message: 'Сценарий утверждён или отправлен на проверку: создайте новую ревизию.',
+      details: { scriptId, status: script.status },
+    });
+  }
+}
+
+/**
+ * Проверяет локацию кадра.
+ *
+ * Локация — элемент каталога проекта: ссылка на локацию другого проекта
+ * запрещена, а отсутствующая локация означает ошибку запроса.
+ */
+function resolveLocationId(
+  options: SceneServiceOptions,
+  executor: TransactionClient,
+  projectId: string,
+  requested: string | null | undefined,
+): string | null {
+  if (requested === undefined || requested === null) {
+    return null;
+  }
+  const location = options.locations.findLocationById(executor, requested);
+  if (location === null) {
+    throw new DomainError('LOCATION_NOT_FOUND');
+  }
+  if (location.projectId !== projectId) {
+    throw new DomainError('CROSS_PROJECT_REFERENCE');
+  }
+  return location.id;
+}
+
 /** Возвращает сцену или отказывает с `404`. */
 function requireScene(
   repository: SceneRepository,
@@ -650,7 +824,7 @@ function requireEpisode(
   repository: EpisodeRepository,
   executor: Parameters<EpisodeRepository['findById']>[0],
   episodeId: string,
-): { readonly projectId: string } {
+): EpisodeRecord {
   const episode = repository.findById(executor, episodeId);
   if (episode === null) {
     throw new DomainError('NOT_FOUND');
@@ -672,6 +846,11 @@ export function toSceneResponse(scene: SceneRecord): SceneResponse {
     readinessStatus: scene.readinessStatus,
     notes: scene.notes,
     metadata: parseJsonObject(scene.metadataJson),
+    scriptId: scene.scriptId,
+    heading: scene.heading,
+    locationId: scene.locationId,
+    shotType: scene.shotType,
+    cameraMovement: scene.cameraMovement,
     createdAt: toIsoTimestamp(scene.createdAt),
     updatedAt: toIsoTimestamp(scene.updatedAt),
   };

@@ -1,12 +1,12 @@
 /**
  * Схема базы данных M&G Studio — единственный источник правды.
  *
- * Соответствие: `docs/DATABASE_SCHEMA.md` §4 (26 таблиц, 268 колонок,
- * 44 nullable, 224 `NOT NULL`, 69 индексов, 42 внешних ключа).
+ * Соответствие: `docs/DATABASE_SCHEMA.md` §4 (29 таблиц, 306 колонок,
+ * 51 nullable, 255 `NOT NULL`, 80 индексов, 53 внешних ключа).
  *
  * Модули сгруппированы по доменам и образуют ациклический граф зависимостей:
  * `project-scope` ← `animation-scope`/`character-scope` ← `content-scope` ←
- * `production-scope`, `deletion-scope` независим. Порядок таблиц внутри модуля
+ * `production-scope`, `deletion-scope` независимы. Порядок таблиц внутри модуля
  * и порядок внешних ключей соответствуют `docs/IMPLEMENTATION_PLAN.md` §9.2.
  */
 import {
@@ -22,11 +22,14 @@ import {
 import {
   assets,
   episodes,
+  episodeScripts,
+  locations,
   sceneAssets,
   sceneCanonicalReferences,
   sceneCharacterProfileReferences,
   sceneCharacters,
   scenes,
+  scriptLines,
 } from './content-scope.js';
 import {
   deletionManifestEntries,
@@ -92,11 +95,14 @@ export const schema = {
   characterProductionProfileVersions,
   assets,
   episodes,
+  locations,
+  episodeScripts,
   scenes,
   sceneCharacters,
   sceneAssets,
   sceneCanonicalReferences,
   sceneCharacterProfileReferences,
+  scriptLines,
   voiceModels,
   jobs,
   jobAttempts,

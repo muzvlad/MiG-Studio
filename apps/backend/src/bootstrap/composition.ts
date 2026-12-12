@@ -131,6 +131,15 @@ import {
 } from '../modules/production/index.js';
 import { createAppSettingsRepository } from '../modules/settings/index.js';
 import {
+  createEpisodeScriptRepository,
+  createLocationRepository,
+  createLocationService,
+  createScriptLineRepository,
+  createStoryboardService,
+  type LocationService,
+  type StoryboardService,
+} from '../modules/script/index.js';
+import {
   createLogPruneRepository,
   createLogRetentionPolicyRepository,
   createLogRetentionService,
@@ -205,6 +214,10 @@ export interface BackendComposition {
   readonly characterProfiles: CharacterProductionService;
   /** Библиотека анимационных клипов: переиспользуемые движения персонажа. */
   readonly animationClips: AnimationClipService;
+  /** Каталог локаций проекта: переиспользуемые места действия. */
+  readonly locations: LocationService;
+  /** Сценарий эпизода, строки сценария и лист кадров раскадровки. */
+  readonly storyboard: StoryboardService;
   /** Каталог материалов проекта: чтение, правка, связи со сценами. */
   readonly assets: AssetService;
   /** Потоковый импорт материалов. */
@@ -263,6 +276,10 @@ export function createBackendComposition(
   const canonicalRepository = createCanonicalRepository();
   const characterProductionRepository = createCharacterProductionRepository();
   const animationClipRepository = createAnimationClipRepository();
+  const locationRepository = createLocationRepository();
+  const episodeScriptRepository = createEpisodeScriptRepository();
+  const scriptLineRepository = createScriptLineRepository();
+  const compositionRepository = createCompositionRepository();
 
   const jobRepository = createJobRepository();
   const jobAttemptRepository = createJobAttemptRepository();
@@ -281,6 +298,10 @@ export function createBackendComposition(
   const assetDeletionHandler = createAssetDeletionHandler({
     assets: assetRepository,
     sceneLinks: assetSceneLinkRepository,
+    locations: {
+      findLocationIdsByBackgroundAsset: (executor, assetId) =>
+        locationRepository.findIdsByBackgroundAsset(executor, assetId),
+    },
     audit,
   });
   const contentDeletionOptions = {
@@ -497,7 +518,7 @@ export function createBackendComposition(
   // Manager со снимком, собранным backend'ом.
   const production = createProductionService({
     client: options.client,
-    compositions: createCompositionRepository(),
+    compositions: compositionRepository,
     scenes: sceneRepository,
     sceneCharacters: sceneCharacterRepository,
     assets: assetRepository,
@@ -526,6 +547,36 @@ export function createBackendComposition(
     audit,
     clock: options.clock,
     storageRoot: options.storageRoot,
+  });
+
+  // Каталог локаций проекта: место действия переиспользуется между эпизодами,
+  // а фон локации — ассет категории `backgrounds` того же проекта.
+  const locations = createLocationService({
+    client: options.client,
+    locations: locationRepository,
+    assets: assetRepository,
+    projects: projectRepository,
+    audit,
+    clock: options.clock,
+  });
+
+  // Сценарий эпизода, строки сценария и лист кадров раскадровки (Stage 16).
+  // Раскадровка — производная модель: сервер собирает её из сцен эпизода,
+  // поэтому отдельного хранилища раскадровки нет.
+  const storyboard = createStoryboardService({
+    client: options.client,
+    scripts: episodeScriptRepository,
+    lines: scriptLineRepository,
+    locations: locationRepository,
+    scenes: sceneRepository,
+    episodes: episodeRepository,
+    sceneCharacters: sceneCharacterRepository,
+    characters: characterRepository,
+    compositions: compositionRepository,
+    production,
+    projects: projectRepository,
+    audit,
+    clock: options.clock,
   });
 
   return {
@@ -604,6 +655,16 @@ export function createBackendComposition(
       canonical: canonicalRepository,
       jobs: jobDependencyRepository,
       projects: projectRepository,
+      scripts: {
+        findScriptById: (executor, scriptId) =>
+          episodeScriptRepository.findById(executor, scriptId),
+        findActiveScriptByEpisode: (executor, episodeId) =>
+          episodeScriptRepository.findActiveByEpisode(executor, episodeId),
+      },
+      locations: {
+        findLocationById: (executor, locationId) =>
+          locationRepository.findById(executor, locationId),
+      },
       audit,
       clock: options.clock,
       deletion: {
@@ -645,6 +706,8 @@ export function createBackendComposition(
     assetImporter,
     deletion: deletionService,
     storageDiagnostics,
+    locations,
+    storyboard,
     animationClips: createAnimationClipService({
       client: options.client,
       clips: animationClipRepository,

@@ -3,8 +3,9 @@
  *
  * Разделы соответствуют рабочему пространству производства (§5.4): обзор,
  * проекты, Bible, персонажи, эпизоды, производственная страница эпизода,
- * материалы, канонические материалы, карантин, задачи и диагностика. Страницы
- * загружаются лениво: первичный экран не тянет код всех разделов.
+ * сценарий и раскадровка, локации, материалы, канонические материалы,
+ * карантин, задачи и диагностика. Страницы загружаются лениво: первичный
+ * экран не тянет код всех разделов.
  */
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 
@@ -53,6 +54,18 @@ const routes: RouteRecordRaw[] = [
     path: '/projects/:projectId/episodes/:episodeId',
     name: 'episode',
     component: () => import('../modules/episodes/EpisodePage.vue'),
+    props: true,
+  },
+  {
+    path: '/projects/:projectId/episodes/:episodeId/storyboard',
+    name: 'storyboard',
+    component: () => import('../modules/storyboard/StoryboardPage.vue'),
+    props: true,
+  },
+  {
+    path: '/projects/:projectId/locations',
+    name: 'locations',
+    component: () => import('../modules/storyboard/LocationsPage.vue'),
     props: true,
   },
   {

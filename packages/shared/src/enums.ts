@@ -163,6 +163,49 @@ export const ANIMATION_INTERPOLATION_VALUES = ['linear', 'step'] as const;
 export type AnimationInterpolation = (typeof ANIMATION_INTERPOLATION_VALUES)[number];
 
 /**
+ * Тип кадра (Stage 16).
+ *
+ * Тип кадра — постановочная характеристика сцены: одна сцена равна одному
+ * кадру, поэтому отдельной таблицы «кадр» нет.
+ */
+export const SHOT_TYPE_VALUES = [
+  'establishing',
+  'wide',
+  'medium',
+  'close',
+  'insert',
+  'over_the_shoulder',
+  'two_shot',
+  'pov',
+] as const;
+export type ShotType = (typeof SHOT_TYPE_VALUES)[number];
+
+/**
+ * Движение камеры (Stage 16).
+ *
+ * `static` — кадр без движения камеры; остальные значения описывают
+ * постановочное движение, а не реализацию рендера.
+ */
+export const CAMERA_MOVEMENT_VALUES = [
+  'static',
+  'pan',
+  'tilt',
+  'dolly',
+  'zoom',
+  'handheld',
+  'crane',
+] as const;
+export type CameraMovement = (typeof CAMERA_MOVEMENT_VALUES)[number];
+
+/**
+ * Вид строки сценария (Stage 16).
+ *
+ * `action` — описание действия в кадре, `dialogue` — реплика персонажа.
+ */
+export const SCRIPT_LINE_KIND_VALUES = ['action', 'dialogue'] as const;
+export type ScriptLineKind = (typeof SCRIPT_LINE_KIND_VALUES)[number];
+
+/**
  * Статус задачи: `jobs.status` (§4.12).
  *
  * `jobs.type` НЕ ограничивается CHECK-constraint'ом: новые worker types должны
@@ -246,6 +289,8 @@ export const AUDIT_ENTITY_TYPE_VALUES = [
   'output_profile',
   'voice_model',
   'animation_clip',
+  'location',
+  'episode_script',
   'deletion_operation',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPE_VALUES)[number];

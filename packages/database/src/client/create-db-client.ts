@@ -12,7 +12,10 @@ import { schema, type DatabaseSchema } from '../schema/index.js';
 export type { DatabaseSchema };
 
 /** Тип DB-клиента Drizzle поверх better-sqlite3 с полной схемой студии. */
-export type DatabaseClient = BetterSQLite3Database<DatabaseSchema>;
+export type DatabaseClient = BetterSQLite3Database<DatabaseSchema> & {
+  /** Исходное соединение better-sqlite3. */
+  readonly $client: Database.Database;
+};
 
 /**
  * Создаёт Drizzle-клиент для открытого соединения.

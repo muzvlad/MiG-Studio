@@ -34,11 +34,14 @@ import {
   dashboardResponseSchema,
   episodeListResponseSchema,
   episodeResponseSchema,
+  episodeScriptResponseSchema,
   healthResponseSchema,
   jobAttemptListResponseSchema,
   jobLogListResponseSchema,
   jobListResponseSchema,
   jobResponseSchema,
+  locationListResponseSchema,
+  locationResponseSchema,
   outputProfileListResponseSchema,
   outputProfileResponseSchema,
   projectListResponseSchema,
@@ -55,7 +58,11 @@ import {
   sceneListResponseSchema,
   sceneRenderResponseSchema,
   sceneResponseSchema,
+  scriptLineListResponseSchema,
+  scriptLineResponseSchema,
+  scriptSyncResponseSchema,
   storageDiagnosticsResponseSchema,
+  storyboardResponseSchema,
   versionResponseSchema,
   integrationListResponseSchema,
   voiceModelListResponseSchema,
@@ -89,12 +96,18 @@ import {
   type DeletionOperationResponse,
   type EpisodeCreateRequest,
   type EpisodeResponse,
+  type EpisodeScriptCreateRequest,
+  type EpisodeScriptResponse,
+  type EpisodeScriptUpdateRequest,
   type EpisodeUpdateRequest,
   type HealthResponse,
   type JobAttemptResponse,
   type JobCreateRequest,
   type JobLogListResponse,
   type JobResponse,
+  type LocationCreateRequest,
+  type LocationResponse,
+  type LocationUpdateRequest,
   type OutputProfileCreateRequest,
   type OutputProfileResponse,
   type OutputProfileUpdateRequest,
@@ -116,7 +129,13 @@ import {
   type SceneRenderResponse,
   type SceneResponse,
   type SceneUpdateRequest,
+  type ScriptLineCreateRequest,
+  type ScriptLineOrderRequest,
+  type ScriptLineResponse,
+  type ScriptLineUpdateRequest,
+  type ScriptSyncResponse,
   type StorageDiagnosticsResponse,
+  type StoryboardResponse,
   type VersionResponse,
   type IntegrationStatusResponse,
   type VoiceModelResponse,
@@ -255,6 +274,69 @@ export interface ApiClient {
   getScene(sceneId: string, signal?: AbortSignal): Promise<SceneResponse>;
   updateScene(sceneId: string, input: SceneUpdateRequest): Promise<SceneResponse>;
   deleteScene(sceneId: string): Promise<void>;
+
+  /** Каталог переиспользуемых мест действия проекта. */
+  listLocations(projectId: string, signal?: AbortSignal): Promise<LocationResponse[]>;
+  /** Создаёт локацию проекта. */
+  createLocation(projectId: string, input: LocationCreateRequest): Promise<LocationResponse>;
+  /** Возвращает локацию проекта. */
+  getLocation(
+    projectId: string,
+    locationId: string,
+    signal?: AbortSignal,
+  ): Promise<LocationResponse>;
+  /** Сохраняет изменения локации; правка доступна только в статусе `draft`. */
+  updateLocation(
+    projectId: string,
+    locationId: string,
+    input: LocationUpdateRequest,
+  ): Promise<LocationResponse>;
+  /** Утверждает локацию. */
+  approveLocation(projectId: string, locationId: string): Promise<LocationResponse>;
+  /** Архивирует локацию, освобождая её название. */
+  archiveLocation(projectId: string, locationId: string): Promise<LocationResponse>;
+
+  /** Активный сценарий эпизода; `null` — сценария ещё нет. */
+  getEpisodeScript(episodeId: string, signal?: AbortSignal): Promise<EpisodeScriptResponse | null>;
+  /** Создаёт ревизию сценария эпизода. */
+  createEpisodeScript(
+    episodeId: string,
+    input: EpisodeScriptCreateRequest,
+  ): Promise<EpisodeScriptResponse>;
+  /** Сохраняет изменения сценария; правка доступна только в статусе `draft`. */
+  updateEpisodeScript(
+    episodeId: string,
+    input: EpisodeScriptUpdateRequest,
+  ): Promise<EpisodeScriptResponse>;
+  /** Отправляет сценарий на проверку. */
+  submitEpisodeScript(episodeId: string): Promise<EpisodeScriptResponse>;
+  /** Утверждает сценарий. */
+  approveEpisodeScript(episodeId: string): Promise<EpisodeScriptResponse>;
+  /** Архивирует сценарий. */
+  archiveEpisodeScript(episodeId: string): Promise<EpisodeScriptResponse>;
+
+  /** Строки сценария сцены. */
+  listScriptLines(sceneId: string, signal?: AbortSignal): Promise<ScriptLineResponse[]>;
+  /** Добавляет строку сценария в сцену. */
+  createScriptLine(sceneId: string, input: ScriptLineCreateRequest): Promise<ScriptLineResponse>;
+  /** Сохраняет изменения строки сценария. */
+  updateScriptLine(
+    sceneId: string,
+    lineId: string,
+    input: ScriptLineUpdateRequest,
+  ): Promise<ScriptLineResponse>;
+  /** Переставляет строки сценария: передаётся полный порядок. */
+  reorderScriptLines(
+    sceneId: string,
+    input: ScriptLineOrderRequest,
+  ): Promise<ScriptLineResponse[]>;
+  /** Удаляет строку сценария. */
+  deleteScriptLine(sceneId: string, lineId: string): Promise<void>;
+
+  /** Лист кадров раскадровки эпизода. */
+  getStoryboard(episodeId: string, signal?: AbortSignal): Promise<StoryboardResponse>;
+  /** Переносит реплики сценария в постановку сцены. */
+  syncSceneScript(sceneId: string): Promise<ScriptSyncResponse>;
 
   /** Персонажи, участвующие в сцене. */
   listSceneCharacters(sceneId: string, signal?: AbortSignal): Promise<SceneCharacterResponse[]>;
@@ -729,6 +811,142 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     deleteScene: async (sceneId) => {
       await request('DELETE', `/api/v1/scenes/${encodeURIComponent(sceneId)}`, z.unknown());
     },
+
+    listLocations: (projectId, signal) =>
+      request(
+        'GET',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/locations`,
+        locationListResponseSchema,
+        undefined,
+        signal,
+      ),
+    createLocation: (projectId, input) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/locations`,
+        locationResponseSchema,
+        input,
+      ),
+    getLocation: (projectId, locationId, signal) =>
+      request(
+        'GET',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/locations/${encodeURIComponent(locationId)}`,
+        locationResponseSchema,
+        undefined,
+        signal,
+      ),
+    updateLocation: (projectId, locationId, input) =>
+      request(
+        'PUT',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/locations/${encodeURIComponent(locationId)}`,
+        locationResponseSchema,
+        input,
+      ),
+    approveLocation: (projectId, locationId) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/locations/${encodeURIComponent(locationId)}/approve`,
+        locationResponseSchema,
+      ),
+    archiveLocation: (projectId, locationId) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/locations/${encodeURIComponent(locationId)}/archive`,
+        locationResponseSchema,
+      ),
+
+    getEpisodeScript: (episodeId, signal) =>
+      request(
+        'GET',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/script`,
+        episodeScriptResponseSchema.nullable(),
+        undefined,
+        signal,
+      ),
+    createEpisodeScript: (episodeId, input) =>
+      request(
+        'POST',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/script`,
+        episodeScriptResponseSchema,
+        input,
+      ),
+    updateEpisodeScript: (episodeId, input) =>
+      request(
+        'PUT',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/script`,
+        episodeScriptResponseSchema,
+        input,
+      ),
+    submitEpisodeScript: (episodeId) =>
+      request(
+        'POST',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/script/submit`,
+        episodeScriptResponseSchema,
+      ),
+    approveEpisodeScript: (episodeId) =>
+      request(
+        'POST',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/script/approve`,
+        episodeScriptResponseSchema,
+      ),
+    archiveEpisodeScript: (episodeId) =>
+      request(
+        'POST',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/script/archive`,
+        episodeScriptResponseSchema,
+      ),
+
+    listScriptLines: (sceneId, signal) =>
+      request(
+        'GET',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/script-lines`,
+        scriptLineListResponseSchema,
+        undefined,
+        signal,
+      ),
+    createScriptLine: (sceneId, input) =>
+      request(
+        'POST',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/script-lines`,
+        scriptLineResponseSchema,
+        input,
+      ),
+    updateScriptLine: (sceneId, lineId, input) =>
+      request(
+        'PUT',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/script-lines/${encodeURIComponent(lineId)}`,
+        scriptLineResponseSchema,
+        input,
+      ),
+    reorderScriptLines: (sceneId, input) =>
+      request(
+        'PUT',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/script-lines/order`,
+        scriptLineListResponseSchema,
+        input,
+      ),
+    deleteScriptLine: async (sceneId, lineId) => {
+      await request(
+        'DELETE',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/script-lines/${encodeURIComponent(lineId)}`,
+        z.unknown(),
+      );
+    },
+
+    getStoryboard: (episodeId, signal) =>
+      request(
+        'GET',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/storyboard`,
+        storyboardResponseSchema,
+        undefined,
+        signal,
+      ),
+    syncSceneScript: (sceneId) =>
+      request(
+        'POST',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/script/sync`,
+        scriptSyncResponseSchema,
+      ),
 
     listSceneCharacters: async (sceneId, signal) => {
       const envelope = await request(

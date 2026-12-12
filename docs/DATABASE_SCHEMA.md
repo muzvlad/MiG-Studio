@@ -70,7 +70,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 `Null = no` **не означает** «поле необязательное в домене». Доменная необязательность выражается пустым значением (`''`, `{}`, `0`) там, где поле не может быть `NULL`. Обратное тоже верно: текстовое правило «nullable» в поле с `Null = no` — это противоречие, а не описание «пустого значения по соглашению». Противоречие устраняется в пользу одного канонического значения, а не добавлением оговорок.
 
-Правила, обязательные для всех 26 таблиц:
+Правила, обязательные для всех 29 таблиц:
 
 1. У каждой колонки ровно одно каноническое значение nullability, и оно совпадает с текстовым правилом в той же строке таблицы.
 2. Nullable-колонка всегда объясняет, что означает `NULL` и почему `NULL` нельзя заменить пустым значением.
@@ -81,7 +81,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 #### 2.5.1. Реестр nullable-полей
 
-Полный список колонок, допускающих `NULL`: 43 колонки из 271. Остальные 228 колонок 26 таблиц объявлены `NOT NULL`.
+Полный список колонок, допускающих `NULL`: 53 колонки из 305. Остальные 252 колонки 29 таблиц объявлены `NOT NULL`.
 
 | Таблица | Колонка | Что означает `NULL` | Почему нельзя заменить пустым значением |
 |---|---|---|---|
@@ -128,6 +128,16 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 | `job_attempts` | `result_manifest_json` | результат ещё не заявлен к публикации: durable-манифест публикации не создан | манифест появляется только в момент захвата публикации; пустой JSON означал бы «результата нет», что неоднозначно по отношению к результату без файлов |
 | `deletion_manifest_entries` | `moved_at` | файл ещё не перемещён в карантин | перемещение — событие с собственным временем |
 | `deletion_manifest_entries` | `verified_at` | checksum в карантине ещё не подтверждён | проверка — событие |
+| `episode_scripts` | `submitted_at` | сценарий ни разу не был отправлен на проверку | отправка на проверку — событие с собственным временем; `0` был бы ложным временем |
+| `episode_scripts` | `approved_at` | сценарий ни разу не был утверждён | утверждение — событие с собственным временем; `0` был бы ложным временем |
+| `episode_scripts` | `archived_at` | сценарий не архивирован | архивирование — событие с собственным временем; `0` был бы ложным временем |
+| `locations` | `background_asset_id` | фон локации ещё не выбран | пустая строка означала бы «фон есть, но неизвестно какой», а это неоднозначно; выбранный фон выражается ссылкой на ассет категории `backgrounds` |
+| `scenes` | `script_id` | сцена не входит ни в одну ревизию сценария | сценарий покрывает эпизод целиком, поэтому пустая строка означала бы «сцена вне сценария» без указания ревизии; привязка выражается ссылкой на `episode_scripts` |
+| `scenes` | `heading` | slug line кадра не задан | slug line — режиссёрская пометка, а не часть идентичности сцены; пустая строка означала бы «слот без названия», что совпадает с отсутствием пометки |
+| `scenes` | `location_id` | место действия кадра не определено | сцена может существовать до постановки; привязка выражается ссылкой на `locations` |
+| `scenes` | `shot_type` | тип кадра не определён | тип кадра — атрибут постановки, а не идентичность сцены; пустая строка была бы недопустимым значением allowlist |
+| `scenes` | `camera_movement` | движение камеры не определено | движение камеры — атрибут постановки; пустая строка была бы недопустимым значением allowlist |
+| `script_lines` | `character_id` | строка описывает действие, а не реплику | для `action` персонажа нет по определению, поэтому `NULL` означает ровно одно состояние — «строка не реплика»; для `dialogue` персонаж обязателен |
 
 Поля, которые доменно необязательны, но объявлены `NOT NULL`, используют пустое значение по соглашению: `characters.age`, `characters.height`, `characters.description`, `characters.appearance_features`, `characters.personality_features`, `characters.speech_style`, `projects.description`, `episodes.description`, `scenes.description`, `scenes.script_text`, `scenes.notes`, `assets.description`, `canonical_assets.description`, `project_bible` JSON-секции, `jobs.input_json`, `job_logs.message`. Для них пустое значение означает «не задано» и документируется в правиле колонки.
 
@@ -156,6 +166,13 @@ erDiagram
     scenes ||--o{ scene_character_profile_references : locks
     character_production_profile_versions ||--o{ scene_character_profile_references : snapshots
     projects ||--o{ animation_clips : owns
+    projects ||--o{ locations : owns
+    projects ||--o{ episode_scripts : owns
+    episodes ||--o{ episode_scripts : scripted
+    episode_scripts ||--o{ scenes : covers
+    locations ||--o{ scenes : stages
+    scenes ||--o{ script_lines : contains
+    characters ||--o{ script_lines : speaks
     characters ||--o{ canonical_assets : describes
     canonical_assets ||--o{ canonical_asset_versions : versions
     canonical_asset_versions ||--o| assets : cataloged
@@ -208,9 +225,12 @@ erDiagram
 23. `character_production_profiles`;
 24. `character_production_profile_versions`;
 25. `scene_character_profile_references`;
-26. `animation_clips`.
+26. `animation_clips`;
+27. `locations`;
+28. `episode_scripts`;
+29. `script_lines`.
 
-Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Таблица `animation_clips` хранит библиотеку переиспользуемых движений персонажа: документ клипа с дорожками по семантическим ролям костей и lifecycle утверждения (ADR-061). Они не меняют требование хранения файлов вне БД.
+Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Таблица `animation_clips` хранит библиотеку переиспользуемых движений персонажа: документ клипа с дорожками по семантическим ролям костей и lifecycle утверждения (ADR-061). Таблица `locations` хранит переиспользуемые места действия проекта с фоном из каталога материалов, `episode_scripts` — ревизии сценария эпизода, а `script_lines` — реплики и действия сценария внутри сцены (ADR-062). Они не меняют требование хранения файлов вне БД.
 
 ## 4. Таблицы
 
@@ -656,6 +676,11 @@ Composite FK на `episodes` запрещает связать asset с эпиз
 | `readiness_status` | TEXT | no | `draft`, `ready_for_assets`, `ready_for_animation`, `ready_for_render`, `approved` |
 | `notes` | TEXT | no | default `''` |
 | `metadata_json` | TEXT | no | JSON object |
+| `script_id` | TEXT | yes | NULL = сцена вне ревизии сценария; иначе composite FK (`project_id`, `script_id`) → `episode_scripts(project_id, id)`, `ON DELETE NO ACTION` |
+| `heading` | TEXT | yes | NULL = slug line не задан; иначе до 500 символов |
+| `location_id` | TEXT | yes | NULL = место действия не определено; иначе composite FK (`project_id`, `location_id`) → `locations(project_id, id)`, `ON DELETE NO ACTION` |
+| `shot_type` | TEXT | yes | NULL = тип кадра не определён; иначе `establishing`, `wide`, `medium`, `close`, `insert`, `over_the_shoulder`, `two_shot`, `pov` |
+| `camera_movement` | TEXT | yes | NULL = движение камеры не определено; иначе `static`, `pan`, `tilt`, `dolly`, `zoom`, `handheld`, `crane` |
 | `created_at` | INTEGER | no | UTC ms |
 | `updated_at` | INTEGER | no | UTC ms |
 
@@ -663,11 +688,15 @@ Composite FK на `episodes` запрещает связать asset с эпиз
 
 - unique `uq_scenes_episode_order` (`episode_id`, `sort_order`);
 - unique `uq_scenes_project_id` (`project_id`, `id`) — требуется для composite FK из `scene_characters` и `scene_assets`;
-- `idx_scenes_episode_readiness` (`episode_id`, `readiness_status`).
+- `idx_scenes_episode_readiness` (`episode_id`, `readiness_status`);
+- `idx_scenes_script` (`script_id`);
+- `idx_scenes_location` (`location_id`).
 
 Колонка `project_id` — denormalized scope key сцены (ADR-033). Composite FK гарантирует, что сцена принадлежит проекту своего эпизода: связать сцену с эпизодом другого проекта невозможно на уровне БД. Значение `project_id` записывается сервисом при создании сцены в той же транзакции, что и `episode_id`, и копируется из эпизода.
 
 Список персонажей и ассетов не хранится JSON: для него используются join-таблицы.
+
+Пять новых колонок описывают кадр (ADR-062). Сцена остаётся единицей рендера: отдельной таблицы «кадр» нет, иначе появились бы две сущности с одним и тем же смыслом. Длительность кадра — существующая `duration_seconds`, поэтому хронометраж кадра не имеет двух источников правды. `script_id` и `location_id` ссылаются на строки другого проекта через composite FK с `ON DELETE NO ACTION`: правило проверяется в конце выражения, поэтому каскадное удаление проекта не ломается.
 
 ### 4.9. `scene_characters`
 
@@ -886,7 +915,7 @@ remotion
 | `project_id` | TEXT | yes | NULL = действие не относится к проекту; иначе FK → `projects.id`, `ON DELETE SET NULL` |
 | `actor` | TEXT | no | `local_user` или integration key |
 | `action` | TEXT | no | machine-readable action |
-| `entity_type` | TEXT | no | `project`, `character`, `canonical_asset`, `canonical_asset_version`, `asset`, `episode`, `scene`, `job`, `settings`, `production_settings`, `output_profile`, `voice_model`, `deletion_operation` |
+| `entity_type` | TEXT | no | `project`, `character`, `canonical_asset`, `canonical_asset_version`, `asset`, `episode`, `scene`, `job`, `settings`, `production_settings`, `output_profile`, `voice_model`, `animation_clip`, `location`, `episode_script`, `deletion_operation` |
 | `entity_id` | TEXT | yes | NULL = действие относится к глобальной сущности без ID; иначе ID без polymorphic FK |
 | `summary` | TEXT | no | user-safe summary |
 | `details_json` | TEXT | no | JSON object без секретов и абсолютных path |
@@ -1364,6 +1393,87 @@ PK: (`scene_id`, `character_id`).
 
 Документ клипа иммутабелен после отправки на проверку: правка доступна только `draft`. Проверку доменных правил документа (порядок ключевых кадров, границы времени, уникальность ролей) выполняет сервис библиотеки — сама БД проверяет только форму (`json_valid`) и статус.
 
+### 4.27. `locations`
+
+Переиспользуемое место действия проекта. Локация принадлежит проекту, а не эпизоду: «комната Геры» из первого эпизода и из второго — одна и та же строка (ADR-062).
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK |
+| `project_id` | TEXT | no | scope key; FK → `projects.id`, `ON DELETE CASCADE` |
+| `name` | TEXT | no | название места; уникально среди неархивированных локаций проекта |
+| `description` | TEXT | no | default `''`, максимум 10000 |
+| `background_asset_id` | TEXT | yes | NULL = фон не выбран; иначе composite FK (`project_id`, `background_asset_id`) → `assets(project_id, id)`, `ON DELETE NO ACTION` |
+| `status` | TEXT | no | `draft` → `approved` → `archived` |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; `updated_at >= created_at` |
+
+Индексы:
+
+- unique `uq_locations_project_id` (`project_id`, `id`) — требуется для composite FK из `scenes`;
+- unique `uq_locations_active_name` (`project_id`, `name`) — `WHERE status != 'archived'`: архивирование освобождает название;
+- `idx_locations_project_status` (`project_id`, `status`).
+
+Фон локации — ассет категории `backgrounds` того же проекта. Проверку категории и проекта выполняет доменный сервис (`LOCATION_INVALID`), composite FK гарантирует только границу проекта. `ON DELETE NO ACTION` запрещает удалить фон, пока он используется: удаление ассета выполняется через карантин, а preflight отказывает с `DELETE_TARGET_IN_USE`.
+
+Удаления локации нет: она архивируется, чтобы история сцен сохраняла место действия.
+
+### 4.28. `episode_scripts`
+
+Сценарий эпизода — ревизия текстового слоя (ADR-062).
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK |
+| `project_id` | TEXT | no | scope key; composite FK (`project_id`, `episode_id`) → `episodes(project_id, id)`, `ON DELETE CASCADE` |
+| `episode_id` | TEXT | no | FK → `episodes.id`, `ON DELETE CASCADE` |
+| `title` | TEXT | no | 1–200 символов |
+| `logline` | TEXT | no | default `''`, максимум 2000 |
+| `synopsis` | TEXT | no | default `''`, максимум 20000 |
+| `status` | TEXT | no | `draft` → `pending_approval` → `approved` → `archived` |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; `updated_at >= created_at` |
+| `submitted_at` | INTEGER | yes | сценарий ни разу не был отправлен на проверку |
+| `approved_at` | INTEGER | yes | сценарий ни разу не был утверждён |
+| `archived_at` | INTEGER | yes | сценарий не архивирован |
+
+Индексы:
+
+- unique `uq_episode_scripts_project_id` (`project_id`, `id`) — требуется для composite FK из `scenes`;
+- unique `uq_episode_scripts_active` (`episode_id`) — `WHERE status in ('draft', 'pending_approval')`: сценарий в работе один на эпизод;
+- unique `uq_episode_scripts_approved` (`episode_id`) — `WHERE status = 'approved'`: не более одного утверждённого сценария на эпизод;
+- `idx_episode_scripts_project_status` (`project_id`, `status`).
+
+Правка доступна только в статусе `draft`: утверждённый сценарий — база производства. Чтобы продолжить работу, создаётся новая ревизия: прежний сценарий архивируется, создаётся черновик, и все сцены эпизода переходят в него — сценарий покрывает эпизод целиком, а не выборочные сцены.
+
+Удаления сценария нет: пользовательские данные не удаляются.
+
+### 4.29. `script_lines`
+
+Реплики и действия сценария внутри сцены (ADR-062).
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK |
+| `project_id` | TEXT | no | scope key; composite FK (`project_id`, `scene_id`) → `scenes(project_id, id)`, `ON DELETE CASCADE` |
+| `scene_id` | TEXT | no | FK → `scenes.id`, `ON DELETE CASCADE` |
+| `sort_order` | INTEGER | no | `>= 0`; непрерывный порядок внутри сцены |
+| `kind` | TEXT | no | `action` (описание действия) или `dialogue` (реплика) |
+| `character_id` | TEXT | yes | NULL обязателен для `action`; иначе composite FK (`project_id`, `character_id`) → `characters(project_id, id)`, `ON DELETE NO ACTION` |
+| `text` | TEXT | no | текст строки, 1–4000 символов |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; `updated_at >= created_at` |
+
+Индексы:
+
+- unique `uq_script_lines_scene_order` (`scene_id`, `sort_order`) — порядок строк сцены непрерывен и однозначен;
+- `idx_script_lines_scene` (`scene_id`);
+- `idx_script_lines_character` (`character_id`).
+
+Перестановка строк — отдельная операция с полным списком идентификаторов: порядок переписывается целиком, поэтому он всегда непрерывный. Проверку «реплика принадлежит персонажу» и «действие не принадлежит персонажу» выполняет доменный сервис (`SCRIPT_LINE_INVALID`): CHECK-constraint на разные значения `character_id` для разных `kind` в SQLite не выражается.
+
+Строка принадлежит сцене, а не документу: реплики, actions и их порядок живут рядом с кадром, которому они относятся.
+
 ## 5. Политика удаления
 
 | Удаляемая сущность | Связанные записи | Поведение |
@@ -1749,8 +1859,9 @@ WHERE id = ? AND state = 'metadata_deleted';
 | `0000_foundation` | все 22 таблицы базовой схемы, indexes, checks, foreign keys, triggers |
 | `0001_character_production_profile` | `character_production_profiles`, `character_production_profile_versions`, `scene_character_profile_references` и их индексы (ADR-060) |
 | `0002_animation_clips` | `animation_clips` и его индексы; пересборка `audit_logs` под `entity_type = 'animation_clip'` (ADR-061) |
-| `0003_storage_refs` | только если потребуется нормализовать path representation |
-| `0004_indexes` | дополнительные FTS/performance indexes после профилирования |
+| `0003_script_storyboard` | `episode_scripts`, `script_lines`, `locations` и их индексы; пять новых колонок `scenes`; пересборка `audit_logs` под `entity_type = 'location' | 'episode_script'` (ADR-062) |
+| `0004_storage_refs` | только если потребуется нормализовать path representation |
+| `0005_indexes` | дополнительные FTS/performance indexes после профилирования |
 
 `projects` хранит только identity, description и status. Production settings хранятся исключительно в `production_settings`, выходные форматы — в `output_profiles`, а `project_bible` содержит только творческие разделы: двух authoritative sources на один домен не возникает. Секция `production_rules_json` в первой миграции отсутствует; если схема уже была создана в промежуточной версии студии, перенос выполняется отдельной expand/migrate миграцией до удаления старой колонки.
 
@@ -1759,6 +1870,8 @@ WHERE id = ? AND state = 'metadata_deleted';
 Вторая миграция `0001_character_production_profile` добавляет три таблицы производственного профиля персонажа (§4.23–§4.25) и не изменяет уже применённую `0000_foundation`: первая миграция остаётся неизменной, чтобы базы, обновлённые с промежуточной версии студии, поднимались обычным шагом forward.
 
 Третья миграция `0002_animation_clips` добавляет таблицу библиотеки анимационных клипов (§4.26) и пересобирает `audit_logs`, чтобы журнал принимал `entity_type = 'animation_clip'`. Пересборка таблицы внутри миграции — единственный способ изменить CHECK-ограничение типа `entity_type` в SQLite: ALTER-конструкции для CHECK в SQLite не существует. Данные журнала при пересборке сохраняются, а ранее применённые миграции не редактируются: их хеш фиксируется в `__drizzle_migrations`.
+
+Четвёртая миграция `0003_script_storyboard` добавляет таблицы сценария эпизода, строк сценария и локаций (§4.27–§4.29), пять новых колонок `scenes` (§4.8) и пересобирает `audit_logs`, чтобы журнал принимал `entity_type = 'location' | 'episode_script'`. Пересборка `scenes` выполняется по той же причине, что и пересборка `audit_logs`: новые CHECK-ограничения на `shot_type` и `camera_movement` нельзя добавить через ALTER в SQLite. Миграция отключает `PRAGMA foreign_keys` вне транзакции на время пересборки: внутри транзакции `DROP TABLE` неявно удаляет строки зависимых таблиц, что стёрло бы строки `script_lines` и `locations`. После миграции выполняется `PRAGMA foreign_key_check` — пустой результат подтверждает целостность ссылок.
 
 Проверка логики схемы выполняется до создания миграций: порядок операций в approval, поведение composite foreign keys при попытке связать сущности разных проектов и правила уникальности `voice_models`/`output_profiles` проверяются исполняемой проверкой в in-memory SQLite (без установки пакетов и без создания файлов проекта).
 

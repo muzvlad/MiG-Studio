@@ -116,6 +116,13 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   ANIMATION_CLIP_IMMUTABLE: 'Изменить можно только черновик анимационного клипа.',
   ANIMATION_CLIP_NOT_APPROVABLE:
     'Действие с анимационным клипом недоступно в его текущем статусе.',
+  LOCATION_NOT_FOUND: 'Локация не найдена.',
+  LOCATION_INVALID: 'Локация нарушает доменные правила каталога.',
+  EPISODE_SCRIPT_NOT_FOUND: 'Сценарий эпизода не найден.',
+  EPISODE_SCRIPT_IMMUTABLE: 'Изменить можно только черновик сценария.',
+  EPISODE_SCRIPT_NOT_APPROVABLE:
+    'Действие со сценарием недоступно в его текущем статусе.',
+  SCRIPT_LINE_INVALID: 'Строка сценария нарушает доменные правила.',
   TTS_ENGINE_UNAVAILABLE: 'Локальный синтезатор речи недоступен.',
   TTS_GENERATION_FAILED: 'Не удалось сгенерировать голос реплики.',
   RENDER_ENGINE_UNAVAILABLE: 'FFmpeg недоступен: рендер сцены невозможен.',

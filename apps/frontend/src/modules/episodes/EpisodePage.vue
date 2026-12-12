@@ -479,7 +479,15 @@ onBeforeUnmount(stopPolling);
     <div class="studio-panel">
       <div class="studio-panel__header">
         <h2 class="studio-panel__title">Сцены эпизода</h2>
-        <button class="studio-button" type="button" @click="reload">Обновить</button>
+        <div class="episode__row-actions">
+          <RouterLink
+            class="studio-button"
+            :to="`/projects/${projectId}/episodes/${episodeId}/storyboard`"
+          >
+            Сценарий и раскадровка
+          </RouterLink>
+          <button class="studio-button" type="button" @click="reload">Обновить</button>
+        </div>
       </div>
 
       <div class="studio-panel__body">

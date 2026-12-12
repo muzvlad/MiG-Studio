@@ -828,7 +828,7 @@ sequenceDiagram
 
 Схема создаётся **одной целостной миграцией** `0000_foundation`, включающей все 22 таблицы, индексы, checks, foreign keys и triggers. Это не выбор этого плана, а принятое решение `docs/DATABASE_SCHEMA.md` §7.1: «Расхождение между описанной и фактической схемой недопустимо», состав схемы проверяется миграционным тестом.
 
-Уточнение 12.12.2026 (этап 14 «Character Production Profile», ADR-060): базовая миграция `0000_foundation` не редактировалась — её хеш фиксируется в `__drizzle_migrations`, поэтому изменение схемы оформлено отдельной миграцией `0001_character_production_profile` (+3 таблицы, +21 колонка). Уточнение 12.12.2026 (этап 15 «Animation Library and Multi-Layer Render», ADR-061): анимационная библиотека добавлена отдельной миграцией `0002_animation_clips` (+1 таблица, +14 колонок, пересборка `audit_logs` под `entity_type = 'animation_clip'`); ранее применённые миграции не редактировались. Итоговая схема — 26 таблиц, 271 колонка (43 nullable, 228 `NOT NULL`), 70 индексов, 42 внешних ключа, 9 триггеров; `schemaVersion` равен `0002_animation_clips`. Правило «одна миграция на Foundation» относится к этапу 2 и не запрещает отдельную миграцию для новой доменной сущности.
+Уточнение 12.12.2026 (этап 14 «Character Production Profile», ADR-060): базовая миграция `0000_foundation` не редактировалась — её хеш фиксируется в `__drizzle_migrations`, поэтому изменение схемы оформлено отдельной миграцией `0001_character_production_profile` (+3 таблицы, +21 колонка). Уточнение 12.12.2026 (этап 15 «Animation Library and Multi-Layer Render», ADR-061): анимационная библиотека добавлена отдельной миграцией `0002_animation_clips` (+1 таблица, +14 колонок, пересборка `audit_logs` под `entity_type = 'animation_clip'`); ранее применённые миграции не редактировались. Уточнение 12.12.2026 (этап 16 «Script and Storyboard», ADR-062): сценарий, строки сценария и локации добавлены отдельной миграцией `0003_script_storyboard` (+3 таблицы, +5 колонок `scenes`, пересборка `scenes` и `audit_logs` под `entity_type = 'location' | 'episode_script'`); пересборка выполняется с отключённым `PRAGMA foreign_keys` вне транзакции, иначе неявный `DELETE FROM` при `DROP TABLE` стёр бы строки зависимых таблиц, а после миграции выполняется `PRAGMA foreign_key_check`. Итоговая схема — 29 таблиц, 305 колонок (53 nullable, 252 `NOT NULL`), 82 индекса, 49 внешних ключей, 9 триггеров; `schemaVersion` равен `0003_script_storyboard`. Правило «одна миграция на Foundation» относится к этапу 2 и не запрещает отдельную миграцию для новой доменной сущности.
 
 Следствие: порядок внедрения **таблиц** в разные миграции не разбивается. Вместо этого разделены две вещи:
 
@@ -881,8 +881,9 @@ sequenceDiagram
 | `0000_foundation` | этап 2 | все 22 таблицы, indexes, checks, foreign keys, triggers |
 | `0001_character_production_profile` | этап 14 | производственный профиль персонажа: 3 таблицы, indexes, checks, composite foreign keys (ADR-060) |
 | `0002_animation_clips` | этап 15 | библиотека анимационных клипов: 1 таблица, partial unique indexes, пересборка `audit_logs` под `entity_type = 'animation_clip'` (ADR-061) |
-| `0003_storage_refs` | только при необходимости | нормализация представления путей, если появится обоснованная потребность; до этого — не создаётся |
-| `0004_indexes` | после профилирования | дополнительные FTS/performance indexes; FTS5 отложен решением `docs/ROADMAP.md` §11 |
+| `0003_script_storyboard` | этап 16 | сценарий эпизода, строки сценария и локации: 3 таблицы, 5 колонок `scenes`, partial unique indexes, composite foreign keys, пересборка `scenes` и `audit_logs` под `entity_type = 'location' | 'episode_script'` (ADR-062) |
+| `0004_storage_refs` | только при необходимости | нормализация представления путей, если появится обоснованная потребность; до этого — не создаётся |
+| `0005_indexes` | после профилирования | дополнительные FTS/performance indexes; FTS5 отложен решением `docs/ROADMAP.md` §11 |
 
 Правила применения:
 

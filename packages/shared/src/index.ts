@@ -31,6 +31,7 @@ export {
   APPROVAL_STATUS_VALUES,
   ASSET_CATEGORY_VALUES,
   AUDIT_ENTITY_TYPE_VALUES,
+  CAMERA_MOVEMENT_VALUES,
   CANONICAL_KIND_VALUES,
   COMMERCIAL_USE_STATUS_VALUES,
   DELETION_ENTITY_TYPE_VALUES,
@@ -55,6 +56,8 @@ export {
   SCENE_ANIMATION_VALUES,
   SCENE_LAYER_KIND_VALUES,
   SCENE_READINESS_STATUS_VALUES,
+  SCRIPT_LINE_KIND_VALUES,
+  SHOT_TYPE_VALUES,
   SUBTITLE_MODE_VALUES,
   VOICE_MODEL_PROVIDER_VALUES,
   VOICE_MODEL_STATUS_VALUES,
@@ -113,6 +116,7 @@ export type {
   ApprovalStatus,
   AssetCategory,
   AuditEntityType,
+  CameraMovement,
   CanonicalKind,
   CommercialUseStatus,
   DeletionEntityType,
@@ -137,7 +141,26 @@ export type {
   SceneAnimation,
   SceneLayerKind,
   SceneReadinessStatus,
+  ScriptLineKind,
+  ShotType,
   SubtitleMode,
   VoiceModelProvider,
   VoiceModelStatus,
 } from './enums.js';
+
+export type {
+  ScriptLineTimingInput,
+  StoryboardShotTiming,
+  StoryboardShotTimingInput,
+} from './storyboard.js';
+
+export {
+  computeShotOverflowMs,
+  computeStoryboardTiming,
+  estimateDialogueDurationMs,
+  estimateSpeechDurationMs,
+  SPEECH_CHARS_PER_SECOND,
+  SPEECH_LINE_PAUSE_MS,
+  SPEECH_MIN_LINE_MS,
+  sumShotDurationMs,
+} from './storyboard.js';

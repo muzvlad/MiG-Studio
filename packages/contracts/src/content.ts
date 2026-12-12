@@ -10,10 +10,12 @@ import { z } from 'zod';
 
 import {
   APPROVAL_STATUS_VALUES,
+  CAMERA_MOVEMENT_VALUES,
   CANONICAL_KIND_VALUES,
   EPISODE_STATUS_VALUES,
   OUTPUT_PROFILE_ROLE_VALUES,
   SCENE_READINESS_STATUS_VALUES,
+  SHOT_TYPE_VALUES,
 } from '@mig-studio/shared';
 
 /** Тело создания персонажа. */
@@ -144,6 +146,16 @@ export const sceneCreateRequestSchema = z.object({
   readinessStatus: z.enum(SCENE_READINESS_STATUS_VALUES).optional(),
   notes: z.string().max(20_000).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  /** Сценарий (ревизия), которому принадлежит сцена. */
+  scriptId: z.uuid().nullable().optional(),
+  /** Slug line кадра: «ИНТ. КОМНАТА — ДЕНЬ». */
+  heading: z.string().max(500).nullable().optional(),
+  /** Локация, в которой снимается кадр. */
+  locationId: z.uuid().nullable().optional(),
+  /** Тип кадра. */
+  shotType: z.enum(SHOT_TYPE_VALUES).nullable().optional(),
+  /** Движение камеры. */
+  cameraMovement: z.enum(CAMERA_MOVEMENT_VALUES).nullable().optional(),
 });
 
 /** Тело создания сцены. */
@@ -160,6 +172,16 @@ export const sceneUpdateRequestSchema = z
     readinessStatus: z.enum(SCENE_READINESS_STATUS_VALUES).optional(),
     notes: z.string().max(20_000).optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
+    /** Сценарий (ревизия), которому принадлежит сцена. */
+    scriptId: z.uuid().nullable().optional(),
+    /** Slug line кадра: «ИНТ. КОМНАТА — ДЕНЬ». */
+    heading: z.string().max(500).nullable().optional(),
+    /** Локация, в которой снимается кадр. */
+    locationId: z.uuid().nullable().optional(),
+    /** Тип кадра. */
+    shotType: z.enum(SHOT_TYPE_VALUES).nullable().optional(),
+    /** Движение камеры. */
+    cameraMovement: z.enum(CAMERA_MOVEMENT_VALUES).nullable().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, {
     message: 'Не передано ни одно поле для обновления.',
@@ -181,6 +203,16 @@ export const sceneResponseSchema = z.object({
   readinessStatus: z.enum(SCENE_READINESS_STATUS_VALUES),
   notes: z.string(),
   metadata: z.record(z.string(), z.unknown()),
+  /** Сценарий (ревизия), которому принадлежит сцена. */
+  scriptId: z.string().nullable(),
+  /** Slug line кадра. */
+  heading: z.string().nullable(),
+  /** Локация кадра. */
+  locationId: z.string().nullable(),
+  /** Тип кадра. */
+  shotType: z.enum(SHOT_TYPE_VALUES).nullable(),
+  /** Движение камеры. */
+  cameraMovement: z.enum(CAMERA_MOVEMENT_VALUES).nullable(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });

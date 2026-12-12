@@ -30,6 +30,7 @@ import { registerJobRoutes } from '../modules/jobs/index.js';
 import { registerIntegrationRoutes, registerVoiceRoutes } from '../modules/integrations/index.js';
 import { registerProductionRoutes } from '../modules/production/index.js';
 import { registerProjectRoutes } from '../modules/projects/index.js';
+import { registerScriptRoutes } from '../modules/script/index.js';
 import {
   generateRequestId,
   registerErrorHandling,
@@ -151,6 +152,10 @@ export function buildApp(options: BuildAppOptions): BackendApp {
     layout: composition.jobLayout,
   });
   registerProductionRoutes(app, { production: composition.production });
+  registerScriptRoutes(app, {
+    locations: composition.locations,
+    storyboard: composition.storyboard,
+  });
 
   registerIntegrationRoutes(app, { integrations: composition.integrations });
   registerVoiceRoutes(app, { voices: composition.voices });
