@@ -20,6 +20,13 @@ import {
   type AnimationClipService,
 } from '../modules/animations/index.js';
 import {
+  createAssemblyService,
+  createEpisodeAudioTrackRepository,
+  createEpisodeTransitionRepository,
+  createSceneRenderReader,
+  type AssemblyService,
+} from '../modules/assembly/index.js';
+import {
   createAssetDeletionHandler,
   createAssetImportService,
   createAssetRepository,
@@ -218,6 +225,8 @@ export interface BackendComposition {
   readonly locations: LocationService;
   /** Сценарий эпизода, строки сценария и лист кадров раскадровки. */
   readonly storyboard: StoryboardService;
+  /** Монтаж эпизода: таймлайн, переходы, аудиодорожки и сборка. */
+  readonly assembly: AssemblyService;
   /** Каталог материалов проекта: чтение, правка, связи со сценами. */
   readonly assets: AssetService;
   /** Потоковый импорт материалов. */
@@ -280,6 +289,8 @@ export function createBackendComposition(
   const episodeScriptRepository = createEpisodeScriptRepository();
   const scriptLineRepository = createScriptLineRepository();
   const compositionRepository = createCompositionRepository();
+  const episodeTransitionRepository = createEpisodeTransitionRepository();
+  const episodeAudioTrackRepository = createEpisodeAudioTrackRepository();
 
   const jobRepository = createJobRepository();
   const jobAttemptRepository = createJobAttemptRepository();
@@ -579,6 +590,31 @@ export function createBackendComposition(
     clock: options.clock,
   });
 
+  // Монтаж эпизода (Stage 17): таймлайн — производная модель из сцен,
+  // переходов и аудиодорожек; сборка идёт из уже отрендеренных сцен.
+  const assembly = createAssemblyService({
+    client: options.client,
+    episodes: episodeRepository,
+    scenes: sceneRepository,
+    transitions: episodeTransitionRepository,
+    tracks: episodeAudioTrackRepository,
+    assets: assetRepository,
+    sceneCharacters: sceneCharacterRepository,
+    characters: characterRepository,
+    profiles: outputProfileRepository,
+    settings: productionSettingsRepository,
+    compositions: compositionRepository,
+    renders: createSceneRenderReader(jobRepository, options.storageRoot),
+    jobs: {
+      enqueueAssembly: (input) => jobService.enqueueAssembly(input),
+    },
+    production,
+    projects: projectRepository,
+    audit,
+    clock: options.clock,
+    storageRoot: options.storageRoot,
+  });
+
   return {
     audit,
     storage,
@@ -592,6 +628,7 @@ export function createBackendComposition(
     voices,
     dashboard,
     production,
+    assembly,
     projects: createProjectService({
       client: options.client,
       projects: projectRepository,

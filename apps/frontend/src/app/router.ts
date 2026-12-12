@@ -63,6 +63,12 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    path: '/projects/:projectId/episodes/:episodeId/assembly',
+    name: 'episode-assembly',
+    component: () => import('../modules/assembly/AssemblyPage.vue'),
+    props: true,
+  },
+  {
     path: '/projects/:projectId/locations',
     name: 'locations',
     component: () => import('../modules/storyboard/LocationsPage.vue'),

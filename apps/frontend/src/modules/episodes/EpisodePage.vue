@@ -486,6 +486,12 @@ onBeforeUnmount(stopPolling);
           >
             Сценарий и раскадровка
           </RouterLink>
+          <RouterLink
+            class="studio-button"
+            :to="`/projects/${projectId}/episodes/${episodeId}/assembly`"
+          >
+            Монтаж эпизода
+          </RouterLink>
           <button class="studio-button" type="button" @click="reload">Обновить</button>
         </div>
       </div>

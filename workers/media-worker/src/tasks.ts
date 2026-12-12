@@ -14,9 +14,10 @@ import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { WorkerMessage, WorkerRun } from '@mig-studio/contracts';
-import { sceneRenderSnapshotSchema } from '@mig-studio/contracts';
+import { episodeAssemblySnapshotSchema, sceneRenderSnapshotSchema } from '@mig-studio/contracts';
 import { hashFile } from '@mig-studio/media-core';
 
+import { AssemblyFailure, assembleEpisode } from './assemble-episode.js';
 import { RenderFailure, renderScene } from './render-scene.js';
 
 /** Контекст выполнения задачи. */
@@ -60,6 +61,9 @@ export async function executeTask(context: TaskContext): Promise<void> {
       return;
     case 'render_scene':
       await runRenderScene(context);
+      return;
+    case 'assemble_episode':
+      await runAssembleEpisode(context);
       return;
     default:
       throw new TaskFailure(
@@ -409,6 +413,119 @@ async function runRenderScene(context: TaskContext): Promise<void> {
     attemptId: run.attemptId,
     fencingToken: run.fencingToken,
     output: [{ path: rendered.fileName, sha256, size }],
+  });
+}
+
+/**
+ * Сборка эпизода из готовых кадров.
+ *
+ * Worker получает снимок сборки, соединяет отрендеренные сцены по таймлайну
+ * и отдаёт готовые файлы: master, вертикальный выход и превью. Проверку
+ * композиции адаптированного профиля выполняет backend до постановки
+ * (ADR-044): worker не имеет права объявлять адаптацию успешной.
+ */
+async function runAssembleEpisode(context: TaskContext): Promise<void> {
+  const { run, send } = context;
+
+  send({
+    type: 'started',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    startedAt: new Date().toISOString(),
+  });
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 15,
+    stage: 'prepare',
+  });
+
+  if (context.isCancelled()) {
+    sendCancelled(context, 'Задача отменена до сборки эпизода');
+    return;
+  }
+
+  const parsed = episodeAssemblySnapshotSchema.safeParse(run.payload);
+  if (!parsed.success) {
+    throw new TaskFailure(
+      'ASSEMBLY_FAILED',
+      'Снимок сборки эпизода неполон: задача должна быть поставлена через эпизод.',
+    );
+  }
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 35,
+    stage: 'assemble',
+  });
+
+  let assembled: Awaited<ReturnType<typeof assembleEpisode>>;
+  try {
+    assembled = await assembleEpisode({
+      snapshot: parsed.data,
+      attemptTempPath: context.attemptTempPath,
+      storageRoot: context.storageRoot,
+      isCancelled: context.isCancelled,
+    });
+  } catch (error: unknown) {
+    if (error instanceof AssemblyFailure) {
+      throw new TaskFailure(error.code, error.message);
+    }
+    throw error;
+  }
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 90,
+    stage: 'encode',
+  });
+
+  const output: { path: string; sha256: string; size: number }[] = [];
+  for (const file of assembled.files) {
+    output.push({
+      path: file.fileName,
+      sha256: await hashFile(file.absolutePath),
+      size: statSync(file.absolutePath).size,
+    });
+  }
+
+  send({
+    type: 'log',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    level: 'info',
+    message: `Эпизод собран: ${output.length} файла`,
+  });
+
+  send({
+    type: 'completed',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    output,
   });
 }
 

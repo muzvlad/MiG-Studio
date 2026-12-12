@@ -66,8 +66,8 @@ test('схема: состав таблиц совпадает с докумен
     const documented = parseDocumentedTables().map((table) => table.name).sort();
     const actual = readTableNames(temporary.connection.sqlite);
 
-    assert.equal(documented.length, 29, 'документ описывает 29 таблиц');
-    assert.equal(actual.length, 29, `в базе ${actual.length} таблиц`);
+    assert.equal(documented.length, 31, 'документ описывает 31 таблицу');
+    assert.equal(actual.length, 31, `в базе ${actual.length} таблиц`);
     assert.deepEqual(actual, documented, 'состав таблиц совпадает с документом');
   } finally {
     temporary.cleanup();
@@ -141,8 +141,8 @@ test('схема: nullability каждой колонки совпадает с 
 
     assert.deepEqual(problems, [], 'nullability каждой колонки совпадает с документом');
     assert.equal(nullableCount, 53, `nullable-колонок ${nullableCount}, ожидалось 53`);
-    assert.equal(notNullCount, 252, `NOT NULL колонок ${notNullCount}, ожидалось 252`);
-    assert.equal(nullableCount + notNullCount, 305, 'всего колонок 305');
+    assert.equal(notNullCount, 270, `NOT NULL колонок ${notNullCount}, ожидалось 270`);
+    assert.equal(nullableCount + notNullCount, 323, 'всего колонок 323');
   } finally {
     temporary.cleanup();
   }
@@ -197,7 +197,7 @@ test('схема: состав индексов совпадает с докум
       }
     }
 
-    assert.equal(actual.size, 82, `индексов ${actual.size}, ожидалось 82`);
+    assert.equal(actual.size, 88, `индексов ${actual.size}, ожидалось 88`);
 
     const missing = [...documented].filter((name) => !actual.has(name)).sort();
     assert.deepEqual(missing, [], 'все документированные индексы созданы');
@@ -235,7 +235,7 @@ test('схема: внешние ключи объявлены с ожидаем
       (total, row) => total + (row.sql.match(/FOREIGN KEY/gu) ?? []).length,
       0,
     );
-    assert.equal(foreignKeyCount, 49, `внешних ключей ${foreignKeyCount}, ожидалось 49`);
+    assert.equal(foreignKeyCount, 52, `внешних ключей ${foreignKeyCount}, ожидалось 52`);
 
     // Каскады, зафиксированные в документе: удаление проекта уносит его
     // содержимое, но не канонические материалы и не журнал действий.
@@ -308,7 +308,7 @@ test('схема: CHECK-constraints присутствуют на enum-, JSON- �
   }
 });
 
-test('схема: типы колонок соответствуют документу (TEXT/INTEGER)', () => {
+test('схема: типы колонок соответствуют документу (TEXT/INTEGER/REAL)', () => {
   const temporary = createMigratedDatabase();
   try {
     const problems = [];
@@ -318,12 +318,13 @@ test('схема: типы колонок соответствуют докум�
         if (expected === null) {
           continue;
         }
-        if (!['TEXT', 'INTEGER'].includes(column.type)) {
+        // `REAL` используется только для долей: громкости аудиодорожки.
+        if (!['TEXT', 'INTEGER', 'REAL'].includes(column.type)) {
           problems.push(`${table}.${column.name}: тип ${column.type}`);
         }
       }
     }
-    assert.deepEqual(problems, [], 'использованы только TEXT и INTEGER');
+    assert.deepEqual(problems, [], 'использованы только TEXT, INTEGER и REAL');
   } finally {
     temporary.cleanup();
   }

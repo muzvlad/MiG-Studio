@@ -206,6 +206,28 @@ export const SCRIPT_LINE_KIND_VALUES = ['action', 'dialogue'] as const;
 export type ScriptLineKind = (typeof SCRIPT_LINE_KIND_VALUES)[number];
 
 /**
+ * Тип перехода между кадрами (Stage 17).
+ *
+ * Жёсткая склейка в перечне отсутствует: её обозначает отсутствие строки
+ * перехода, а не запись с отдельным типом.
+ */
+export const TIMELINE_TRANSITION_VALUES = [
+  'dissolve',
+  'fade_to_black',
+  'wipe_left',
+  'wipe_right',
+] as const;
+export type TimelineTransition = (typeof TIMELINE_TRANSITION_VALUES)[number];
+
+/**
+ * Вид аудиодорожки эпизода (Stage 17).
+ *
+ * `music` — музыкальная дорожка, `sound_effects` — звуковые эффекты.
+ */
+export const AUDIO_TRACK_KIND_VALUES = ['music', 'sound_effects'] as const;
+export type AudioTrackKind = (typeof AUDIO_TRACK_KIND_VALUES)[number];
+
+/**
  * Статус задачи: `jobs.status` (§4.12).
  *
  * `jobs.type` НЕ ограничивается CHECK-constraint'ом: новые worker types должны

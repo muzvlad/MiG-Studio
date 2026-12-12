@@ -31,6 +31,7 @@ import { registerIntegrationRoutes, registerVoiceRoutes } from '../modules/integ
 import { registerProductionRoutes } from '../modules/production/index.js';
 import { registerProjectRoutes } from '../modules/projects/index.js';
 import { registerScriptRoutes } from '../modules/script/index.js';
+import { registerAssemblyRoutes } from '../modules/assembly/index.js';
 import {
   generateRequestId,
   registerErrorHandling,
@@ -156,6 +157,7 @@ export function buildApp(options: BuildAppOptions): BackendApp {
     locations: composition.locations,
     storyboard: composition.storyboard,
   });
+  registerAssemblyRoutes(app, { assembly: composition.assembly });
 
   registerIntegrationRoutes(app, { integrations: composition.integrations });
   registerVoiceRoutes(app, { voices: composition.voices });

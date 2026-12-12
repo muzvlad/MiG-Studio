@@ -123,6 +123,11 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   EPISODE_SCRIPT_NOT_APPROVABLE:
     'Действие со сценарием недоступно в его текущем статусе.',
   SCRIPT_LINE_INVALID: 'Строка сценария нарушает доменные правила.',
+  TIMELINE_TRANSITION_INVALID: 'Переход между кадрами нарушает доменные правила монтажа.',
+  AUDIO_TRACK_INVALID: 'Аудиодорожка эпизода нарушает доменные правила монтажа.',
+  ASSEMBLY_EMPTY: 'В эпизоде нет сцен: собирать нечего.',
+  ASSEMBLY_SCENE_RENDER_MISSING: 'Часть сцен ещё не отрендерена: собирать эпизод рано.',
+  ASSEMBLY_FAILED: 'Сборка эпизода завершилась ошибкой.',
   TTS_ENGINE_UNAVAILABLE: 'Локальный синтезатор речи недоступен.',
   TTS_GENERATION_FAILED: 'Не удалось сгенерировать голос реплики.',
   RENDER_ENGINE_UNAVAILABLE: 'FFmpeg недоступен: рендер сцены невозможен.',

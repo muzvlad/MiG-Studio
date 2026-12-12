@@ -193,6 +193,14 @@ export interface JobService {
    * backend, поэтому пути к материалам и тайминги нельзя подменить из клиента.
    */
   enqueueProductionRender(input: JobCreateRequest): JobEnqueueResult;
+  /**
+   * Ставит сборку эпизода в очередь.
+   *
+   * Метод доступен только модулю `assembly`: снимок сборки собирает backend,
+   * поэтому пути к готовым кадрам, тайминги и профили выдачи нельзя подменить
+   * из клиента (ADR-063).
+   */
+  enqueueAssembly(input: JobCreateRequest): JobEnqueueResult;
   /** Возвращает задачу. */
   get(jobId: string): JobResponse;
   /** Возвращает задачи по фильтру. */
@@ -350,6 +358,10 @@ export function createJobService(options: JobServiceOptions): JobService {
     },
 
     enqueueProductionRender(input: JobCreateRequest): JobEnqueueResult {
+      return enqueueJob(input);
+    },
+
+    enqueueAssembly(input: JobCreateRequest): JobEnqueueResult {
       return enqueueJob(input);
     },
 
@@ -667,14 +679,21 @@ function resolveProfileSnapshot(
 /**
  * Проверяет, что полезная нагрузка клиента не подменяет снимок рендера.
  *
- * Production render (Stage 12) собирает backend: пути к материалам, тайминги и
- * растр кадра приходят из композиции сцены, а не из запроса клиента. Публичная
- * постановка задачи с зарезервированными полями отклоняется.
- *
- * Проверка относится только к `render_scene`: имена полей (`durationMs`,
- * `width`, `layers`) обычные, и другие типы задач используют их по делу.
+ * Production render (Stage 12) и сборка эпизода (Stage 17) собираются
+ * backend'ом: пути к материалам, тайминги и растр приходят из композиции сцены
+ * и из результатов задач рендера, а не из запроса клиента. Публичная
+ * постановка таких задач отклоняется.
  */
 function assertClientPayloadIsAllowed(input: JobCreateRequest): void {
+  if (input.type === 'assemble_episode') {
+    throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+      message: 'Сборка эпизода задаётся сервером: поставьте её через эпизод.',
+      details: {
+        issues: [{ path: 'type', message: 'Тип задачи недоступен клиенту.' }],
+      },
+    });
+  }
+
   if (input.type !== 'render_scene') {
     return;
   }

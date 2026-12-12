@@ -43,6 +43,19 @@ export interface JobRepository {
   ): JobRecord | null;
   /** Возвращает задачи по фильтру, свежие — первыми. */
   list(executor: TransactionClient, filter: JobListFilter): JobRecord[];
+  /**
+   * Возвращает завершённые задачи указанного типа для сцены, свежие — первыми.
+   *
+   * Сборка эпизода ищет готовый рендер кадра: без него монтажный таймлайн
+   * не знает, какой файл попадёт в эпизод (ADR-063). Задач у сцены может
+   * быть несколько — в том числе рендеры в других профилях выдачи, поэтому
+   * список возвращается целиком, а решение принимает доменный слой.
+   */
+  listCompletedByScene(
+    executor: TransactionClient,
+    sceneId: string,
+    type: string,
+  ): JobRecord[];
   /** Возвращает задачи в очереди указанных типов, самые старые — первыми. */
   listQueuedByTypes(executor: TransactionClient, types: readonly string[]): JobRecord[];
   /** Переводит задачу в `running` и фиксирует назначенного worker'а. */

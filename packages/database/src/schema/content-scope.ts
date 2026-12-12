@@ -11,12 +11,14 @@
 import {
   ASSET_CATEGORY_VALUES,
   APPROVAL_STATUS_VALUES,
+  AUDIO_TRACK_KIND_VALUES,
   CAMERA_MOVEMENT_VALUES,
   CANONICAL_KIND_VALUES,
   EPISODE_STATUS_VALUES,
   SCENE_READINESS_STATUS_VALUES,
   SCRIPT_LINE_KIND_VALUES,
   SHOT_TYPE_VALUES,
+  TIMELINE_TRANSITION_VALUES,
 } from '@mig-studio/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -25,6 +27,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -37,6 +40,7 @@ import {
   nonNegativeCheck,
   notEarlierThanCheck,
   positiveCheck,
+  rangeCheck,
   sha256LengthCheck,
 } from './checks.js';
 
@@ -559,6 +563,107 @@ export const sceneCharacterProfileReferences = sqliteTable(
     })
       .onDelete('restrict')
       .onUpdate('no action'),
+  ],
+);
+
+/**
+ * `episode_transitions` — переходы монтажа между кадрами (§4.30).
+ *
+ * Переход принадлежит кадру, **после** которого он идёт: наложение конца
+ * кадра на начало следующего. Отсутствие строки означает обычную склейку —
+ * отдельного типа `cut` в перечне нет.
+ *
+ * Граница проектов обеспечивается composite-foreign key'ом на `scenes`: переход
+ * не может описать стык в чужом проекте, а удаление сцены уносит её переход.
+ */
+export const episodeTransitions = sqliteTable(
+  'episode_transitions',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    /** Кадр, после которого идёт переход. */
+    sceneId: text('scene_id').notNull(),
+    type: text('type', { enum: TIMELINE_TRANSITION_VALUES }).notNull(),
+    /** Длительность перехода, миллисекунды. */
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_episode_transitions_project_id').on(table.projectId, table.id),
+    uniqueIndex('uq_episode_transitions_scene').on(table.sceneId),
+    index('idx_episode_transitions_scene').on(table.sceneId),
+    foreignKey({
+      columns: [table.projectId, table.sceneId],
+      foreignColumns: [scenes.projectId, scenes.id],
+      name: 'fk_episode_transitions_scenes_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    check('chk_episode_transitions_type', inListCheck(table.type, TIMELINE_TRANSITION_VALUES)),
+    check('chk_episode_transitions_duration_ms', positiveCheck(table.durationMs)),
+    check(
+      'chk_episode_transitions_updated_at',
+      notEarlierThanCheck(table.updatedAt, table.createdAt),
+    ),
+  ],
+);
+
+/**
+ * `episode_audio_tracks` — аудиодорожки эпизода (§4.31).
+ *
+ * Дорожка — часть монтажа: музыка и звуковые эффекты лежат поверх речи сцен.
+ * Длительность дорожки не хранится: она принадлежит ассету и читается из
+ * измеренной длительности файла, поэтому второго источника правды о длине
+ * аудио не появляется.
+ *
+ * Composite-foreign key на `assets` не даёт дорожке сослаться на чужой проект
+ * и запрещает удаление используемого ассета молча.
+ */
+export const episodeAudioTracks = sqliteTable(
+  'episode_audio_tracks',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    episodeId: text('episode_id').notNull(),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: AUDIO_TRACK_KIND_VALUES }).notNull(),
+    /** Ассет категории `audio`, `music` или `sound_effects`. */
+    assetId: text('asset_id').notNull(),
+    /** Точка входа дорожки в эпизод, миллисекунды. */
+    startMs: integer('start_ms').notNull().default(0),
+    /** Громкость дорожки, доля от 0 до 1. */
+    volume: real('volume').notNull().default(0.5),
+    muted: integer('muted').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_episode_audio_tracks_project_id').on(table.projectId, table.id),
+    index('idx_episode_audio_tracks_episode').on(table.episodeId),
+    index('idx_episode_audio_tracks_asset').on(table.assetId),
+    foreignKey({
+      columns: [table.projectId, table.episodeId],
+      foreignColumns: [episodes.projectId, episodes.id],
+      name: 'fk_episode_audio_tracks_episodes_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.assetId],
+      foreignColumns: [assets.projectId, assets.id],
+      name: 'fk_episode_audio_tracks_assets_scope',
+    })
+      .onDelete('no action')
+      .onUpdate('no action'),
+    check('chk_episode_audio_tracks_kind', inListCheck(table.kind, AUDIO_TRACK_KIND_VALUES)),
+    check('chk_episode_audio_tracks_start_ms', nonNegativeCheck(table.startMs)),
+    check('chk_episode_audio_tracks_volume', rangeCheck(table.volume, 0, 1)),
+    check('chk_episode_audio_tracks_muted', booleanCheck(table.muted)),
+    check(
+      'chk_episode_audio_tracks_updated_at',
+      notEarlierThanCheck(table.updatedAt, table.createdAt),
+    ),
   ],
 );
 

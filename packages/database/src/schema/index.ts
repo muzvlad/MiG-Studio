@@ -22,7 +22,9 @@ import {
 import {
   assets,
   episodes,
+  episodeAudioTracks,
   episodeScripts,
+  episodeTransitions,
   locations,
   sceneAssets,
   sceneCanonicalReferences,
@@ -97,6 +99,8 @@ export const schema = {
   episodes,
   locations,
   episodeScripts,
+  episodeTransitions,
+  episodeAudioTracks,
   scenes,
   sceneCharacters,
   sceneAssets,

@@ -111,6 +111,11 @@ export const API_ERROR_CODE_VALUES = [
   'EPISODE_SCRIPT_IMMUTABLE',
   'EPISODE_SCRIPT_NOT_APPROVABLE',
   'SCRIPT_LINE_INVALID',
+  'TIMELINE_TRANSITION_INVALID',
+  'AUDIO_TRACK_INVALID',
+  'ASSEMBLY_EMPTY',
+  'ASSEMBLY_SCENE_RENDER_MISSING',
+  'ASSEMBLY_FAILED',
   'TTS_ENGINE_UNAVAILABLE',
   'TTS_GENERATION_FAILED',
   'RENDER_ENGINE_UNAVAILABLE',
@@ -163,6 +168,10 @@ export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
  * локация, недопустимый фон локации, отсутствующий сценарий, попытку изменить
  * утверждённый сценарий, недопустимый переход статуса сценария и нарушение
  * правил строки сценария (ADR-062).
+ *
+ * Коды этапа 17 описывают отказы монтажа: недопустимый переход между кадрами,
+ * недопустимую аудиодорожку, пустой эпизод, отсутствие готовых рендеров сцен
+ * и ошибку самой сборки (ADR-063).
  */
 export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   REMOTE_ADDRESS_NOT_ALLOWED: 403,
@@ -264,6 +273,11 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   EPISODE_SCRIPT_IMMUTABLE: 409,
   EPISODE_SCRIPT_NOT_APPROVABLE: 409,
   SCRIPT_LINE_INVALID: 422,
+  TIMELINE_TRANSITION_INVALID: 422,
+  AUDIO_TRACK_INVALID: 422,
+  ASSEMBLY_EMPTY: 409,
+  ASSEMBLY_SCENE_RENDER_MISSING: 409,
+  ASSEMBLY_FAILED: 500,
   TTS_ENGINE_UNAVAILABLE: 409,
   TTS_GENERATION_FAILED: 500,
   RENDER_ENGINE_UNAVAILABLE: 409,

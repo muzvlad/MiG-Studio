@@ -31,6 +31,7 @@ export {
   APPROVAL_STATUS_VALUES,
   ASSET_CATEGORY_VALUES,
   AUDIT_ENTITY_TYPE_VALUES,
+  AUDIO_TRACK_KIND_VALUES,
   CAMERA_MOVEMENT_VALUES,
   CANONICAL_KIND_VALUES,
   COMMERCIAL_USE_STATUS_VALUES,
@@ -59,6 +60,7 @@ export {
   SCRIPT_LINE_KIND_VALUES,
   SHOT_TYPE_VALUES,
   SUBTITLE_MODE_VALUES,
+  TIMELINE_TRANSITION_VALUES,
   VOICE_MODEL_PROVIDER_VALUES,
   VOICE_MODEL_STATUS_VALUES,
 } from './enums.js';
@@ -116,6 +118,7 @@ export type {
   ApprovalStatus,
   AssetCategory,
   AuditEntityType,
+  AudioTrackKind,
   CameraMovement,
   CanonicalKind,
   CommercialUseStatus,
@@ -144,6 +147,7 @@ export type {
   ScriptLineKind,
   ShotType,
   SubtitleMode,
+  TimelineTransition,
   VoiceModelProvider,
   VoiceModelStatus,
 } from './enums.js';
@@ -164,3 +168,16 @@ export {
   SPEECH_MIN_LINE_MS,
   sumShotDurationMs,
 } from './storyboard.js';
+
+export type {
+  TimelineShotInput,
+  TimelineShotTiming,
+} from './timeline.js';
+
+export {
+  clampTransitionDurationMs,
+  computeTimelineTiming,
+  DEFAULT_TRANSITION_DURATION_MS,
+  MAX_TRANSITION_DURATION_MS,
+  sumTimelineDurationMs,
+} from './timeline.js';

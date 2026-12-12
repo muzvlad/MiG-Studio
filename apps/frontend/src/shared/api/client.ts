@@ -18,6 +18,7 @@ import {
   assetImportResponseSchema,
   assetListResponseSchema,
   assetResponseSchema,
+  audioTrackListResponseSchema,
   bibleResponseSchema,
   canonicalAssetListResponseSchema,
   canonicalAssetResponseSchema,
@@ -35,6 +36,9 @@ import {
   episodeListResponseSchema,
   episodeResponseSchema,
   episodeScriptResponseSchema,
+  episodeAssemblyResponseSchema,
+  episodeRenderBatchResponseSchema,
+  episodeTimelineResponseSchema,
   healthResponseSchema,
   jobAttemptListResponseSchema,
   jobLogListResponseSchema,
@@ -63,6 +67,7 @@ import {
   scriptSyncResponseSchema,
   storageDiagnosticsResponseSchema,
   storyboardResponseSchema,
+  timelineAudioTrackSchema,
   versionResponseSchema,
   integrationListResponseSchema,
   voiceModelListResponseSchema,
@@ -101,6 +106,12 @@ import {
   type EpisodeScriptUpdateRequest,
   type EpisodeUpdateRequest,
   type HealthResponse,
+  type AudioTrackCreateRequest,
+  type AudioTrackUpdateRequest,
+  type EpisodeAssemblyRequest,
+  type EpisodeAssemblyResponse,
+  type EpisodeRenderBatchResponse,
+  type EpisodeTimelineResponse,
   type JobAttemptResponse,
   type JobCreateRequest,
   type JobLogListResponse,
@@ -136,6 +147,8 @@ import {
   type ScriptSyncResponse,
   type StorageDiagnosticsResponse,
   type StoryboardResponse,
+  type TimelineAudioTrack,
+  type TimelineTransitionRequest,
   type VersionResponse,
   type IntegrationStatusResponse,
   type VoiceModelResponse,
@@ -143,7 +156,6 @@ import {
   type VoiceModelUpdateRequest,
 } from '@mig-studio/contracts';
 import { z } from 'zod';
-
 import {
   ApiError,
   BACKEND_UNAVAILABLE_CODE,
@@ -337,6 +349,45 @@ export interface ApiClient {
   getStoryboard(episodeId: string, signal?: AbortSignal): Promise<StoryboardResponse>;
   /** Переносит реплики сценария в постановку сцены. */
   syncSceneScript(sceneId: string): Promise<ScriptSyncResponse>;
+
+  /** Монтажный таймлайн эпизода: кадры, переходы и аудиодорожки. */
+  getEpisodeTimeline(episodeId: string, signal?: AbortSignal): Promise<EpisodeTimelineResponse>;
+  /** Создаёт или меняет переход между кадрами. */
+  saveEpisodeTransition(
+    episodeId: string,
+    sceneId: string,
+    input: TimelineTransitionRequest,
+  ): Promise<EpisodeTimelineResponse>;
+  /** Убирает переход между кадрами. */
+  deleteEpisodeTransition(
+    episodeId: string,
+    sceneId: string,
+  ): Promise<EpisodeTimelineResponse>;
+  /** Аудиодорожки эпизода. */
+  listEpisodeAudioTracks(
+    episodeId: string,
+    signal?: AbortSignal,
+  ): Promise<TimelineAudioTrack[]>;
+  /** Создаёт аудиодорожку эпизода. */
+  createEpisodeAudioTrack(
+    episodeId: string,
+    input: AudioTrackCreateRequest,
+  ): Promise<TimelineAudioTrack>;
+  /** Сохраняет изменения аудиодорожки. */
+  updateEpisodeAudioTrack(
+    episodeId: string,
+    trackId: string,
+    input: AudioTrackUpdateRequest,
+  ): Promise<TimelineAudioTrack>;
+  /** Удаляет аудиодорожку. */
+  deleteEpisodeAudioTrack(episodeId: string, trackId: string): Promise<void>;
+  /** Ставит рендер всех сцен эпизода в очередь. */
+  renderEpisodeScenes(episodeId: string): Promise<EpisodeRenderBatchResponse>;
+  /** Ставит сборку эпизода в очередь. */
+  assembleEpisode(
+    episodeId: string,
+    input: EpisodeAssemblyRequest,
+  ): Promise<EpisodeAssemblyResponse>;
 
   /** Персонажи, участвующие в сцене. */
   listSceneCharacters(sceneId: string, signal?: AbortSignal): Promise<SceneCharacterResponse[]>;
@@ -946,6 +997,73 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         'POST',
         `/api/v1/scenes/${encodeURIComponent(sceneId)}/script/sync`,
         scriptSyncResponseSchema,
+      ),
+
+    getEpisodeTimeline: (episodeId, signal) =>
+      request(
+        'GET',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/timeline`,
+        episodeTimelineResponseSchema,
+        undefined,
+        signal,
+      ),
+    saveEpisodeTransition: (episodeId, sceneId, input) =>
+      request(
+        'PUT',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/timeline/transitions/${encodeURIComponent(sceneId)}`,
+        episodeTimelineResponseSchema,
+        input,
+      ),
+    deleteEpisodeTransition: (episodeId, sceneId) =>
+      request(
+        'DELETE',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/timeline/transitions/${encodeURIComponent(sceneId)}`,
+        episodeTimelineResponseSchema,
+      ),
+    listEpisodeAudioTracks: async (episodeId, signal) => {
+      const envelope = await request(
+        'GET',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/audio-tracks`,
+        audioTrackListResponseSchema,
+        undefined,
+        signal,
+      );
+      return envelope;
+    },
+    createEpisodeAudioTrack: (episodeId, input) =>
+      request(
+        'POST',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/audio-tracks`,
+        timelineAudioTrackSchema,
+        input,
+      ),
+    updateEpisodeAudioTrack: (episodeId, trackId, input) =>
+      request(
+        'PUT',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/audio-tracks/${encodeURIComponent(trackId)}`,
+        timelineAudioTrackSchema,
+        input,
+      ),
+    deleteEpisodeAudioTrack: async (episodeId, trackId) => {
+      await request(
+        'DELETE',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/audio-tracks/${encodeURIComponent(trackId)}`,
+        z.unknown(),
+      );
+    },
+    renderEpisodeScenes: (episodeId) =>
+      request(
+        'POST',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/render`,
+        episodeRenderBatchResponseSchema,
+        {},
+      ),
+    assembleEpisode: (episodeId, input) =>
+      request(
+        'POST',
+        `/api/v1/episodes/${encodeURIComponent(episodeId)}/assembly`,
+        episodeAssemblyResponseSchema,
+        input,
       ),
 
     listSceneCharacters: async (sceneId, signal) => {

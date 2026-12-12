@@ -70,7 +70,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 `Null = no` **не означает** «поле необязательное в домене». Доменная необязательность выражается пустым значением (`''`, `{}`, `0`) там, где поле не может быть `NULL`. Обратное тоже верно: текстовое правило «nullable» в поле с `Null = no` — это противоречие, а не описание «пустого значения по соглашению». Противоречие устраняется в пользу одного канонического значения, а не добавлением оговорок.
 
-Правила, обязательные для всех 29 таблиц:
+Правила, обязательные для всех 31 таблиц:
 
 1. У каждой колонки ровно одно каноническое значение nullability, и оно совпадает с текстовым правилом в той же строке таблицы.
 2. Nullable-колонка всегда объясняет, что означает `NULL` и почему `NULL` нельзя заменить пустым значением.
@@ -81,7 +81,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 #### 2.5.1. Реестр nullable-полей
 
-Полный список колонок, допускающих `NULL`: 53 колонки из 305. Остальные 252 колонки 29 таблиц объявлены `NOT NULL`.
+Полный список колонок, допускающих `NULL`: 53 колонки из 323. Остальные 270 колонок 31 таблицы объявлены `NOT NULL`.
 
 | Таблица | Колонка | Что означает `NULL` | Почему нельзя заменить пустым значением |
 |---|---|---|---|
@@ -173,6 +173,9 @@ erDiagram
     locations ||--o{ scenes : stages
     scenes ||--o{ script_lines : contains
     characters ||--o{ script_lines : speaks
+    scenes ||--o{ episode_transitions : transitions
+    episodes ||--o{ episode_audio_tracks : sounds
+    assets ||--o{ episode_audio_tracks : plays
     characters ||--o{ canonical_assets : describes
     canonical_assets ||--o{ canonical_asset_versions : versions
     canonical_asset_versions ||--o| assets : cataloged
@@ -228,9 +231,11 @@ erDiagram
 26. `animation_clips`;
 27. `locations`;
 28. `episode_scripts`;
-29. `script_lines`.
+29. `script_lines`;
+30. `episode_transitions`;
+31. `episode_audio_tracks`.
 
-Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Таблица `animation_clips` хранит библиотеку переиспользуемых движений персонажа: документ клипа с дорожками по семантическим ролям костей и lifecycle утверждения (ADR-061). Таблица `locations` хранит переиспользуемые места действия проекта с фоном из каталога материалов, `episode_scripts` — ревизии сценария эпизода, а `script_lines` — реплики и действия сценария внутри сцены (ADR-062). Они не меняют требование хранения файлов вне БД.
+Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Таблица `animation_clips` хранит библиотеку переиспользуемых движений персонажа: документ клипа с дорожками по семантическим ролям костей и lifecycle утверждения (ADR-061). Таблица `locations` хранит переиспользуемые места действия проекта с фоном из каталога материалов, `episode_scripts` — ревизии сценария эпизода, а `script_lines` — реплики и действия сценария внутри сцены (ADR-062). Таблицы `episode_transitions` и `episode_audio_tracks` хранят то, чего нет в сцене: переход между кадрами и аудиодорожку эпизода (ADR-063). Они не меняют требование хранения файлов вне БД.
 
 ## 4. Таблицы
 
@@ -1474,6 +1479,60 @@ PK: (`scene_id`, `character_id`).
 
 Строка принадлежит сцене, а не документу: реплики, actions и их порядок живут рядом с кадром, которому они относятся.
 
+### 4.30. `episode_transitions`
+
+Переход монтажа между кадрами эпизода (ADR-063).
+
+Сам таймлайн не хранится: он собирается сервером из сцен эпизода в порядке `scenes.sort_order`, переходов и аудиодорожек. Хранится только то, чего нет в сцене, — переход после кадра.
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK |
+| `project_id` | TEXT | no | scope key; composite FK (`project_id`, `scene_id`) → `scenes(project_id, id)`, `ON DELETE CASCADE` |
+| `scene_id` | TEXT | no | кадр, **после** которого идёт переход; FK → `scenes.id`, `ON DELETE CASCADE` |
+| `type` | TEXT | no | `dissolve`, `fade_to_black`, `wipe_left`, `wipe_right` |
+| `duration_ms` | INTEGER | no | `> 0`; длительность перехода |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; `updated_at >= created_at` |
+
+Индексы:
+
+- unique `uq_episode_transitions_project_id` (`project_id`, `id`) — требуется для composite FK;
+- unique `uq_episode_transitions_scene` (`scene_id`) — один переход на кадр;
+- `idx_episode_transitions_scene` (`scene_id`).
+
+Отсутствие строки означает обычную склейку: отдельного типа `cut` в перечне нет, жёсткая склейка — состояние по умолчанию. Переход после последнего кадра запрещён доменным сервисом: накладывать нечего. Длительность урезается до длительности меньшего из соседних кадров (`clampTransitionDurationMs`), предел `MAX_TRANSITION_DURATION_MS` проверяет сервис (`TIMELINE_TRANSITION_INVALID`).
+
+Удаление сцены уносит её переход каскадом: переход без кадра не имеет смысла.
+
+### 4.31. `episode_audio_tracks`
+
+Аудиодорожка эпизода: музыка и звуковые эффекты поверх речи сцен (ADR-063).
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK |
+| `project_id` | TEXT | no | scope key; composite FK на эпизод и на ассет |
+| `episode_id` | TEXT | no | composite FK (`project_id`, `episode_id`) → `episodes(project_id, id)`, `ON DELETE CASCADE` |
+| `name` | TEXT | no | название дорожки, 1–200 символов |
+| `kind` | TEXT | no | `music` или `sound_effects` |
+| `asset_id` | TEXT | no | composite FK (`project_id`, `asset_id`) → `assets(project_id, id)`, `ON DELETE NO ACTION` |
+| `start_ms` | INTEGER | no | `>= 0`; точка входа дорожки в эпизод |
+| `volume` | REAL | no | `[0, 1]`; доля громкости |
+| `muted` | INTEGER | no | 0 или 1; заглушка дорожки |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; `updated_at >= created_at` |
+
+Индексы:
+
+- unique `uq_episode_audio_tracks_project_id` (`project_id`, `id`) — требуется для composite FK;
+- `idx_episode_audio_tracks_episode` (`episode_id`);
+- `idx_episode_audio_tracks_asset` (`asset_id`).
+
+Длительность дорожки не хранится: она принадлежит ассету и читается из измеренной длительности файла (`assets.metadata_json.media.durationMs`). Второй источник правды о длине аудио не появляется.
+
+`ON DELETE NO ACTION` на ассете запрещает удалить используемый материал молча: удаление ассета выполняется через карантин, а preflight отказывает с `DELETE_TARGET_IN_USE`. Дорожка — часть монтажа, а не каталог: её можно удалить (в отличие от локации или сценария, которые архивируются). Заглушённая дорожка остаётся в таймлайне и не попадает в сборку.
+
 ## 5. Политика удаления
 
 | Удаляемая сущность | Связанные записи | Поведение |
@@ -1482,9 +1541,9 @@ PK: (`scene_id`, `character_id`).
 | Production Settings | нет | cascade вместе с project |
 | Output Profile | render job snapshot'ы | удаление не влияет на snapshot'ы; профиль `master` удалить нельзя |
 | Character | scenes, canonical assets, production profile | canonical assets блокируют удаление; scene link удаляется только вместе со scene; производственный профиль удаляется каскадом вместе с персонажем |
-| Episode | scenes, scene links, jobs | cascade; `UPDATE jobs SET episode_id = NULL` выполняется до delete; обычные assets получают `episode_id = NULL`; блокируется при queued/running jobs |
-| Scene | scene links, canonical references, jobs | cascade по links и references; `UPDATE jobs SET scene_id = NULL` выполняется до delete; блокируется при queued/running jobs (ADR-039) |
-| Ordinary Asset | scene links | `RESTRICT`, пока используется сценой; удаление файла — через quarantine с построчным манифестом (ADR-037, ADR-042) |
+| Episode | scenes, scene links, jobs, audio tracks | cascade; `UPDATE jobs SET episode_id = NULL` выполняется до delete; обычные assets получают `episode_id = NULL`; блокируется при queued/running jobs |
+| Scene | scene links, canonical references, jobs, transitions | cascade по links, references и переходам; `UPDATE jobs SET scene_id = NULL` выполняется до delete; блокируется при queued/running jobs (ADR-039) |
+| Ordinary Asset | scene links, audio tracks | `RESTRICT`, пока используется сценой или аудиодорожкой; удаление файла — через quarantine с построчным манифестом (ADR-037, ADR-042) |
 | Canonical Asset | versions | `RESTRICT`; удаление запрещено |
 | Canonical Version | assets projection | `RESTRICT`; trigger дополнительно запрещает delete |
 | Character Production Profile | versions | cascade вместе с персонажем; версии удаляются каскадом из профиля |
@@ -1850,6 +1909,19 @@ WHERE id = ? AND state = 'metadata_deleted';
 
 Архивный клип остаётся пригодным: сцены, собранные до архивирования, продолжают использовать его документ. Удаления клипов на этапе нет — пользовательские данные не удаляются.
 
+### 6.14. Монтаж эпизода (ADR-063)
+
+Монтаж — производная модель: таймлайн собирается из сцен, переходов и аудиодорожек, поэтому отдельной транзакции «сборки таймлайна» нет. Каждая операция монтажа — одна SQLite transaction:
+
+1. проверка прав на проект (активен для записи, доступен для чтения);
+2. проверка доменных правил (переход не после последнего кадра, длительность в пределах `MAX_TRANSITION_DURATION_MS`, ассет дорожки — аудиофайл того же проекта);
+3. `INSERT` или `UPDATE` строки `episode_transitions` либо `episode_audio_tracks`;
+4. insert записи в `audit_logs` с `entity_type = 'scene'` (переход) или `entity_type = 'episode'` (дорожка).
+
+Переход пишется upsert'ом, а не последовательными `INSERT` и `DELETE`: на кадр допустим ровно один переход (`uq_episode_transitions_scene`), и промежуточное состояние «перехода нет» не должно быть видно читателю.
+
+Постановка сборки эпизода (`assemble_episode`) собирает снимок в одной транзакции и кладёт его в `jobs.input_json`: пути к готовым кадрам, тайминги и профили выдачи приходят из результатов задач рендера и из профилей проекта, а не из запроса клиента (ADR-043, ADR-048).
+
 ## 7. Миграции
 
 ### 7.1. План
@@ -1860,8 +1932,9 @@ WHERE id = ? AND state = 'metadata_deleted';
 | `0001_character_production_profile` | `character_production_profiles`, `character_production_profile_versions`, `scene_character_profile_references` и их индексы (ADR-060) |
 | `0002_animation_clips` | `animation_clips` и его индексы; пересборка `audit_logs` под `entity_type = 'animation_clip'` (ADR-061) |
 | `0003_script_storyboard` | `episode_scripts`, `script_lines`, `locations` и их индексы; пять новых колонок `scenes`; пересборка `audit_logs` под `entity_type = 'location' | 'episode_script'` (ADR-062) |
-| `0004_storage_refs` | только если потребуется нормализовать path representation |
-| `0005_indexes` | дополнительные FTS/performance indexes после профилирования |
+| `0004_episode_assembly` | `episode_transitions`, `episode_audio_tracks` и их индексы (ADR-063) |
+| `0005_storage_refs` | только если потребуется нормализовать path representation |
+| `0006_indexes` | дополнительные FTS/performance indexes после профилирования |
 
 `projects` хранит только identity, description и status. Production settings хранятся исключительно в `production_settings`, выходные форматы — в `output_profiles`, а `project_bible` содержит только творческие разделы: двух authoritative sources на один домен не возникает. Секция `production_rules_json` в первой миграции отсутствует; если схема уже была создана в промежуточной версии студии, перенос выполняется отдельной expand/migrate миграцией до удаления старой колонки.
 
@@ -1873,8 +1946,9 @@ WHERE id = ? AND state = 'metadata_deleted';
 
 Четвёртая миграция `0003_script_storyboard` добавляет таблицы сценария эпизода, строк сценария и локаций (§4.27–§4.29), пять новых колонок `scenes` (§4.8) и пересобирает `audit_logs`, чтобы журнал принимал `entity_type = 'location' | 'episode_script'`. Пересборка `scenes` выполняется по той же причине, что и пересборка `audit_logs`: новые CHECK-ограничения на `shot_type` и `camera_movement` нельзя добавить через ALTER в SQLite. Миграция отключает `PRAGMA foreign_keys` вне транзакции на время пересборки: внутри транзакции `DROP TABLE` неявно удаляет строки зависимых таблиц, что стёрло бы строки `script_lines` и `locations`. После миграции выполняется `PRAGMA foreign_key_check` — пустой результат подтверждает целостность ссылок.
 
-Проверка логики схемы выполняется до создания миграций: порядок операций в approval, поведение composite foreign keys при попытке связать сущности разных проектов и правила уникальности `voice_models`/`output_profiles` проверяются исполняемой проверкой в in-memory SQLite (без установки пакетов и без создания файлов проекта).
+Пятая миграция `0004_episode_assembly` добавляет две таблицы монтажа эпизода: переходы между кадрами (§4.30) и аудиодорожки (§4.31). Она не меняет уже применённые миграции и не пересобирает существующие таблицы: обе новые таблицы опираются на composite foreign keys, для которых достаточно уникальных индексов `uq_episode_transitions_project_id` и `uq_episode_audio_tracks_project_id`, создаваемых вместе с таблицами. Проверку доменных правил перехода (после последнего кадра, предел длительности) выполняет сервис монтажа: CHECK-constraint может выразить только форму значения.
 
+Проверка логики схемы выполняется до создания миграций: порядок операций в approval, поведение composite foreign keys при попытке связать сущности разных проектов и правила уникальности `voice_models`/`output_profiles` проверяются исполняемой проверкой в in-memory SQLite (без установки пакетов и без создания файлов проекта).
 Seed не является миграцией. Он выполняется idempotent bootstrap-командой после миграций:
 
 ```text

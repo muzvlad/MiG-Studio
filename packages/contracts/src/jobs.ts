@@ -18,6 +18,8 @@ import {
   OUTPUT_PROFILE_ROLE_VALUES,
 } from '@mig-studio/shared';
 
+import { episodeAssemblySnapshotSchema } from './assembly.js';
+
 /** Снимок профиля выдачи, зафиксированный в задаче (ADR-032, §6.8). */
 export const outputProfileSnapshotSchema = z.object({
   id: z.string().min(1),
@@ -151,6 +153,17 @@ export const renderScenePayloadSchema = z
 /** Полезная нагрузка render-задачи. */
 export type RenderScenePayload = z.infer<typeof renderScenePayloadSchema>;
 
+/** Полезная нагрузка задачи сборки эпизода. */
+export type EpisodeAssemblyPayload = z.infer<typeof episodeAssemblyPayloadSchema>;
+
+/**
+ * Полезная нагрузка сборки эпизода.
+ *
+ * Снимок сборки описывает кадры, аудиодорожки и выходы: его собирает backend,
+ * клиент не может подменить пути файлов, тайминги и профили выдачи.
+ */
+export const episodeAssemblyPayloadSchema = episodeAssemblySnapshotSchema;
+
 /**
  * Схемы полезной нагрузки по типам задач.
  *
@@ -161,10 +174,10 @@ export const jobPayloadSchemas = {
   'diagnostic.demo': diagnosticDemoPayloadSchema,
   'diagnostic.publish': diagnosticPublishPayloadSchema,
   render_scene: renderScenePayloadSchema,
+  assemble_episode: episodeAssemblyPayloadSchema,
   generate_image: z.record(z.string(), z.unknown()),
   generate_audio: z.record(z.string(), z.unknown()),
   prepare_animation: z.record(z.string(), z.unknown()),
-  assemble_episode: z.record(z.string(), z.unknown()),
   export_video: z.record(z.string(), z.unknown()),
   quality_check: z.record(z.string(), z.unknown()),
 } as const satisfies Record<(typeof JOB_TYPE_VALUES)[number], z.ZodType>;
