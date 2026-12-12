@@ -319,6 +319,14 @@ POST   /projects/:projectId/characters
 GET    /characters/:characterId
 PATCH  /characters/:characterId
 
+GET    /characters/:characterId/production-profile
+POST   /characters/:characterId/production-profile/versions
+GET    /characters/:characterId/production-profile/versions/:versionId
+PUT    /characters/:characterId/production-profile/versions/:versionId
+POST   /characters/:characterId/production-profile/versions/:versionId/submit
+POST   /characters/:characterId/production-profile/versions/:versionId/approve
+POST   /characters/:characterId/production-profile/versions/:versionId/archive
+
 GET    /projects/:projectId/canonical-assets
 GET    /canonical-assets/:canonicalAssetId
 POST   /projects/:projectId/canonical-assets/:characterId/versions
@@ -357,6 +365,9 @@ GET    /scenes/:sceneId/characters
 GET    /scenes/:sceneId/canonical-references
 POST   /scenes/:sceneId/canonical-references
 DELETE /scenes/:sceneId/canonical-references/:characterId/:role
+GET    /scenes/:sceneId/character-profiles
+PUT    /scenes/:sceneId/character-profiles/:characterId
+DELETE /scenes/:sceneId/character-profiles/:characterId
 GET    /scenes/:sceneId/composition
 PUT    /scenes/:sceneId/composition
 POST   /scenes/:sceneId/dialogue/:lineId/voice
@@ -409,6 +420,8 @@ PATCH  /voices/:voiceId
 
 `GET /dashboard?projectId=<id>` — агрегат обзора производства: текущий проект, количество эпизодов, последние изменения из `audit_logs`, последние задачи и статус инструментов Integration Registry. Запрос только читает состояние и не пишет `audit_logs`; без `projectId` возвращается пустая сводка.
 
+Маршруты производственного профиля персонажа реализованы этапом 14 в модуле `modules/characters` (раздел 9.6). `GET /characters/:characterId/production-profile` возвращает профиль с историей версий и идентификатором утверждённой версии; `POST …/versions` создаёт черновик (копия утверждённого документа либо пустой профиль — `copyApproved: false`); `PUT …/versions/:versionId` сохраняет документ черновика; `submit`, `approve` и `archive` проводят версию по lifecycle `draft → pending_approval → approved → archived`. Правка доступна только черновику: утверждённая версия — иммутабельный снимок (`409 CHARACTER_PROFILE_VERSION_IMMUTABLE`). `GET /scenes/:sceneId/character-profiles` возвращает привязки персонажей сцены к версиям профиля, `PUT …/character-profiles/:characterId` привязывает утверждённую версию, `DELETE` снимает привязку. Привязать можно только персонажа, участвующего в сцене, и только версию того же персонажа и проекта (`422 CHARACTER_PROFILE_INVALID`, `409 CROSS_PROJECT_REFERENCE`); версия, привязанная к сцене, не архивируется (`409 CHARACTER_PROFILE_IN_USE`).
+
 `GET /jobs/:jobId/logs` отдаёт журнал задачи постранично (ADR-059): параметр `limit` (1…500, по умолчанию 200) ограничивает число записей в ответе, параметр `before` — курсор истории (читаются записи строго старше указанного идентификатора). Ответ содержит `items` (записи по возрастанию идентификатора), `hasMore` (осталась ли история за пределами страницы) и `nextBefore` (курсор подгрузки: идентификатор самой старой записи страницы). Предел применяется в SQL: журнал задачи растёт построчно, а карточка задачи опрашивает его постоянно. Прежнее поле `items` сохранено, новые поля дописаны, поэтому старый клиент продолжает разбирать ответ.
 
 Маршруты производственного конвейера сцены реализованы этапом 12 в модуле `modules/production` (раздел 10.6). `PUT /scenes/:sceneId/composition` сохраняет структурированную композицию сцены под зарезервированным ключом `composition` в `scenes.metadata_json`; общий `PATCH /scenes/:sceneId` этот ключ не принимает. `POST /scenes/:sceneId/dialogue/:lineId/voice` синтезирует речь локальным движком и публикует результат как обычный ассет категории `audio`. `POST /scenes/:sceneId/render` ставит задачу `render_scene` со снимком композиции, собранным backend'ом. `GET /production/engines` возвращает фактическую доступность локальных движков (`piper-python`, `piper-cli`, `sapi`, `ffmpeg`) с машинными причинами недоступности; пути на диске наружу не выдаются.
@@ -426,7 +439,7 @@ PATCH  /voices/:voiceId
   "uptimeSeconds": 12.345,
   "database": {
     "status": "ok",
-    "schemaVersion": "0000_foundation"
+    "schemaVersion": "0001_character_production_profile"
   }
 }
 ```
@@ -445,7 +458,7 @@ PATCH  /voices/:voiceId
 {
   "service": "mig-studio-backend",
   "version": "0.1.0",
-  "schemaVersion": "0000_foundation",
+  "schemaVersion": "0001_character_production_profile",
   "build": {
     "nodeVersion": "24.23.0"
   }
@@ -607,6 +620,16 @@ PATCH  /voices/:voiceId
 | `RENDER_ENGINE_UNAVAILABLE` | 409 | FFmpeg не найден или не запускается (раздел 10.6.3) |
 | `RENDER_SCENE_EMPTY` | 422 | в сцене нет слоёв (раздел 10.6.3) |
 | `RENDER_SCENE_FAILED` | 500 | сборка кадра не удалась или результат не прошёл проверку (раздел 10.6.3) |
+
+Коды производственного профиля персонажа (этап 14) добавлены в реестр `packages/contracts/src/errors.ts` вместе с модулем `modules/characters`. Пять кодов перечислены ниже.
+
+| Код | HTTP | Источник |
+|---|---:|---|
+| `CHARACTER_PROFILE_NOT_FOUND` | 404 | у персонажа нет производственного профиля либо запрошенной версии (раздел 9.6) |
+| `CHARACTER_PROFILE_INVALID` | 422 | документ нарушает доменные правила: цикл костей, чужой материал, пустой профиль, персонаж не в сцене, версия не утверждена (раздел 9.6) |
+| `CHARACTER_PROFILE_VERSION_IMMUTABLE` | 409 | правка версии, которая не является черновиком (раздел 9.6) |
+| `CHARACTER_PROFILE_NOT_APPROVABLE` | 409 | версию нельзя отправить на проверку, утвердить или архивировать из её текущего статуса (раздел 9.6) |
+| `CHARACTER_PROFILE_IN_USE` | 409 | версия привязана к сцене: её нельзя архивировать, а новую версию нельзя утвердить поверх неё (раздел 9.6, ADR-060) |
 
 Клиентские коды интерфейса лежат вне серверного реестра: они описывают
 состояние браузера, а не ответ backend, поэтому в `packages/contracts/src/errors.ts`
@@ -1121,6 +1144,29 @@ Scene canonical reference удаляется вместе со сценой, н�
 - Источник версии — конкретный ассет проекта: чужой проект отклоняется с `409 CROSS_PROJECT_REFERENCE`.
 - Generator adapters не получают filesystem write permission в canonical storage.
 - Restore из backup проверяет checksums и отмечает повреждённые версии, не перезаписывая их молча.
+
+### 9.6. Производственный профиль персонажа (ADR-060)
+
+Канонический материал описывает персонажа как рисунок. Производственный профиль описывает персонажа как собираемого героя: части тела со ссылками на материалы, кости рига, позы и голос. Это отдельная доменная сущность (`character_production_profiles`, `character_production_profile_versions`, `scene_character_profile_references`), а не поле в Project Bible и не расширение строки персонажа.
+
+Документ версии (`document_json`) описывает рабочий холст (`canvas`), дерево костей (`bones`), части (`parts`), позы (`poses`) и настройки голоса (`voice`). Форму задаёт Zod-схема `packages/contracts/src/character-production.ts`, доменные правила проверяет сервис профиля:
+
+- кость родителя существует, циклов в дереве костей нет;
+- часть ссылается на существующую кость либо ни на одну — тогда она следует за холстом;
+- имя части и имя кости уникальны в документе;
+- ассет части существует, принадлежит тому же проекту и является изображением;
+- голосовая модель существует и не архивирована;
+- утвердить версию без частей нельзя: профиль без частей не производственный.
+
+Единицы измерения нормализованы: позиции и масштабы — доли холста и размера изображения, поворот — градусы. Профиль не зависит от разрешения кадра, поэтому одна и та же версия работает в 1920×1080 и в превью 1280×720.
+
+Жизненный цикл версии повторяет lifecycle канонических версий: `draft → pending_approval → approved → archived`. Правка доступна только черновику: утверждённая версия — иммутабельный снимок (`409 CHARACTER_PROFILE_VERSION_IMMUTABLE`). Не более одной утверждённой версии обеспечивает partial unique index `uq_character_profile_one_approved`; порядок операций в транзакции — archive-old → approve-new (`docs/DATABASE_SCHEMA.md` §6.12).
+
+Кинематика рига считается в одном месте — `packages/shared/src/rig.ts`: pivot кости — точка родителя плюс собственный сдвиг, повёрнутый на угол родителя; угол кости — сумма углов цепочки; часть рисуется в pivot кости с суммарным углом; поза накладывается поверх рига. Один и тот же код использует предпросмотр в браузере и будущий рендер worker'а, поэтому расхождение между картинкой на экране и кадром в ролике невозможно по построению.
+
+Сцена фиксирует точную версию профиля: `scene_character_profile_references` ссылается на строку версии, а не на профиль. Новая утверждённая версия не меняет уже собранную сцену молча. Версия, привязанная к сцене, не архивируется (`409 CHARACTER_PROFILE_IN_USE`), и утверждение новой версии отказывает, пока прежняя утверждённая версия ещё используется: сцена без персонажа — тихая поломка постановки.
+
+Этап 14 даёт сущность, версионирование, привязку к сцене и предпросмотр. Подключение многослойного персонажа к рендеру сцены — этап 15; выражения лица, клипы и lip sync добавляются как необязательные поля, поэтому уже сохранённые версии остаются валидными.
 
 ## 10. Job Manager
 

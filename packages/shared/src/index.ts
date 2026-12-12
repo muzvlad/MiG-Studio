@@ -59,6 +59,25 @@ export {
 } from './enums.js';
 
 export type {
+  CharacterProfileBone,
+  CharacterProfileBoneState,
+  CharacterProfileDocument,
+  CharacterProfilePart,
+  CharacterProfilePartState,
+  CharacterProfilePose,
+  CharacterProfilePoseTransform,
+  CharacterProfileRigState,
+  CharacterProfileVoice,
+} from './rig.js';
+
+export {
+  computeRigState,
+  createEmptyCharacterProfileDocument,
+  degreesToRadians,
+  orderPartsByLayer,
+} from './rig.js';
+
+export type {
   ApprovalStatus,
   AssetCategory,
   AuditEntityType,

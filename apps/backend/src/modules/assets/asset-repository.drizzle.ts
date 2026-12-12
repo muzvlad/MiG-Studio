@@ -29,6 +29,17 @@ export function createAssetRepository(): AssetRepository {
       return row ?? null;
     },
 
+    findByIds(executor: TransactionClient, assetIds: readonly string[]): AssetRecord[] {
+      if (assetIds.length === 0) {
+        return [];
+      }
+      return executor
+        .select()
+        .from(assets)
+        .where(inArray(assets.id, [...assetIds]))
+        .all();
+    },
+
     findByChecksum(
       executor: TransactionClient,
       projectId: string,

@@ -36,3 +36,30 @@ export {
   canonicalVersionRelativePath,
   safeFileName,
 } from './canonical-storage.js';
+export { createCharacterProductionRepository } from './character-production-repository.drizzle.js';
+export type {
+  CharacterProductionProfileRecord,
+  CharacterProductionProfileVersionRecord,
+  CharacterProductionRepository,
+  NewCharacterProductionProfileRecord,
+  NewCharacterProductionProfileVersionRecord,
+  NewSceneCharacterProfileReferenceRecord,
+  SceneCharacterProfileReferenceRecord,
+} from './character-production-repository.js';
+export {
+  validateCharacterProfileDocument,
+  type CharacterProfileAssetSnapshot,
+  type CharacterProfileDocumentScope,
+  type CharacterProfileVoiceSnapshot,
+} from './character-production-document.js';
+export {
+  createCharacterProductionService,
+  type CharacterProductionSceneCharacterReader,
+  type CharacterProductionSceneReader,
+  type CharacterProductionService,
+  type CharacterProductionServiceOptions,
+} from './character-production-service.js';
+export {
+  registerCharacterProductionRoutes,
+  type CharacterProductionRoutesOptions,
+} from './character-production-routes.js';

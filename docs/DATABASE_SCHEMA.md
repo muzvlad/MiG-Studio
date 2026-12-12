@@ -61,7 +61,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 ### 2.5. Nullability (ADR-041)
 
-Колонка `Null` в таблицах разделов 4.1–4.22 имеет строгое значение:
+Колонка `Null` в таблицах разделов 4.1–4.25 имеет строгое значение:
 
 | Значение | SQL | Смысл |
 |---|---|---|
@@ -70,7 +70,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 `Null = no` **не означает** «поле необязательное в домене». Доменная необязательность выражается пустым значением (`''`, `{}`, `0`) там, где поле не может быть `NULL`. Обратное тоже верно: текстовое правило «nullable» в поле с `Null = no` — это противоречие, а не описание «пустого значения по соглашению». Противоречие устраняется в пользу одного канонического значения, а не добавлением оговорок.
 
-Правила, обязательные для всех 22 таблиц:
+Правила, обязательные для всех 25 таблиц:
 
 1. У каждой колонки ровно одно каноническое значение nullability, и оно совпадает с текстовым правилом в той же строке таблицы.
 2. Nullable-колонка всегда объясняет, что означает `NULL` и почему `NULL` нельзя заменить пустым значением.
@@ -81,7 +81,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 #### 2.5.1. Реестр nullable-полей
 
-Полный список колонок, допускающих `NULL`: 37 колонок из 236. Остальные 199 колонок 22 таблиц объявлены `NOT NULL`.
+Полный список колонок, допускающих `NULL`: 40 колонок из 257. Остальные 217 колонок 25 таблиц объявлены `NOT NULL`.
 
 | Таблица | Колонка | Что означает `NULL` | Почему нельзя заменить пустым значением |
 |---|---|---|---|
@@ -89,6 +89,9 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 | `canonical_asset_versions` | `submitted_at` | версия ни разу не была отправлена на проверку | момент события «отправлено на проверку» не существует до самого события; при возврате `pending_approval → draft` метка сохраняется как факт прошедшей отправки (§4.5.3), поэтому смысл `NULL` — именно «ни разу», а не «сейчас не отправлена» |
 | `canonical_asset_versions` | `approved_at` | версия ни разу не была утверждена | утверждение — событие с собственным временем; `0` был бы ложным временем |
 | `canonical_asset_versions` | `archived_at` | версия не архивирована | аналогично `approved_at` |
+| `character_production_profile_versions` | `submitted_at` | версия ни разу не была отправлена на проверку | отправка на проверку — событие с собственным временем; `0` был бы ложным временем |
+| `character_production_profile_versions` | `approved_at` | версия ни разу не была утверждена | утверждение — событие с собственным временем; `0` был бы ложным временем |
+| `character_production_profile_versions` | `archived_at` | версия не архивирована | архивирование — событие с собственным временем; `0` был бы ложным временем |
 | `assets` | `episode_id` | ассет не привязан к эпизоду и принадлежит библиотеке проекта | `NULL` осмысленно снимает проверку составного FK (ADR-033); `''` нарушил бы FK |
 | `assets` | `canonical_version_id` | строка обычного ассета (`is_canonical = 0`) | `NULL` обязателен по CHECK-constraint связи canonical; `''` нарушил бы FK на `canonical_asset_versions` |
 | `scene_assets` | `purpose` | назначение связи не задано | роль связи — необязательная аннотация; пустая строка означала бы «роль пуста», а не «роль не указана» |
@@ -144,6 +147,11 @@ erDiagram
     scenes ||--o{ scene_canonical_references : locks
     characters ||--o{ scene_canonical_references : represented
     canonical_asset_versions ||--o{ scene_canonical_references : snapshots
+    characters ||--o{ character_production_profiles : assembles
+    character_production_profiles ||--o{ character_production_profile_versions : versions
+    characters ||--o{ scene_character_profile_references : performed
+    scenes ||--o{ scene_character_profile_references : locks
+    character_production_profile_versions ||--o{ scene_character_profile_references : snapshots
     characters ||--o{ canonical_assets : describes
     canonical_assets ||--o{ canonical_asset_versions : versions
     canonical_asset_versions ||--o| assets : cataloged
@@ -192,9 +200,12 @@ erDiagram
 19. `output_profiles`;
 20. `deletion_operations`;
 21. `job_attempts`;
-22. `deletion_manifest_entries`.
+22. `deletion_manifest_entries`;
+23. `character_production_profiles`;
+24. `character_production_profile_versions`;
+25. `scene_character_profile_references`.
 
-Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Они не меняют требование хранения файлов вне БД.
+Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Они не меняют требование хранения файлов вне БД.
 
 ## 4. Таблицы
 
@@ -1240,6 +1251,82 @@ pending → moved → verified → deleted
 
 Правило отката при `aborted` (ADR-048, ADR-053): все записи манифеста в состояниях `moved`, `verified` и `failed` возвращаются на исходные места, потому что байты ни разу не уничтожались. Возвращается и файл, не прошедший проверку checksum: он лежит в карантине и принадлежит удаляемой сущности, а расхождение checksum фиксируется в журнале действий. Если вернуть удалось всё, каталог карантина операции удаляется, строка операции и манифест удаляются, а в `audit_logs` остаётся запись с `outcome = 'aborted'`, кодом ошибки и digest'ом манифеста. Если файл вернуть нельзя (исходный путь занят посторонним файлом, перенос не выполнен), содержимое не уничтожается: каталог карантина и строка операции сохраняются, состояние остаётся `aborted`, в `error_code` записывается код причины, а в `audit_logs` пишется событие `deletion.aborted_incomplete` с `rollbackBlockedPaths`, `retainedPaths`, `entryCount`, `totalBytes` и digest'ом манифеста. Решение принимается по фактическому содержимому карантина: каталог удаляется только тогда, когда в нём не осталось ни одного файла. Исключение `FILE_IN_USE` трактуется так же: чужой ссылающийся ассет не позволяет вернуть файл, поэтому файл остаётся в карантине, а операция ждёт явного решения пользователя (ADR-053).
 
+### 4.23. `character_production_profiles`
+
+Устойчивая сущность производственного профиля персонажа: одна на персонажа проекта. Профиль не хранит байты — части персонажа ссылаются на материалы каталога `assets`, поэтому файлы остаются под управлением Asset Manager, карантина и диагностики хранилища.
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK, UUID |
+| `project_id` | TEXT | no | scope key; FK → `projects.id`, `ON DELETE CASCADE` |
+| `character_id` | TEXT | no | composite FK (`project_id`, `character_id`) → `characters(project_id, id)`, `ON DELETE CASCADE` |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; CHECK `updated_at >= created_at` |
+
+Индексы:
+
+- unique `uq_character_production_profiles_character` (`project_id`, `character_id`) — у персонажа проекта не более одного профиля;
+- unique `uq_character_production_profiles_project_id` (`project_id`, `id`) — требуется для composite FK из `scene_character_profile_references`;
+- `idx_character_production_profiles_character` (`character_id`).
+
+Профиль удаляется каскадом вместе с персонажем и проектом: персонаж без профиля не существует как персонаж, а профиль без персонажа не имеет смысла. Историю версий профиля уносит каскад из `character_production_profile_versions`.
+
+### 4.24. `character_production_profile_versions`
+
+Неизменяемая история производственного профиля. Документ версии (`document_json`) описывает части тела, кости рига, позы и голос персонажа.
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK, UUID |
+| `profile_id` | TEXT | no | FK → `character_production_profiles.id`, `ON DELETE CASCADE` |
+| `version_number` | INTEGER | no | `> 0`; номер версии в пределах профиля |
+| `document_json` | TEXT | no | JSON object; CHECK `json_valid(document_json)` |
+| `status` | TEXT | no | `draft`, `pending_approval`, `approved`, `archived` |
+| `created_by` | TEXT | no | актор локальной студии |
+| `created_at` | INTEGER | no | UTC ms |
+| `submitted_at` | INTEGER | yes | NULL = версия ни разу не была отправлена на проверку; иначе UTC ms |
+| `approved_at` | INTEGER | yes | NULL = версия ни разу не была утверждена; иначе UTC ms |
+| `archived_at` | INTEGER | yes | NULL = версия не архивирована; иначе UTC ms |
+
+Индексы:
+
+- unique `uq_character_profile_versions_number` (`profile_id`, `version_number`);
+- unique `uq_character_profile_versions_profile_id` (`profile_id`, `id`) — требуется для composite FK из `scene_character_profile_references`;
+- `idx_character_profile_versions_status` (`profile_id`, `status`);
+- unique `uq_character_profile_one_approved` (`profile_id`) — `WHERE status = 'approved'`.
+
+Partial unique index `uq_character_profile_one_approved` — единственный механизм, который делает «не более одной утверждённой версии» свойством самой БД, а не дисциплиной приложения. Поэтому порядок операций в утверждении обязателен: сначала прежняя версия переводится в `archived`, затем новая — в `approved` (раздел 6.12).
+
+Документ версии иммутабелен после отправки на проверку: правка доступна только `draft`. Проверку доменных правил документа (циклы костей, чужие материалы, отсутствие частей) выполняет сервис профиля — сама БД проверяет только форму (`json_valid`) и статус.
+
+### 4.25. `scene_character_profile_references`
+
+Детерминированная фиксация точной версии производственного профиля, используемой персонажем в сцене. Механизм повторяет `scene_canonical_references`, но привязывает персонажа к целому профилю, а не к картинке.
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `project_id` | TEXT | no | scope key; composite FK (`project_id`, `scene_id`, `character_id`) → `scene_characters(project_id, scene_id, character_id)`, `ON DELETE CASCADE` |
+| `scene_id` | TEXT | no | FK → `scenes.id`, `ON DELETE CASCADE` |
+| `character_id` | TEXT | no | composite FK (`project_id`, `character_id`) → `characters(project_id, id)`, `ON DELETE RESTRICT` |
+| `profile_id` | TEXT | no | composite FK (`project_id`, `profile_id`) → `character_production_profiles(project_id, id)`, `ON DELETE RESTRICT` |
+| `version_id` | TEXT | no | composite FK (`profile_id`, `version_id`) → `character_production_profile_versions(profile_id, id)`, `ON DELETE RESTRICT` |
+| `created_at` | INTEGER | no | UTC ms |
+
+PK: (`scene_id`, `character_id`).
+
+Дополнительный unique index `uq_scene_character_profile_references_version`: (`scene_id`, `version_id`) — одна версия профиля не может быть привязана к двум персонажам одной сцены.
+
+Цепочка ограничений покрывает все пересечения границ проектов и нарушения состава сцены:
+
+| Что пытаются связать | Что запрещает |
+|---|---|
+| персонаж другого проекта | composite FK (`project_id`, `character_id`) → `characters` |
+| профиль другого проекта | composite FK (`project_id`, `profile_id`) → `character_production_profiles` |
+| версия чужого профиля | composite FK (`profile_id`, `version_id`) → `character_production_profile_versions` |
+| character, не привязанный к сцене | composite FK (`project_id`, `scene_id`, `character_id`) → `scene_characters` |
+
+`ON DELETE RESTRICT` на `version_id` означает, что версия, привязанная к сцене, не может быть удалена или архивирована: сцена помнит точную версию, и молчаливая смена персонажа оставила бы сцену без подготовленного героя. Удаление сцены удаляет только reference-row; профиль, версии и файлы частей сохраняются.
+
 ## 5. Политика удаления
 
 | Удаляемая сущность | Связанные записи | Поведение |
@@ -1247,12 +1334,14 @@ pending → moved → verified → deleted
 | Project Bible | нет | cascade вместе с project |
 | Production Settings | нет | cascade вместе с project |
 | Output Profile | render job snapshot'ы | удаление не влияет на snapshot'ы; профиль `master` удалить нельзя |
-| Character | scenes, canonical assets | canonical assets блокируют удаление; scene link удаляется только вместе со scene |
+| Character | scenes, canonical assets, production profile | canonical assets блокируют удаление; scene link удаляется только вместе со scene; производственный профиль удаляется каскадом вместе с персонажем |
 | Episode | scenes, scene links, jobs | cascade; `UPDATE jobs SET episode_id = NULL` выполняется до delete; обычные assets получают `episode_id = NULL`; блокируется при queued/running jobs |
 | Scene | scene links, canonical references, jobs | cascade по links и references; `UPDATE jobs SET scene_id = NULL` выполняется до delete; блокируется при queued/running jobs (ADR-039) |
 | Ordinary Asset | scene links | `RESTRICT`, пока используется сценой; удаление файла — через quarantine с построчным манифестом (ADR-037, ADR-042) |
 | Canonical Asset | versions | `RESTRICT`; удаление запрещено |
 | Canonical Version | assets projection | `RESTRICT`; trigger дополнительно запрещает delete |
+| Character Production Profile | versions | cascade вместе с персонажем; версии удаляются каскадом из профиля |
+| Character Production Profile Version | scene references | `RESTRICT`, пока версия привязана к сцене: сначала снимается привязка |
 | Job | logs | cascade |
 | Voice Model | MODEL_CARD asset | `RESTRICT` на asset с MODEL_CARD; удаление заменяется архивированием |
 | Project | почти всё | в Foundation archive-only, чтобы не потерять canonical history |
@@ -1268,6 +1357,7 @@ pending → moved → verified → deleted
 | Есть `completed`, `failed`, `cancelled` job | удаление разрешено; job сохраняются, `scene_id` обнуляется, результаты и audit не теряются |
 | Scene link на asset | link удаляется cascade вместе со сценой; сам asset остаётся в библиотеке |
 | Scene link на character | link удаляется cascade; character и его canonical materials не затрагиваются |
+| Character profile reference | reference-row удаляется cascade; профиль, версии и файлы частей сохраняются |
 | Canonical reference | reference-row удаляется cascade; canonical version и canonical file сохраняются |
 | Render output | файл результата не удаляется; каталог сцены переносится в quarantine, а не стирается |
 
@@ -1581,19 +1671,39 @@ WHERE id = ? AND state = 'metadata_deleted';
 
 Исключение файлов, используемых другими сущностями. Операция удаления не имеет права затронуть файл, на который ссылается другая живая сущность. Проверка выполняется на preflight по всем `stored_path` ассетов и канонических версий: если файл из удаляемого дерева указан в другой сущности, удаление отклоняется с `409 DELETE_TARGET_IN_USE` и списком конфликтующих entity id. Проверка повторяется перед каждым физическим удалением: если файл успел стать используемым, запись манифеста переводится в `failed` с кодом `FILE_IN_USE` и не удаляется.
 
+### 6.12. Approval версии производственного профиля (ADR-060)
+
+Одна SQLite transaction, порядок операций обязателен:
+
+1. проверка доменных правил документа (части, кости, материалы, голос);
+2. проверка, что у версии есть хотя бы одна часть: профиль без частей не производственный;
+3. проверка, что прежняя утверждённая версия не используется сценой: иначе `CHARACTER_PROFILE_IN_USE`, и сначала сцену переводят на другую версию;
+4. `UPDATE` прежней утверждённой версии: `status = 'archived'`, `archived_at = ?`;
+5. при необходимости `UPDATE` утверждаемой версии: `draft → pending_approval`, `submitted_at = ?`;
+6. `UPDATE` утверждаемой версии: `pending_approval → approved`, `approved_at = ?`;
+7. `UPDATE` профиля: `updated_at = ?`;
+8. insert записей в `audit_logs`.
+
+Порядок archive-old → approve-new выбран потому, что partial unique index `uq_character_profile_one_approved` проверяется SQLite после каждого `UPDATE`: обратный порядок нарушил бы уникальность и откатил транзакцию. Все переходы статусов — условные `UPDATE ... WHERE id = ? AND status = ?`, поэтому конкурентное решение не может выдать две утверждённые версии.
+
+Версия, привязанная к сцене, не архивируется: `scene_character_profile_references.version_id` объявлен `ON DELETE RESTRICT`, а сервис дополнительно проверяет число ссылок и отказывает с `CHARACTER_PROFILE_IN_USE`.
+
 ## 7. Миграции
 
 ### 7.1. План
 
 | Миграция | Содержимое |
 |---|---|
-| `0000_foundation` | все 22 таблицы, indexes, checks, foreign keys, triggers |
-| `0001_storage_refs` | только если потребуется нормализовать path representation |
-| `0002_indexes` | дополнительные FTS/performance indexes после профилирования |
+| `0000_foundation` | все 22 таблицы базовой схемы, indexes, checks, foreign keys, triggers |
+| `0001_character_production_profile` | `character_production_profiles`, `character_production_profile_versions`, `scene_character_profile_references` и их индексы (ADR-060) |
+| `0002_storage_refs` | только если потребуется нормализовать path representation |
+| `0003_indexes` | дополнительные FTS/performance indexes после профилирования |
 
 `projects` хранит только identity, description и status. Production settings хранятся исключительно в `production_settings`, выходные форматы — в `output_profiles`, а `project_bible` содержит только творческие разделы: двух authoritative sources на один домен не возникает. Секция `production_rules_json` в первой миграции отсутствует; если схема уже была создана в промежуточной версии студии, перенос выполняется отдельной expand/migrate миграцией до удаления старой колонки.
 
 Первая миграция создаёт целостную картину сразу: composite foreign keys, partial unique indexes, fencing-токены на `job_attempts.seq` и все triggers перечислены в разделах 4.4–4.22 и применяются одной миграцией, а не «добавим позже». Расхождение между описанной и фактической схемой недопустимо: миграционный тест сверяет состав таблиц, индексов и триггеров с этим документом.
+
+Вторая миграция `0001_character_production_profile` добавляет три таблицы производственного профифа персонажа (§4.23–§4.25) и не изменяет уже применённую `0000_foundation`: первая миграция остаётся неизменной, чтобы базы, обновлённые с промежуточной версии студии, поднимались обычным шагом forward.
 
 Проверка логики схемы выполняется до создания миграций: порядок операций в approval, поведение composite foreign keys при попытке связать сущности разных проектов и правила уникальности `voice_models`/`output_profiles` проверяются исполняемой проверкой в in-memory SQLite (без установки пакетов и без создания файлов проекта).
 
@@ -1617,11 +1727,11 @@ Seed на пустой базе создаёт только проект «Ми�
 - сохранность данных при upgrade с предыдущей schema version;
 - seed идемпотентен;
 - состав таблиц, индексов и триггеров совпадает с разделом 4 этого документа;
-- nullability каждой колонки совпадает с колонкой `Null` и с текстовым правилом (раздел 2.5); число nullable-колонок равно 37, все они перечислены в реестре 2.5.1; каждый пункт реестра выражает ровно один смысл `NULL`;
+- nullability каждой колонки совпадает с колонкой `Null` и с текстовым правилом (раздел 2.5); число nullable-колонок равно 40, все они перечислены в реестре 2.5.1; каждый пункт реестра выражает ровно один смысл `NULL`;
 - `job_attempts.seq` монотонно возрастает и не переиспользуется после удаления строки;
 - манифест операции удаления содержит ровно одну запись при `scope = 'file'` и непустой набор при `scope = 'tree'`;
 - composite foreign keys отклоняют связи между сущностями разных проектов (negative matrix из `docs/TEST_SPECIFICATION.md`, TC-05-01…TC-05-11);
-- partial unique indexes сохраняют свои инварианты после каждого сценария approval, удаления и archive (TC-01-01…TC-01-08, TC-08-01…TC-08-08, TC-10-01…TC-10-09, TC-11-01…TC-11-11);
+- partial unique indexes сохраняют свои инварианты после каждого сценария approval, удаления и archive (TC-01-01…TC-01-08, TC-08-01…TC-08-08, TC-10-01…TC-10-09, TC-11-01…TC-11-11, TC-23-11…TC-23-15);
 - удаление проекта при job с непустым `episode_id`/`scene_id` отклоняется ограничениями БД (`NO ACTION` плюс CHECK), а не падает с `CHECK constraint failed` (ADR-049, TC-12-10);
 - durable-манифест публикации сохраняется в `job_attempts.result_manifest_json` до перемещения файлов, а состояние `publishing` выдаёт право на публикацию только одной попытке (ADR-047, TC-14-10…TC-14-18);
 - финальный путь результата вычисляется backend'ом из `job_id`; worker не может его задать (ADR-047, TC-14-12);

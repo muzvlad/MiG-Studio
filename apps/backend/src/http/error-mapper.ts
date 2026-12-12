@@ -105,6 +105,11 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   CANONICAL_ASSET_ARCHIVE_FORBIDDEN: 'Канонический материал архивируется только своим workflow.',
   CANONICAL_REFERENCE_INVALID:
     'Каноническая привязка сцены недопустима: нужна актуальная утверждённая версия.',
+  CHARACTER_PROFILE_NOT_FOUND: 'Производственный профиль персонажа не найден.',
+  CHARACTER_PROFILE_INVALID: 'Документ производственного профиля нарушает доменные правила.',
+  CHARACTER_PROFILE_VERSION_IMMUTABLE: 'Изменить можно только черновик версии профиля.',
+  CHARACTER_PROFILE_NOT_APPROVABLE: 'Действие с версией профиля недоступно в её текущем статусе.',
+  CHARACTER_PROFILE_IN_USE: 'Версия профиля используется сценой: её нельзя архивировать.',
   SCENE_COMPOSITION_INVALID: 'Композиция сцены недопустима.',
   TTS_ENGINE_UNAVAILABLE: 'Локальный синтезатор речи недоступен.',
   TTS_GENERATION_FAILED: 'Не удалось сгенерировать голос реплики.',

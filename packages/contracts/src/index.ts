@@ -105,6 +105,30 @@ export {
 } from './content.js';
 
 export {
+  characterProductionProfileResponseSchema,
+  characterProfileCanvasSchema,
+  characterProfileDocumentSchema,
+  characterProfilePartSchema,
+  characterProfilePoseSchema,
+  characterProfileVersionActionResponseSchema,
+  characterProfileVersionCreateRequestSchema,
+  characterProfileVersionResponseSchema,
+  characterProfileVersionUpdateRequestSchema,
+  sceneCharacterProfileReferenceCreateRequestSchema,
+  sceneCharacterProfileReferenceListResponseSchema,
+  sceneCharacterProfileReferenceResponseSchema,
+  type CharacterProductionProfileResponse,
+  type CharacterProfileDocument,
+  type CharacterProfileVersionActionResponse,
+  type CharacterProfileVersionCreateRequest,
+  type CharacterProfileVersionResponse,
+  type CharacterProfileVersionUpdateRequest,
+  type SceneCharacterProfileReferenceCreateRequest,
+  type SceneCharacterProfileReferenceListResponse,
+  type SceneCharacterProfileReferenceResponse,
+} from './character-production.js';
+
+export {
   PRODUCTION_RENDER_PAYLOAD_KEYS,
   productionEnginesResponseSchema,
   sceneCompositionResponseSchema,

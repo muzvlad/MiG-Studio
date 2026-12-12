@@ -95,6 +95,11 @@ export const API_ERROR_CODE_VALUES = [
   'CANONICAL_SOURCE_ASSET_INVALID',
   'CANONICAL_ASSET_ARCHIVE_FORBIDDEN',
   'CANONICAL_REFERENCE_INVALID',
+  'CHARACTER_PROFILE_NOT_FOUND',
+  'CHARACTER_PROFILE_INVALID',
+  'CHARACTER_PROFILE_VERSION_IMMUTABLE',
+  'CHARACTER_PROFILE_NOT_APPROVABLE',
+  'CHARACTER_PROFILE_IN_USE',
   'SCENE_COMPOSITION_INVALID',
   'TTS_ENGINE_UNAVAILABLE',
   'TTS_GENERATION_FAILED',
@@ -134,6 +139,11 @@ export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
  * Коды этапа 12 описывают отказы производственного конвейера: недопустимая
  * композиция сцены, недоступный локальный движок голоса, ошибка генерации
  * аудио, недоступный FFmpeg и пустая сцена рендера.
+ *
+ * Коды этапа 14 описывают отказы производственного профиля персонажа:
+ * отсутствующий профиль или версия, нарушение доменных правил документа,
+ * попытка изменить неизменяемую версию, недопустимый статус версии и
+ * использование версии сценой (ADR-060).
  */
 export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   REMOTE_ADDRESS_NOT_ALLOWED: 403,
@@ -219,6 +229,11 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   CANONICAL_SOURCE_ASSET_INVALID: 409,
   CANONICAL_ASSET_ARCHIVE_FORBIDDEN: 409,
   CANONICAL_REFERENCE_INVALID: 409,
+  CHARACTER_PROFILE_NOT_FOUND: 404,
+  CHARACTER_PROFILE_INVALID: 422,
+  CHARACTER_PROFILE_VERSION_IMMUTABLE: 409,
+  CHARACTER_PROFILE_NOT_APPROVABLE: 409,
+  CHARACTER_PROFILE_IN_USE: 409,
   SCENE_COMPOSITION_INVALID: 422,
   TTS_ENGINE_UNAVAILABLE: 409,
   TTS_GENERATION_FAILED: 500,

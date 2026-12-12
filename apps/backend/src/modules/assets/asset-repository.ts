@@ -86,6 +86,13 @@ export interface AssetRepository {
   insert(executor: TransactionClient, record: NewAssetRecord): void;
   /** Возвращает ассет или `null`. */
   findById(executor: TransactionClient, assetId: string): AssetRecord | null;
+  /**
+   * Возвращает ассеты по списку идентификаторов.
+   *
+   * Проверка документа производственного профиля ссылается на десятки
+   * материалов: чтение по одному превращало бы проверку в N+1 (ADR-057).
+   */
+  findByIds(executor: TransactionClient, assetIds: readonly string[]): AssetRecord[];
   /** Возвращает ассет проекта с указанным checksum или `null`. */
   findByChecksum(
     executor: TransactionClient,

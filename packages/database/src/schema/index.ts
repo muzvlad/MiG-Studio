@@ -12,6 +12,8 @@
 import {
   canonicalAssetVersions,
   canonicalAssets,
+  characterProductionProfileVersions,
+  characterProductionProfiles,
   characters,
 } from './character-scope.js';
 import {
@@ -19,6 +21,7 @@ import {
   episodes,
   sceneAssets,
   sceneCanonicalReferences,
+  sceneCharacterProfileReferences,
   sceneCharacters,
   scenes,
 } from './content-scope.js';
@@ -80,12 +83,15 @@ export const schema = {
   canonicalAssets,
   canonicalAssetVersions,
   characters,
+  characterProductionProfiles,
+  characterProductionProfileVersions,
   assets,
   episodes,
   scenes,
   sceneCharacters,
   sceneAssets,
   sceneCanonicalReferences,
+  sceneCharacterProfileReferences,
   voiceModels,
   jobs,
   jobAttempts,

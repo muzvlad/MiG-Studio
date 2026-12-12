@@ -20,6 +20,9 @@ import {
   canonicalAssetResponseSchema,
   canonicalVersionActionResponseSchema,
   characterListResponseSchema,
+  characterProductionProfileResponseSchema,
+  characterProfileVersionActionResponseSchema,
+  characterProfileVersionResponseSchema,
   characterResponseSchema,
   deletionActionResponseSchema,
   deletionCleanupResponseSchema,
@@ -42,6 +45,8 @@ import {
   sceneCanonicalReferenceListResponseSchema,
   sceneCanonicalReferenceResponseSchema,
   sceneCharacterListResponseSchema,
+  sceneCharacterProfileReferenceListResponseSchema,
+  sceneCharacterProfileReferenceResponseSchema,
   sceneCompositionResponseSchema,
   sceneDialogueVoiceResponseSchema,
   sceneListResponseSchema,
@@ -63,6 +68,11 @@ import {
   type CanonicalVersionCreateRequest,
   type CanonicalVersionDecisionRequest,
   type CharacterCreateRequest,
+  type CharacterProductionProfileResponse,
+  type CharacterProfileDocument,
+  type CharacterProfileVersionActionResponse,
+  type CharacterProfileVersionCreateRequest,
+  type CharacterProfileVersionResponse,
   type CharacterResponse,
   type CharacterUpdateRequest,
   type DashboardResponse,
@@ -89,6 +99,8 @@ import {
   type ProductionSettingsUpdateRequest,
   type SceneCanonicalReferenceCreateRequest,
   type SceneCanonicalReferenceResponse,
+  type SceneCharacterProfileReferenceCreateRequest,
+  type SceneCharacterProfileReferenceResponse,
   type SceneCharacterResponse,
   type SceneCompositionResponse,
   type SceneCompositionUpdateRequest,
@@ -288,6 +300,58 @@ export interface ApiClient {
   listCharacters(projectId: string, signal?: AbortSignal): Promise<CharacterResponse[]>;
   createCharacter(projectId: string, input: CharacterCreateRequest): Promise<CharacterResponse>;
   updateCharacter(characterId: string, input: CharacterUpdateRequest): Promise<CharacterResponse>;
+
+  /** Производственный профиль персонажа с историей версий. */
+  getCharacterProductionProfile(
+    characterId: string,
+    signal?: AbortSignal,
+  ): Promise<CharacterProductionProfileResponse>;
+  /** Создаёт черновик версии производственного профиля. */
+  createCharacterProfileVersion(
+    characterId: string,
+    input: CharacterProfileVersionCreateRequest,
+  ): Promise<CharacterProductionProfileResponse>;
+  /** Возвращает версию производственного профиля. */
+  getCharacterProfileVersion(
+    characterId: string,
+    versionId: string,
+    signal?: AbortSignal,
+  ): Promise<CharacterProfileVersionResponse>;
+  /** Сохраняет документ черновика производственного профиля. */
+  updateCharacterProfileVersion(
+    characterId: string,
+    versionId: string,
+    document: CharacterProfileDocument,
+  ): Promise<CharacterProfileVersionResponse>;
+  /** Отправляет версию профиля на проверку. */
+  submitCharacterProfileVersion(
+    characterId: string,
+    versionId: string,
+  ): Promise<CharacterProfileVersionActionResponse>;
+  /** Утверждает версию профиля. */
+  approveCharacterProfileVersion(
+    characterId: string,
+    versionId: string,
+  ): Promise<CharacterProfileVersionActionResponse>;
+  /** Архивирует версию профиля. */
+  archiveCharacterProfileVersion(
+    characterId: string,
+    versionId: string,
+  ): Promise<CharacterProfileVersionActionResponse>;
+
+  /** Привязки персонажей сцены к версиям производственного профиля. */
+  listSceneCharacterProfiles(
+    sceneId: string,
+    signal?: AbortSignal,
+  ): Promise<SceneCharacterProfileReferenceResponse[]>;
+  /** Привязывает персонажа сцены к утверждённой версии профиля. */
+  bindSceneCharacterProfile(
+    sceneId: string,
+    characterId: string,
+    input: SceneCharacterProfileReferenceCreateRequest,
+  ): Promise<SceneCharacterProfileReferenceResponse>;
+  /** Снимает привязку персонажа сцены к версии профиля. */
+  unbindSceneCharacterProfile(sceneId: string, characterId: string): Promise<void>;
 
   listAssets(projectId: string, filter?: AssetListFilter, signal?: AbortSignal): Promise<AssetResponse[]>;
   importAssets(projectId: string, options: AssetImportOptions): Promise<AssetImportResponse>;
@@ -730,6 +794,79 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       ),
     updateCharacter: (characterId, input) =>
       request('PATCH', `/api/v1/characters/${encodeURIComponent(characterId)}`, characterResponseSchema, input),
+
+    getCharacterProductionProfile: (characterId, signal) =>
+      request(
+        'GET',
+        `/api/v1/characters/${encodeURIComponent(characterId)}/production-profile`,
+        characterProductionProfileResponseSchema,
+        undefined,
+        signal,
+      ),
+    createCharacterProfileVersion: (characterId, input) =>
+      request(
+        'POST',
+        `/api/v1/characters/${encodeURIComponent(characterId)}/production-profile/versions`,
+        characterProductionProfileResponseSchema,
+        input,
+      ),
+    getCharacterProfileVersion: (characterId, versionId, signal) =>
+      request(
+        'GET',
+        `/api/v1/characters/${encodeURIComponent(characterId)}/production-profile/versions/${encodeURIComponent(versionId)}`,
+        characterProfileVersionResponseSchema,
+        undefined,
+        signal,
+      ),
+    updateCharacterProfileVersion: (characterId, versionId, document) =>
+      request(
+        'PUT',
+        `/api/v1/characters/${encodeURIComponent(characterId)}/production-profile/versions/${encodeURIComponent(versionId)}`,
+        characterProfileVersionResponseSchema,
+        { document },
+      ),
+    submitCharacterProfileVersion: (characterId, versionId) =>
+      request(
+        'POST',
+        `/api/v1/characters/${encodeURIComponent(characterId)}/production-profile/versions/${encodeURIComponent(versionId)}/submit`,
+        characterProfileVersionActionResponseSchema,
+      ),
+    approveCharacterProfileVersion: (characterId, versionId) =>
+      request(
+        'POST',
+        `/api/v1/characters/${encodeURIComponent(characterId)}/production-profile/versions/${encodeURIComponent(versionId)}/approve`,
+        characterProfileVersionActionResponseSchema,
+      ),
+    archiveCharacterProfileVersion: (characterId, versionId) =>
+      request(
+        'POST',
+        `/api/v1/characters/${encodeURIComponent(characterId)}/production-profile/versions/${encodeURIComponent(versionId)}/archive`,
+        characterProfileVersionActionResponseSchema,
+      ),
+    listSceneCharacterProfiles: async (sceneId, signal) => {
+      const envelope = await request(
+        'GET',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/character-profiles`,
+        sceneCharacterProfileReferenceListResponseSchema,
+        undefined,
+        signal,
+      );
+      return envelope;
+    },
+    bindSceneCharacterProfile: (sceneId, characterId, input) =>
+      request(
+        'PUT',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/character-profiles/${encodeURIComponent(characterId)}`,
+        sceneCharacterProfileReferenceResponseSchema,
+        input,
+      ),
+    unbindSceneCharacterProfile: async (sceneId, characterId) => {
+      await request(
+        'DELETE',
+        `/api/v1/scenes/${encodeURIComponent(sceneId)}/character-profiles/${encodeURIComponent(characterId)}`,
+        z.unknown(),
+      );
+    },
 
     listAssets: (projectId, filter, signal) =>
       request(

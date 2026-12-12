@@ -35,9 +35,12 @@ import {
 import {
   createCanonicalRepository,
   createCanonicalService,
+  createCharacterProductionRepository,
+  createCharacterProductionService,
   createCharacterRepository,
   createCharacterService,
   type CanonicalService,
+  type CharacterProductionService,
   type CharacterService,
 } from '../modules/characters/index.js';
 import {
@@ -193,6 +196,8 @@ export interface BackendComposition {
   readonly characters: CharacterService;
   /** Канонический workflow: версии, отправка на проверку, утверждение. */
   readonly canonical: CanonicalService;
+  /** Производственный профиль персонажа: части, кости, позы, голос, версии. */
+  readonly characterProfiles: CharacterProductionService;
   /** Каталог материалов проекта: чтение, правка, связи со сценами. */
   readonly assets: AssetService;
   /** Потоковый импорт материалов. */
@@ -249,6 +254,7 @@ export function createBackendComposition(
   const sceneCanonicalReferenceRepository = createSceneCanonicalReferenceRepository();
   const characterRepository = createCharacterRepository();
   const canonicalRepository = createCanonicalRepository();
+  const characterProductionRepository = createCharacterProductionRepository();
 
   const jobRepository = createJobRepository();
   const jobAttemptRepository = createJobAttemptRepository();
@@ -603,6 +609,18 @@ export function createBackendComposition(
       audit,
       clock: options.clock,
       storageRoot: options.storageRoot,
+    }),
+    characterProfiles: createCharacterProductionService({
+      client: options.client,
+      profiles: characterProductionRepository,
+      characters: characterRepository,
+      assets: assetRepository,
+      voices: createVoiceModelRepository(),
+      scenes: sceneRepository,
+      sceneCharacters: sceneCharacterRepository,
+      projects: projectRepository,
+      audit,
+      clock: options.clock,
     }),
     assets: assetService,
     assetImporter,

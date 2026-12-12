@@ -7,6 +7,7 @@
  * CRUD — как и в API.
  */
 import { onMounted, ref, watch } from 'vue';
+import { RouterLink } from 'vue-router';
 import type { CharacterResponse } from '@mig-studio/contracts';
 
 import { useStudioApi } from '../../shared/api/use-api';
@@ -171,6 +172,15 @@ watch(() => props.projectId, reload);
             <div class="characters__row-meta">
               <StatusBadge :value="character.approvalStatus" />
               <span class="studio-sheet__meta">{{ character.age === '' ? '—' : character.age }}</span>
+              <RouterLink
+                class="studio-button"
+                :to="{
+                  name: 'character-production',
+                  params: { projectId: props.projectId, characterId: character.id },
+                }"
+              >
+                Профиль
+              </RouterLink>
             </div>
           </li>
         </ul>

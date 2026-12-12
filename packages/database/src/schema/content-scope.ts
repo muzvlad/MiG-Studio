@@ -36,7 +36,13 @@ import {
   sha256LengthCheck,
 } from './checks.js';
 
-import { canonicalAssetVersions, canonicalAssets, characters } from './character-scope.js';
+import {
+  canonicalAssetVersions,
+  canonicalAssets,
+  characterProductionProfileVersions,
+  characterProductionProfiles,
+  characters,
+} from './character-scope.js';
 import { projects } from './project-scope.js';
 
 /**
@@ -359,5 +365,68 @@ export const sceneCanonicalReferences = sqliteTable(
       .onDelete('restrict')
       .onUpdate('no action'),
     check('chk_scene_canonical_references_role', inListCheck(table.role, CANONICAL_KIND_VALUES)),
+  ],
+);
+
+/**
+ * `scene_character_profile_references` — привязка персонажа сцены к утверждённой
+ * версии производственного профиля (§4.25).
+ *
+ * Сцена помнит, какую версию профиля утвердили: новая утверждённая версия не
+ * меняет уже собранную сцену молча. Механизм повторяет
+ * `scene_canonical_references`, но привязывает персонажа к целому
+ * производственному профилю, а не к картинке.
+ */
+export const sceneCharacterProfileReferences = sqliteTable(
+  'scene_character_profile_references',
+  {
+    projectId: text('project_id').notNull(),
+    sceneId: text('scene_id').notNull(),
+    characterId: text('character_id').notNull(),
+    profileId: text('profile_id').notNull(),
+    versionId: text('version_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sceneId, table.characterId] }),
+    uniqueIndex('uq_scene_character_profile_references_version').on(table.sceneId, table.versionId),
+    foreignKey({
+      columns: [table.projectId, table.sceneId, table.characterId],
+      foreignColumns: [sceneCharacters.projectId, sceneCharacters.sceneId, sceneCharacters.characterId],
+      name: 'fk_scene_character_profile_references_scene_characters_scope',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.sceneId],
+      foreignColumns: [scenes.id],
+      name: 'fk_scene_character_profile_references_scenes',
+    })
+      .onDelete('cascade')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.characterId],
+      foreignColumns: [characters.projectId, characters.id],
+      name: 'fk_scene_character_profile_references_characters_scope',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.projectId, table.profileId],
+      foreignColumns: [characterProductionProfiles.projectId, characterProductionProfiles.id],
+      name: 'fk_scene_character_profile_references_profiles_scope',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
+    foreignKey({
+      columns: [table.profileId, table.versionId],
+      foreignColumns: [
+        characterProductionProfileVersions.profileId,
+        characterProductionProfileVersions.id,
+      ],
+      name: 'fk_scene_character_profile_references_versions_scope',
+    })
+      .onDelete('restrict')
+      .onUpdate('no action'),
   ],
 );

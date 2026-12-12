@@ -144,7 +144,7 @@ test('health показывает реальную схему БД и не ра�
   assert.equal(payload.status, 'ok');
   assert.equal(payload.service, 'mig-studio-backend');
   assert.equal(payload.database.status, 'ok');
-  assert.equal(payload.database.schemaVersion, '0000_foundation');
+  assert.equal(payload.database.schemaVersion, '0001_character_production_profile');
   assert.equal(typeof payload.uptimeSeconds, 'number');
 
   assert.equal(response.body.includes(harness.config.storageRoot), false);
@@ -172,7 +172,7 @@ test('version отвечает по зафиксированному контр�
   const payload = response.json();
   assert.equal(payload.service, 'mig-studio-backend');
   assert.equal(payload.version, '0.1.0');
-  assert.equal(payload.schemaVersion, '0000_foundation');
+  assert.equal(payload.schemaVersion, '0001_character_production_profile');
   assert.equal(payload.build.nodeVersion, process.versions.node);
   assert.equal(response.body.includes(harness.config.storageRoot), false);
 });
