@@ -27,7 +27,9 @@ async function harnessFor(t, options = {}) {
   const modules = await loadModules();
   const workers = createFixtureRegistry(modules, {
     file: 'heavy-worker.mjs',
-    jobTypes: ['generate_image'],
+    // `generate_audio` — тяжёлый тип без серверного снимка: постановка идёт
+    // через общий API задач, а проверка остаётся чисто про heavy concurrency.
+    jobTypes: ['generate_audio'],
     ...options.workerOptions,
   });
 
@@ -50,7 +52,7 @@ async function enqueueHeavy(harness, payload = { prompt: 'test' }) {
     method: 'POST',
     url: '/api/v1/jobs',
     headers: { host: '127.0.0.1:3210', 'x-mig-request': '1' },
-    payload: { type: 'generate_image', payload },
+    payload: { type: 'generate_audio', payload },
   });
   assert.equal(response.statusCode, 201, response.body);
   return response.json().id;

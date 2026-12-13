@@ -131,6 +131,9 @@ export async function createHarness(options = {}) {
     ...(options.ffmpegAvailability === undefined
       ? {}
       : { ffmpegAvailability: options.ffmpegAvailability }),
+    ...(options.generationServerProbe === undefined
+      ? {}
+      : { generationServerProbe: options.generationServerProbe }),
   };
 
   let composition = modules.bootstrap.createBackendComposition(compositionOptions);

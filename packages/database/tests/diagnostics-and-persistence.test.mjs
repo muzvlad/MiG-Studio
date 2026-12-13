@@ -6,12 +6,12 @@
  * данные; данные переживают закрытие и повторное открытие файла.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { importDatabasePackage } from './helpers.mjs';
+import { importDatabasePackage, removeTemporaryDirectory } from './helpers.mjs';
 
 const database = await importDatabasePackage();
 
@@ -23,8 +23,8 @@ test('диагностика: снимает версию SQLite, версию �
     });
 
     assert.match(diagnostics.sqliteVersion, /^\d+\.\d+/u, 'версия SQLite определена');
-    assert.equal(diagnostics.schemaVersion, '0004_episode_assembly');
-    assert.equal(diagnostics.appliedMigrations, 5);
+    assert.equal(diagnostics.schemaVersion, '0005_generation_models');
+    assert.equal(diagnostics.appliedMigrations, 6);
     assert.equal(diagnostics.connectionState, 'open');
     assert.equal(diagnostics.integrityCheck, 'ok');
     assert.deepEqual(diagnostics.foreignKeyViolations, []);
@@ -126,7 +126,7 @@ test('persistence: данные переживают закрытие и пов�
     assert.deepEqual(diagnostics.foreignKeyViolations, []);
     second.close();
   } finally {
-    rmSync(storageRoot, { recursive: true, force: true });
+    removeTemporaryDirectory(storageRoot);
   }
 });
 
@@ -148,7 +148,7 @@ test('persistence: WAL-файлы создаются рядом с базой и
     );
     connection.close();
   } finally {
-    rmSync(storageRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    removeTemporaryDirectory(storageRoot);
   }
 });
 
@@ -177,6 +177,6 @@ test('backup: копия создаётся через backup API и прове�
 
     connection.close();
   } finally {
-    rmSync(storageRoot, { recursive: true, force: true });
+    removeTemporaryDirectory(storageRoot);
   }
 });

@@ -61,7 +61,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 ### 2.5. Nullability (ADR-041)
 
-Колонка `Null` в таблицах разделов 4.1–4.26 имеет строгое значение:
+Колонка `Null` в таблицах разделов 4.1–4.32 имеет строгое значение:
 
 | Значение | SQL | Смысл |
 |---|---|---|
@@ -70,7 +70,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 `Null = no` **не означает** «поле необязательное в домене». Доменная необязательность выражается пустым значением (`''`, `{}`, `0`) там, где поле не может быть `NULL`. Обратное тоже верно: текстовое правило «nullable» в поле с `Null = no` — это противоречие, а не описание «пустого значения по соглашению». Противоречие устраняется в пользу одного канонического значения, а не добавлением оговорок.
 
-Правила, обязательные для всех 31 таблиц:
+Правила, обязательные для всех 32 таблиц:
 
 1. У каждой колонки ровно одно каноническое значение nullability, и оно совпадает с текстовым правилом в той же строке таблицы.
 2. Nullable-колонка всегда объясняет, что означает `NULL` и почему `NULL` нельзя заменить пустым значением.
@@ -81,7 +81,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 #### 2.5.1. Реестр nullable-полей
 
-Полный список колонок, допускающих `NULL`: 53 колонки из 323. Остальные 270 колонок 31 таблицы объявлены `NOT NULL`.
+Полный список колонок, допускающих `NULL`: 54 колонки из 336. Остальные 282 колонок 32 таблиц объявлены `NOT NULL`.
 
 | Таблица | Колонка | Что означает `NULL` | Почему нельзя заменить пустым значением |
 |---|---|---|---|
@@ -118,6 +118,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 | `audit_logs` | `project_id` | действие не относится к проекту (глобальная настройка, проверка интеграции) | `ON DELETE SET NULL` сохраняет историю проекта; `NULL` означает «не проект» |
 | `audit_logs` | `entity_id` | действие относится к глобальной сущности без идентификатора | полиморфный FK отсутствует, поэтому `entity_id` не может быть пустой строкой-заглушкой |
 | `voice_models` | `project_id` | глобальная модель, scope приложения | именно `NULL` разделяет global и project scope в двух partial unique index (ADR-036) |
+| `generation_models` | `project_id` | глобальная модель генерации, scope приложения | ровно тот же смысл, что у `voice_models.project_id`: `NULL` разделяет global и project scope в двух partial unique index (ADR-065) |
 | `deletion_operations` | `restore_payload_json` | снимок удалённых строк ещё не создан: операция не дошла до фазы `metadata_deleted` | снимок появляется только после удаления metadata; пустой JSON означал бы «восстановить нечего», что неоднозначно. Невосстановимость операции выражается её состоянием и `error_code`, а не этим полем |
 | `deletion_operations` | `error_code` | ошибка recovery не возникала | ошибка — событие |
 | `job_attempts` | `worker_id` | попытка ещё не назначена worker'у | до назначения worker'а не существует |
@@ -184,6 +185,7 @@ erDiagram
     projects ||--o{ audit_logs : records
     projects ||--o{ voice_models : selects
     assets ||--o| voice_models : documents
+    projects ||--o{ generation_models : selects
     assets ||--o{ deletion_operations : quarantined
     deletion_operations ||--o{ deletion_manifest_entries : manifests
     jobs ||--o{ job_attempts : attempts
@@ -233,9 +235,10 @@ erDiagram
 28. `episode_scripts`;
 29. `script_lines`;
 30. `episode_transitions`;
-31. `episode_audio_tracks`.
+31. `episode_audio_tracks`;
+32. `generation_models`.
 
-Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Таблица `animation_clips` хранит библиотеку переиспользуемых движений персонажа: документ клипа с дорожками по семантическим ролям костей и lifecycle утверждения (ADR-061). Таблица `locations` хранит переиспользуемые места действия проекта с фоном из каталога материалов, `episode_scripts` — ревизии сценария эпизода, а `script_lines` — реплики и действия сценария внутри сцены (ADR-062). Таблицы `episode_transitions` и `episode_audio_tracks` хранят то, чего нет в сцене: переход между кадрами и аудиодорожку эпизода (ADR-063). Они не меняют требование хранения файлов вне БД.
+Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Таблица `animation_clips` хранит библиотеку переиспользуемых движений персонажа: документ клипа с дорожками по семантическим ролям костей и lifecycle утверждения (ADR-061). Таблица `locations` хранит переиспользуемые места действия проекта с фоном из каталога материалов, `episode_scripts` — ревизии сценария эпизода, а `script_lines` — реплики и действия сценария внутри сцены (ADR-062). Таблицы `episode_transitions` и `episode_audio_tracks` хранят то, чего нет в сцене: переход между кадрами и аудиодорожку эпизода (ADR-063). Они не меняют требование хранения файлов вне БД. Таблица `generation_models` фиксирует лицензионную цепочку моделей локальной генерации изображений: у фона или предмета должен быть тот же вопрос «можно ли это использовать», что и у голоса (ADR-065).
 
 ## 4. Таблицы
 
@@ -1533,6 +1536,41 @@ PK: (`scene_id`, `character_id`).
 
 `ON DELETE NO ACTION` на ассете запрещает удалить используемый материал молча: удаление ассета выполняется через карантин, а preflight отказывает с `DELETE_TARGET_IN_USE`. Дорожка — часть монтажа, а не каталог: её можно удалить (в отличие от локации или сценария, которые архивируются). Заглушённая дорожка остаётся в таймлайне и не попадает в сборку.
 
+### 4.32. `generation_models`
+
+Реестр моделей локальной генерации изображений с лицензионной цепочкой. Устройство повторяет `voice_models` (§4.18): модель — не «файл в папке ComfyUI», а запись, которую пользователь подтвердил и которой разрешил пользоваться (ADR-065).
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK, UUID |
+| `project_id` | TEXT | yes | NULL = глобальная модель (scope приложения); иначе FK → `projects.id`, `ON DELETE SET NULL` |
+| `name` | TEXT | no | 1–120 символов; приводится к lowercase при записи, поэтому уникальность регистронезависима по построению |
+| `provider` | TEXT | no | `comfyui` — единственный локальный провайдер |
+| `version` | TEXT | no | версия модели, 1–60 символов |
+| `model_file_name` | TEXT | no | имя файла чекпойнта без пути; ищется в `models/checkpoints` каталога установки ComfyUI |
+| `license_id` | TEXT | no | идентификатор лицензии, например `creativeml-openrail-m` |
+| `license_summary` | TEXT | no | краткое содержание лицензии, понятное без внешнего источника |
+| `source_url` | TEXT | no | источник модели: страница карточки модели или репозиторий |
+| `commercial_use_status` | TEXT | no | `approved`, `review_required`, `not_allowed` |
+| `status` | TEXT | no | `draft`, `approved`, `archived` |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; `updated_at >= created_at` |
+
+Индексы:
+
+- unique `uq_generation_models_global_identity` (`provider`, `name`, `version`) — `WHERE project_id IS NULL`;
+- unique `uq_generation_models_project_identity` (`project_id`, `name`, `version`) — `WHERE project_id IS NOT NULL`;
+- `idx_generation_models_status` (`status`);
+- `idx_generation_models_commercial_use` (`commercial_use_status`).
+
+Два partial unique index — по той же причине, что у `voice_models`: в SQLite unique index не запрещает несколько строк с `NULL` в `project_id`, а глобальные и проектные модели требуют разных правил уникальности (ADR-036).
+
+Лицензионный gate: генерация разрешена только при `status = 'approved'` и `commercial_use_status = 'approved'`. Иначе — `GENERATION_MODEL_NOT_APPROVED` или `GENERATION_MODEL_LICENSE_RESTRICTED` (HTTP 422). Лицензионная сводка копируется в метаданные каждого сгенерированного материала: у картинки должен быть тот же вопрос «можно ли это использовать», что и у голоса.
+
+Абсолютные пути к весам и каталог установки ComfyUI в БД не хранятся: каталог задаётся пользователем в `app_settings.tool_paths` (`comfyui_root`), адрес сервера — в `comfyui_endpoint`. Обе настройки обязаны указывать на локальную машину.
+
+Таблица не хранит результаты генерации: результат — обычный ассет категории `backgrounds` или `props` в `assets`, а его происхождение (модель, промпт, seed, лицензия) лежит в `assets.metadata_json`. Канонические материалы персонажа через эту таблицу не создаются: для них остаётся Canonical Workflow (§4.4, §4.5).
+
 ## 5. Политика удаления
 
 | Удаляемая сущность | Связанные записи | Поведение |
@@ -1550,6 +1588,7 @@ PK: (`scene_id`, `character_id`).
 | Character Production Profile Version | scene references | `RESTRICT`, пока версия привязана к сцене: сначала снимается привязка |
 | Job | logs | cascade |
 | Voice Model | MODEL_CARD asset | `RESTRICT` на asset с MODEL_CARD; удаление заменяется архивированием |
+| Generation Model | материалы, созданные по модели | удаление заменяется архивированием: лицензионная цепочка переживает результат |
 | Project | почти всё | в Foundation archive-only, чтобы не потерять canonical history |
 | Quarantine payload | manifest entries | восстановление возможно до физического удаления; после удаления остаётся только запись в `audit_logs` с digest манифеста (ADR-042, ADR-046) |
 
@@ -1933,8 +1972,9 @@ WHERE id = ? AND state = 'metadata_deleted';
 | `0002_animation_clips` | `animation_clips` и его индексы; пересборка `audit_logs` под `entity_type = 'animation_clip'` (ADR-061) |
 | `0003_script_storyboard` | `episode_scripts`, `script_lines`, `locations` и их индексы; пять новых колонок `scenes`; пересборка `audit_logs` под `entity_type = 'location' | 'episode_script'` (ADR-062) |
 | `0004_episode_assembly` | `episode_transitions`, `episode_audio_tracks` и их индексы (ADR-063) |
-| `0005_storage_refs` | только если потребуется нормализовать path representation |
-| `0006_indexes` | дополнительные FTS/performance indexes после профилирования |
+| `0005_generation_models` | `generation_models` и его индексы; пересборка `audit_logs` под `entity_type = 'generation_model'` (ADR-065) |
+| `0006_storage_refs` | только если потребуется нормализовать path representation |
+| `0007_indexes` | дополнительные FTS/performance indexes после профилирования |
 
 `projects` хранит только identity, description и status. Production settings хранятся исключительно в `production_settings`, выходные форматы — в `output_profiles`, а `project_bible` содержит только творческие разделы: двух authoritative sources на один домен не возникает. Секция `production_rules_json` в первой миграции отсутствует; если схема уже была создана в промежуточной версии студии, перенос выполняется отдельной expand/migrate миграцией до удаления старой колонки.
 
@@ -1947,6 +1987,8 @@ WHERE id = ? AND state = 'metadata_deleted';
 Четвёртая миграция `0003_script_storyboard` добавляет таблицы сценария эпизода, строк сценария и локаций (§4.27–§4.29), пять новых колонок `scenes` (§4.8) и пересобирает `audit_logs`, чтобы журнал принимал `entity_type = 'location' | 'episode_script'`. Пересборка `scenes` выполняется по той же причине, что и пересборка `audit_logs`: новые CHECK-ограничения на `shot_type` и `camera_movement` нельзя добавить через ALTER в SQLite. Миграция отключает `PRAGMA foreign_keys` вне транзакции на время пересборки: внутри транзакции `DROP TABLE` неявно удаляет строки зависимых таблиц, что стёрло бы строки `script_lines` и `locations`. После миграции выполняется `PRAGMA foreign_key_check` — пустой результат подтверждает целостность ссылок.
 
 Пятая миграция `0004_episode_assembly` добавляет две таблицы монтажа эпизода: переходы между кадрами (§4.30) и аудиодорожки (§4.31). Она не меняет уже применённые миграции и не пересобирает существующие таблицы: обе новые таблицы опираются на composite foreign keys, для которых достаточно уникальных индексов `uq_episode_transitions_project_id` и `uq_episode_audio_tracks_project_id`, создаваемых вместе с таблицами. Проверку доменных правил перехода (после последнего кадра, предел длительности) выполняет сервис монтажа: CHECK-constraint может выразить только форму значения.
+
+Шестая миграция `0005_generation_models` добавляет таблицу реестра моделей локальной генерации изображений (§4.32) и пересобирает `audit_logs`, чтобы журнал принимал `entity_type = 'generation_model'`. Пересборка таблицы внутри миграции — единственный способ изменить CHECK-ограничение типа `entity_type` в SQLite: ALTER-конструкции для CHECK в SQLite не существует. Данные журнала при пересборке сохраняются, а ранее применённые миграции не редактируются: их хеш фиксируется в `__drizzle_migrations`.
 
 Проверка логики схемы выполняется до создания миграций: порядок операций в approval, поведение composite foreign keys при попытке связать сущности разных проектов и правила уникальности `voice_models`/`output_profiles` проверяются исполняемой проверкой в in-memory SQLite (без установки пакетов и без создания файлов проекта).
 Seed не является миграцией. Он выполняется idempotent bootstrap-командой после миграций:
@@ -1969,7 +2011,7 @@ Seed на пустой базе создаёт только проект «Ми�
 - сохранность данных при upgrade с предыдущей schema version;
 - seed идемпотентен;
 - состав таблиц, индексов и триггеров совпадает с разделом 4 этого документа;
-- nullability каждой колонки совпадает с колонкой `Null` и с текстовым правилом (раздел 2.5); число nullable-колонок равно 43, все они перечислены в реестре 2.5.1; каждый пункт реестра выражает ровно один смысл `NULL`;
+- nullability каждой колонки совпадает с колонкой `Null` и с текстовым правилом (раздел 2.5); число nullable-колонок равно 54, все они перечислены в реестре 2.5.1; каждый пункт реестра выражает ровно один смысл `NULL`;
 - `job_attempts.seq` монотонно возрастает и не переиспользуется после удаления строки;
 - манифест операции удаления содержит ровно одну запись при `scope = 'file'` и непустой набор при `scope = 'tree'`;
 - composite foreign keys отклоняют связи между сущностями разных проектов (negative matrix из `docs/TEST_SPECIFICATION.md`, TC-05-01…TC-05-11);

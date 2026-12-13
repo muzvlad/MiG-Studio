@@ -9,7 +9,7 @@ import { createFixtureWorker, sendStarted } from './worker-kit.mjs';
 
 createFixtureWorker({
   workerId: 'heavy-worker',
-  capabilities: ['generate_image'],
+  capabilities: ['generate_audio'],
   onRun(message, context) {
     sendStarted(context);
     // Задача намеренно не завершается: тест управляет её отменой.

@@ -24,6 +24,10 @@ import { checkAdaptation, type AdaptationCheckResult } from './adaptation-check.
 import type { JobAttemptRecord, JobAttemptRepository } from './job-attempt-repository.js';
 import type { JobLayout } from './job-layout.js';
 import type { JobLogRepository } from './job-log-repository.js';
+import type {
+  JobMaterializationOutcome,
+  JobMaterializer,
+} from './job-materializer.js';
 import type { JobRecord, JobRepository } from './job-repository.js';
 import { appendJobLog, appendStandaloneJobLog } from './job-service.js';
 
@@ -76,6 +80,15 @@ export interface JobPublisherOptions {
   readonly storageRoot: string;
   readonly clock: Clock;
   readonly audit: AuditModule;
+  /**
+   * Регистрация результата в каталоге материалов.
+   *
+   * Публикация переносит файл в каталог результата задачи; материализатор
+   * переносит его дальше — в каталог материалов студии. Отсутствие
+   * материализатора не ломает публикацию: результат остаётся в
+   * `storage/renders/<job-id>/`.
+   */
+  readonly materializer?: JobMaterializer;
   /** Логгер технических сбоев публикации; стек и SQL остаются в серверном логе. */
   readonly logger?: JobPublisherLogger;
 }
@@ -345,13 +358,13 @@ function checkComposition(
 /**
  * Захватывает право публикации и перемещает файлы (фазы A и B).
  */
-function captureAndMove(
+async function captureAndMove(
   options: JobPublisherOptions,
   job: JobRecord,
   attempt: JobAttemptRecord,
   files: readonly VerifiedFile[],
   adaptation: AdaptationCheckResult,
-): PublicationOutcome {
+): Promise<PublicationOutcome> {
   const now = options.clock.now();
 
   const manifest: PublicationManifest = {
@@ -405,6 +418,19 @@ function captureAndMove(
     }
   }
 
+  const publishedFiles = files.map((file) => ({
+    absolutePath: options.layout.resultFilePath(job.id, file.relativePath),
+    relativePath: file.relativePath,
+    sha256: file.sha256,
+    size: file.size,
+  }));
+
+  const materialized = await materializeResult(options, job, publishedFiles);
+  if (materialized.kind === 'failed') {
+    applySubjectFailure(options, job, attempt, materialized.code, materialized.message);
+    return { kind: 'failed', code: materialized.code, message: materialized.message };
+  }
+
   const outputJson = JSON.stringify({
     ...readOutputSections(job.inputJson),
     adaptationCheck: {
@@ -418,6 +444,9 @@ function captureAndMove(
       sha256: file.sha256,
       size: file.size,
     })),
+    ...(materialized.kind === 'materialized'
+      ? { materialized: { assetId: materialized.assetId } }
+      : {}),
   });
 
   withTransaction(options.client, (tx) => {
@@ -451,6 +480,56 @@ function captureAndMove(
   });
 
   return { kind: 'published', outputJson };
+}
+
+/**
+ * Регистрирует результат задачи в каталоге материалов.
+ *
+ * Регистрация выполняется после перемещения файлов и до фиксации завершения
+ * задачи: неудачная регистрация переводит задачу в отказ, а материал не
+ * считается созданным. Отсутствие материализатора или тип задачи, который он
+ * не обслуживает, — штатная ситуация: публикация продолжается.
+ */
+async function materializeResult(
+  options: JobPublisherOptions,
+  job: JobRecord,
+  files: readonly {
+    readonly absolutePath: string;
+    readonly relativePath: string;
+    readonly sha256: string;
+    readonly size: number;
+  }[],
+): Promise<JobMaterializationOutcome> {
+  const materializer = options.materializer;
+  if (materializer === undefined) {
+    return { kind: 'skipped' };
+  }
+
+  try {
+    return await materializer.materialize({
+      job: {
+        id: job.id,
+        type: job.type,
+        projectId: job.projectId,
+        inputJson: job.inputJson,
+      },
+      files,
+    });
+  } catch (error: unknown) {
+    options.logger?.error(
+      {
+        event: 'job_publication.materialize_failed',
+        jobId: job.id,
+        err: error,
+      },
+      'регистрация результата задачи завершилась ошибкой',
+    );
+    return {
+      kind: 'failed',
+      code: 'GENERATION_ASSET_REGISTRATION_FAILED',
+      message: 'Не удалось зарегистрировать результат задачи в каталоге материалов',
+    };
+  }
 }
 
 /**

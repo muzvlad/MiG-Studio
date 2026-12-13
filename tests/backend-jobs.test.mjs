@@ -209,7 +209,8 @@ test('тип задачи без исполнителя отклоняется',
   const harness = await harnessFor(t);
   const project = await createProject(harness);
 
-  const response = await enqueue(harness, { type: 'generate_image', projectId: project.id });
+  // `export_video` в реестре worker'ов отсутствует: исполнителя у типа нет.
+  const response = await enqueue(harness, { type: 'export_video', projectId: project.id });
   assert.equal(response.statusCode, 409, response.body);
   assert.equal(parseError(response).code, 'RENDER_ADAPTER_UNAVAILABLE');
   assert.equal(countRows(harness, 'jobs'), 0);

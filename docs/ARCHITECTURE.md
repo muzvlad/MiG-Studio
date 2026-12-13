@@ -79,6 +79,7 @@ M&G-Studio/
 │       │   │   ├── episodes/        # Episode + Scene
 │       │   │   ├── script/           # сценарий, раскадровка, локации
 │       │   │   ├── assembly/         # монтаж эпизода и сборка по таймлайну
+│       │   │   ├── generation/        # локальная генерация изображений (ComfyUI)
 │       │   │   ├── jobs/            # Job Manager
 │       │   │   ├── integrations/    # registry и адаптеры
 │       │   │   ├── audit/           # журнал действий
@@ -478,7 +479,7 @@ PATCH  /voices/:voiceId
   "uptimeSeconds": 12.345,
   "database": {
     "status": "ok",
-    "schemaVersion": "0004_episode_assembly"
+    "schemaVersion": "0005_generation_models"
   }
 }
 ```
@@ -497,7 +498,7 @@ PATCH  /voices/:voiceId
 {
   "service": "mig-studio-backend",
   "version": "0.1.0",
-  "schemaVersion": "0004_episode_assembly",
+  "schemaVersion": "0005_generation_models",
   "build": {
     "nodeVersion": "24.23.0"
   }
@@ -708,6 +709,21 @@ PATCH  /voices/:voiceId
 | `ASSEMBLY_EMPTY` | 409 | у эпизода нет сцен, поэтому собирать нечего (раздел 9.9) |
 | `ASSEMBLY_SCENE_RENDER_MISSING` | 409 | у части сцен нет успешного `render_scene` в master-профиле; в ответе перечислены недостающие сцены (раздел 9.9) |
 | `ASSEMBLY_FAILED` | 500 | сборка эпизода завершилась техническим отказом: FFmpeg вернул ошибку или результат не прошёл проверку `ffprobe` (раздел 9.9) |
+
+Коды локальной генерации изображений (этап 19) добавлены в тот же реестр
+`packages/contracts/src/errors.ts` вместе с модулем `modules/generation`. Восемь
+кодов перечислены ниже.
+
+| Код | HTTP | Источник |
+|---|---:|---|
+| `GENERATION_ENDPOINT_NOT_LOCAL` | 422 | адрес локального сервера ComfyUI не loopback: `127.0.0.1`, `::1` или `localhost` (раздел 9.11) |
+| `GENERATION_ENDPOINT_UNAVAILABLE` | 409 | ComfyUI не настроен или не отвечает; причина в `details.reason` (`not_configured`, `not_reachable`, `timeout`, `http_error`) (раздел 9.11) |
+| `GENERATION_MODEL_NOT_FOUND` | 404 | модели нет в реестре генерации (раздел 9.11) |
+| `GENERATION_MODEL_NOT_APPROVED` | 422 | карточка модели не утверждена пользователем (раздел 9.11) |
+| `GENERATION_MODEL_LICENSE_RESTRICTED` | 422 | лицензия модели не разрешает коммерческое использование (раздел 9.11) |
+| `GENERATION_MODEL_FILE_MISSING` | 409 | файла чекпойнта нет в каталоге установки ComfyUI (раздел 9.11) |
+| `GENERATION_FAILED` | 500 | генерация не выполнена: ошибка workflow, таймаут или результат не прошёл проверку PNG (раздел 9.11) |
+| `GENERATION_ASSET_REGISTRATION_FAILED` | 500 | опубликованный результат не зарегистрирован в Asset Manager (раздел 9.11) |
 
 Клиентские коды интерфейса лежат вне серверного реестра: они описывают
 состояние браузера, а не ответ backend, поэтому в `packages/contracts/src/errors.ts`
@@ -1558,6 +1574,124 @@ REST-поверхность: `GET /episodes/:episodeId/preflight`,
 `POST /episodes/:episodeId/render` (ответ содержит `reused`),
 `POST /episodes/:episodeId/assembly`.
 
+### 9.11. Локальная генерация изображений (ADR-065)
+
+#### 9.11.1. Границы модуля
+
+Модуль `generation` — **необязательный** источник фонов (`backgrounds`) и
+предметов (`props`). Он не создаёт персонажей и канонические материалы:
+канон персонажа меняется только через Canonical Workflow (§9.1–9.5), а
+сгенерированная картинка не становится источником правды о персонаже.
+
+Отсутствие ComfyUI не ломает студию: startup, остальные восемь этапов и тесты
+работают без установленного генератора, а раздел «Генерация» показывает
+честную причину недоступности.
+
+#### 9.11.2. Настройки локального сервера
+
+| Настройка | Источник (по приоритету) | Смысл |
+|---|---|---|
+| `comfyui_endpoint` | `app_settings.tool_paths` → `MIG_COMFYUI_ENDPOINT` → `http://127.0.0.1:8188` | адрес локального сервера |
+| `comfyui_root` | `app_settings.tool_paths` → `MIG_COMFYUI_ROOT` | каталог установки ComfyUI |
+
+Адрес обязан быть **loopback** (`127.0.0.1`, `::1`, `localhost`). Нелокальный
+адрес отвергается с `422 GENERATION_ENDPOINT_NOT_LOCAL` — при записи настроек,
+при постановке задачи и в worker'е перед обращением к сети. Это техническая
+гарантия «ни одного облачного запроса», а не обещание.
+
+Настройки читаются и пишутся через `GET/PUT /api/v1/generation/settings`;
+вычисленное значение отдаётся пользователю, потому что переменная окружения
+имеет приоритет над записанным значением.
+
+#### 9.11.3. Реестр моделей
+
+Таблица `generation_models` (`docs/DATABASE_SCHEMA.md` §4.32) хранит карточку
+модели: имя (в нижнем регистре), версия, провайдер, имя файла чекпойнта,
+идентификатор и сводка лицензии, источник, статус коммерческого использования и
+статус карточки (`draft → approved → archived`). Глобальная модель
+(`project_id = NULL`) доступна всем проектам, проектная — только своему.
+
+**Лицензионный gate** выполняется до постановки задачи:
+
+| Условие | Отказ |
+|---|---|
+| `status != approved` | `422 GENERATION_MODEL_NOT_APPROVED` |
+| `commercial_use_status != approved` | `422 GENERATION_MODEL_LICENSE_RESTRICTED` |
+| файла чекпойнта нет в `models/checkpoints` | `409 GENERATION_MODEL_FILE_MISSING` |
+| модели нет в реестре или она чужого проекта | `404 GENERATION_MODEL_NOT_FOUND` / `409 CROSS_PROJECT_REFERENCE` |
+
+#### 9.11.4. Снимок и постановка
+
+Тип задачи `generate_image` — heavy (`concurrency` равен 1: VRAM не делится) и
+без профиля выдачи (`profileRole: null`). Снимок
+(`imageGenerationSnapshotSchema`) кладёт backend: endpoint, имя файла модели,
+название и версию модели, лицензионную сводку и статус коммерческого
+использования, промпт и негативный промпт, растр, шаги, CFG, seed, сэмплер,
+планировщик, категорию, имя материала, префикс файла и дедлайн ожидания.
+
+Клиент не может поставить такую задачу через общий API задач
+(`POST /api/v1/jobs` → `422 DOMAIN_VALIDATION_FAILED`) и не может прислать
+служебные поля в запрос (`endpoint`, `modelFileName`, `workflow`): схема запроса
+строгая, лишние поля отклоняются, а не игнорируются.
+
+#### 9.11.5. Исполнитель и протокол ComfyUI
+
+Тяжёлая работа выполняется в worker'е (`workers/media-worker/src/generate-image.ts`):
+
+1. проверка снимка и повторная проверка loopback;
+2. сборка встроенного workflow `txt2img` поверх `CheckpointLoaderSimple`
+   (узлы 1—7) в API-формате ComfyUI;
+3. `POST {endpoint}/prompt` с телом `{ prompt, client_id }`; ошибки узлов —
+   `GENERATION_FAILED` с перечнем узлов;
+4. опрос `GET {endpoint}/history/{prompt_id}` до появления результата; отмена
+   задачи вызывает `POST {endpoint}/interrupt`, превышение дедлайна —
+   `GENERATION_FAILED`;
+5. скачивание `GET {endpoint}/view?filename=&subfolder=&type=`;
+6. проверка PNG: сигнатура и размеры из IHDR должны совпадать с заказанными
+   (размер приводится к кратному 8 до постановки);
+7. освобождение VRAM `POST {endpoint}/free` с `unload_models` и `free_memory`;
+   сбой освобождения — warning в журнале задачи, а не отказ;
+8. результат — файл `generated.png` в temp-каталоге попытки; финальный путь
+   задаёт публикация (§10.5.8).
+
+Произвольные workflow-графы (ControlNet, Flux, img2img, inpaint/outpaint,
+апскейл, пакетная генерация) не поддерживаются: студия исполняет один
+встроенный workflow и не принимает произвольный JSON пользователя.
+
+#### 9.11.6. Результат — материал каталога
+
+Штатная двухфазная публикация переносит файл в
+`storage/renders/<job-id>/generated.png`, после чего порт публикации
+`JobMaterializer` регистрирует его в Asset Manager — идемпотентно, по
+checksum (`duplicate = true`). Сбой регистрации — `500
+GENERATION_ASSET_REGISTRATION_FAILED`, задача переходит в `failed`, а файл
+остаётся в `renders/<job-id>/` и может быть зарегистрирован повторно.
+
+В `assets.metadata_json` пишется происхождение: провайдер, модель (имя, версия,
+файл), промпт и негативный промпт, seed, размер, шаги, CFG, сэмплер,
+планировщик, сводка лицензии, статус коммерческого использования и
+идентификатор задачи.
+
+#### 9.11.7. REST-поверхность
+
+```text
+GET    /api/v1/generation/status                    состояние локального сервера
+GET    /api/v1/generation/settings                  вычисленные настройки
+PUT    /api/v1/generation/settings                  адрес и каталог ComfyUI
+GET    /api/v1/projects/:projectId/generation/status     состояние сервера для проекта
+GET    /api/v1/projects/:projectId/generation/models     реестр моделей
+POST   /api/v1/projects/:projectId/generation/models     зарегистрировать модель
+GET    /api/v1/generation/models?projectId=…&includeGlobal=true  поиск по реестру
+PATCH  /api/v1/generation/models/:modelId            изменить карточку
+POST   /api/v1/generation/models/:modelId/approve    утвердить карточку
+POST   /api/v1/generation/models/:modelId/archive    архивировать карточку
+POST   /api/v1/projects/:projectId/generation/images  поставить генерацию (202)
+GET    /api/v1/projects/:projectId/generation/images  задачи генерации и результаты
+```
+
+Глобальный `GET /api/v1/generation/status` дублирует проектный: состояние
+ComfyUI относится к машине, а не к проекту.
+
 ## 10. Job Manager
 
 ### 10.1. Модель
@@ -1869,12 +2003,16 @@ interface ToolAdapter {
 - чтение реестра (`GET /api/v1/integrations/status`, `GET /api/v1/dashboard`) не пишет в БД: строки реестра создаются при сборке composition root, seed остаётся основным путём;
 - пути инструментов (`app_settings.tool_paths`) читаются один раз на вызов проверки, а не на каждый ключ.
 
-### 11.3. Реализации будущих этапов
+### 11.3. Реализации внешних инструментов
+
+Таблица описывает политику доступности каждого инструмента. Реализованы
+FFmpeg и Piper (этап 12), ComfyUI (этап 19, раздел 9.11); OpenToonz и
+Remotion остаются следующими кандидатами.
 
 | Инструмент | Адаптер | Политика доступности |
 |---|---|---|
 | FFmpeg | `FfmpegMediaProcessingAdapter` | отдельно установленная программа; путь задаётся пользователем; проверяются доступность, версия и необходимые capabilities; ожидается LGPL-compatible build |
-| ComfyUI | `ComfyUiProviderAdapter` | локальный HTTP endpoint, только если явно настроен |
+| ComfyUI | `ComfyUiProviderAdapter` | локальный HTTP endpoint, только если явно настроен; адрес обязан быть loopback |
 | Piper | `PiperTtsProviderAdapter` | отдельно установленная программа + одобренная локальная voice model с записанным MODEL_CARD |
 | OpenToonz | `OpenToonzAnimationAdapter` | executable; headless capabilities проверяются прототипом |
 | Remotion | `RemotionRenderAdapter` | opt-in renderer вне root npm workspaces; устанавливается отдельно после подтверждения лицензии; browser binary; отсутствие не блокирует запуск студии |
@@ -1886,6 +2024,8 @@ FFmpeg и Piper не встраиваются в приложение и не р
 Piper используется только через `TtsProviderAdapter`: код движка не импортируется и не связывается с backend. Для каждой voice ведётся реестр с названием, языком, версией, MODEL_CARD, лицензией датасета, происхождением базовой модели и цепочкой обучения; лицензия движка и лицензия модели учитываются раздельно. Для `ru_RU-denis-medium` подтверждена цепочка: собственный датасет CC0 и дообучение на CC0-базе `nl_BE-rdh-medium`, обученной с нуля.
 
 Реестр voice-моделей имеет два scope: глобальный (`project_id IS NULL`) и проектный (`project_id IS NOT NULL`). Уникальность модели определяется тройкой `provider` + `name` + `version` в пределах scope. Так как SQLite не запрещает дубликаты строк с `NULL` в unique index, глобальный и проектной scope защищены отдельными partial unique index, а не одним составным индексом (ADR-036). Повторная регистрация той же модели в том же scope отклоняется с `409 VOICE_MODEL_DUPLICATE`; та же модель в другом проекте допускается; глобальная и проектная записи с одинаковым именем сосуществуют, и при выборе голоса проектная перекрывает глобальную.
+
+Этап 19 реализовал ComfyUI как необязательный локальный источник изображений (ADR-065, раздел 9.11). Проверка инструмента переведена с «хардкод `127.0.0.1:8188`» на настроенный loopback-endpoint: адрес берётся из `app_settings.tool_paths` (`comfyui_endpoint`), затем из `MIG_COMFYUI_ENDPOINT`, затем из значения по умолчанию `http://127.0.0.1:8188`; версия читается из `comfyui_version.py` каталога установки (`comfyui_root`). Нелокальный адрес отвергается (`422 GENERATION_ENDPOINT_NOT_LOCAL`), недоступный сервер даёт `409 GENERATION_ENDPOINT_UNAVAILABLE` с причиной, а отсутствие ComfyUI не блокирует запуск студии и остальные задачи.
 
 ### 11.4. Безопасный запуск процесса
 

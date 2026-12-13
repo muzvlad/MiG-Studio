@@ -14,10 +14,15 @@ import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { WorkerMessage, WorkerRun } from '@mig-studio/contracts';
-import { episodeAssemblySnapshotSchema, sceneRenderSnapshotSchema } from '@mig-studio/contracts';
+import {
+  episodeAssemblySnapshotSchema,
+  imageGenerationSnapshotSchema,
+  sceneRenderSnapshotSchema,
+} from '@mig-studio/contracts';
 import { hashFile } from '@mig-studio/media-core';
 
 import { AssemblyFailure, assembleEpisode } from './assemble-episode.js';
+import { GenerationFailure, generateImage } from './generate-image.js';
 import { RenderFailure, renderScene } from './render-scene.js';
 
 /** Контекст выполнения задачи. */
@@ -64,6 +69,9 @@ export async function executeTask(context: TaskContext): Promise<void> {
       return;
     case 'assemble_episode':
       await runAssembleEpisode(context);
+      return;
+    case 'generate_image':
+      await runGenerateImage(context);
       return;
     default:
       throw new TaskFailure(
@@ -529,9 +537,136 @@ async function runAssembleEpisode(context: TaskContext): Promise<void> {
   });
 }
 
-/** Отправляет подтверждение отмены. */
-function sendCancelled(context: TaskContext, reason: string): void {
+/**
+ * Генерация изображения на локальном сервере ComfyUI.
+ *
+ * Worker получает снимок генерации, ставит встроенный workflow `txt2img` на
+ * локальный сервер, дожидается результата, скачивает PNG и проверяет его
+ * сигнатуру и размеры. Финальный путь результата вычисляет backend
+ * (ADR-043, ADR-047), а регистрацию материала в каталоге выполняет backend
+ * после публикации (ADR-065).
+ */
+async function runGenerateImage(context: TaskContext): Promise<void> {
   const { run, send } = context;
+
+  send({
+    type: 'started',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    startedAt: new Date().toISOString(),
+  });
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 15,
+    stage: 'prepare',
+  });
+
+  if (context.isCancelled()) {
+    sendCancelled(context, 'Задача отменена до постановки промпта');
+    return;
+  }
+
+  const parsed = imageGenerationSnapshotSchema.safeParse(run.payload);
+  if (!parsed.success) {
+    throw new TaskFailure(
+      'GENERATION_FAILED',
+      'Снимок генерации неполон: задача должна быть поставлена через раздел генерации.',
+    );
+  }
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 35,
+    stage: 'generate',
+  });
+
+  let generated: Awaited<ReturnType<typeof generateImage>>;
+  try {
+    generated = await generateImage({
+      snapshot: parsed.data,
+      attemptTempPath: context.attemptTempPath,
+      send,
+      isCancelled: context.isCancelled,
+    });
+  } catch (error: unknown) {
+    if (error instanceof GenerationFailure) {
+      if (error.code === 'CANCELLED') {
+        sendCancelled(context, error.message);
+        return;
+      }
+      throw new TaskFailure(error.code, error.message);
+    }
+    throw error;
+  }
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 90,
+    stage: 'download',
+  });
+
+  if (!generated.memoryReleased) {
+    send({
+      type: 'log',
+      protocolVersion: run.protocolVersion,
+      jobId: run.jobId,
+      attempt: run.attempt,
+      attemptId: run.attemptId,
+      fencingToken: run.fencingToken,
+      level: 'warn',
+      message: 'Не удалось освободить память локального сервера генерации',
+    });
+  }
+
+  send({
+    type: 'log',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    level: 'info',
+    message: `Изображение сгенерировано: ${generated.fileName}`,
+  });
+
+  send({
+    type: 'completed',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    output: [
+      {
+        path: generated.fileName,
+        sha256: await hashFile(generated.absolutePath),
+        size: statSync(generated.absolutePath).size,
+      },
+    ],
+  });
+}
+
+/** Отправляет подтверждение отмены. */
+function sendCancelled(context: TaskContext, reason: string): void {  const { run, send } = context;
   send({
     type: 'cancelled',
     protocolVersion: run.protocolVersion,

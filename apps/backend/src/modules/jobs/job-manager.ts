@@ -32,6 +32,7 @@ import { DomainError } from '../domain-error.js';
 import type { WorkerRegistry } from '../integrations/worker-registry.js';
 import type { JobAttemptRecord, JobAttemptRepository } from './job-attempt-repository.js';
 import type { JobLayout } from './job-layout.js';
+import type { JobMaterializer } from './job-materializer.js';
 import type { JobLogRepository } from './job-log-repository.js';
 import {
   applyCancellation,
@@ -95,6 +96,14 @@ export interface JobManagerOptions {
   readonly audit: AuditModule;
   readonly workers: WorkerRegistry;
   readonly service: JobService;
+  /**
+   * Регистрация результата задачи в каталоге материалов.
+   *
+   * Публикация переносит файл в каталог результата задачи; материализатор
+   * переносит его дальше — в каталог материалов студии. Отсутствие
+   * материализатора не ломает публикацию.
+   */
+  readonly materializer?: JobMaterializer;
   readonly timeouts?: Partial<JobManagerTimeouts>;
   readonly resourceGuard?: Partial<ResourceGuardOptions>;
   /** Подменяемый генератор идентификатора попытки. */
@@ -1383,6 +1392,9 @@ class JobManagerImpl implements JobManager {
       storageRoot: this.options.storageRoot,
       clock: this.options.clock,
       audit: this.options.audit,
+      ...(this.options.materializer === undefined
+        ? {}
+        : { materializer: this.options.materializer }),
       ...(this.options.logger === undefined ? {} : { logger: this.options.logger }),
     };
   }

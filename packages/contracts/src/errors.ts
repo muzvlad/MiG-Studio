@@ -122,6 +122,14 @@ export const API_ERROR_CODE_VALUES = [
   'RENDER_ENGINE_UNAVAILABLE',
   'RENDER_SCENE_EMPTY',
   'RENDER_SCENE_FAILED',
+  'GENERATION_ENDPOINT_NOT_LOCAL',
+  'GENERATION_ENDPOINT_UNAVAILABLE',
+  'GENERATION_MODEL_NOT_FOUND',
+  'GENERATION_MODEL_NOT_APPROVED',
+  'GENERATION_MODEL_LICENSE_RESTRICTED',
+  'GENERATION_MODEL_FILE_MISSING',
+  'GENERATION_FAILED',
+  'GENERATION_ASSET_REGISTRATION_FAILED',
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
@@ -177,6 +185,11 @@ export type ApiErrorCode = (typeof API_ERROR_CODE_VALUES)[number];
  * Код этапа 18 `PREFLIGHT_FAILED` описывает отказ сборки эпизода, который не
  * проходит контроль качества: у сцены нет материала, голоса, утверждённого
  * профиля или актуального рендера (ADR-064).
+ *
+ * Коды этапа 19 описывают отказы локальной генерации изображений: адрес
+ * сервера вне loopback, недоступный ComfyUI, отсутствующая или неутверждённая
+ * модель, ограничение лицензии, отсутствующий файл чекпойнта, сбой самой
+ * генерации и сбой регистрации результата в каталоге материалов (ADR-065).
  */
 export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   REMOTE_ADDRESS_NOT_ALLOWED: 403,
@@ -289,6 +302,14 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   RENDER_ENGINE_UNAVAILABLE: 409,
   RENDER_SCENE_EMPTY: 422,
   RENDER_SCENE_FAILED: 500,
+  GENERATION_ENDPOINT_NOT_LOCAL: 422,
+  GENERATION_ENDPOINT_UNAVAILABLE: 409,
+  GENERATION_MODEL_NOT_FOUND: 404,
+  GENERATION_MODEL_NOT_APPROVED: 422,
+  GENERATION_MODEL_LICENSE_RESTRICTED: 422,
+  GENERATION_MODEL_FILE_MISSING: 409,
+  GENERATION_FAILED: 500,
+  GENERATION_ASSET_REGISTRATION_FAILED: 500,
 };
 
 /**

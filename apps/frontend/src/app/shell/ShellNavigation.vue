@@ -4,8 +4,8 @@
  *
  * Разделы разделены на постоянные (обзор, проекты, карантин, задачи,
  * диагностика) и контекстные (Bible, персонажи, анимация, эпизоды, локации,
- * материалы и канонические материалы выбранного проекта). Контекстные пункты
- * появляются только при выбранном проекте.
+ * генерация, материалы и канонические материалы выбранного проекта).
+ * Контекстные пункты появляются только при выбранном проекте.
  */
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
@@ -57,6 +57,9 @@ const projectName = computed<string>(() => studio.selectedProject?.name ?? 'Пр
       </li>
       <li>
         <RouterLink class="nav__link" :to="`/projects/${projectId}/locations`">Локации</RouterLink>
+      </li>
+      <li>
+        <RouterLink class="nav__link" :to="`/projects/${projectId}/generation`">Генерация</RouterLink>
       </li>
       <li>
         <RouterLink class="nav__link" :to="`/projects/${projectId}/assets`">Материалы</RouterLink>

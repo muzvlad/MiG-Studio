@@ -134,6 +134,15 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   RENDER_ENGINE_UNAVAILABLE: 'FFmpeg недоступен: рендер сцены невозможен.',
   RENDER_SCENE_EMPTY: 'В сцене нет слоёв для рендера.',
   RENDER_SCENE_FAILED: 'Сборка кадра сцены завершилась ошибкой.',
+  GENERATION_ENDPOINT_NOT_LOCAL: 'Адрес локального сервера генерации должен быть loopback.',
+  GENERATION_ENDPOINT_UNAVAILABLE: 'Локальный сервер генерации недоступен.',
+  GENERATION_MODEL_NOT_FOUND: 'Модель генерации не найдена в реестре.',
+  GENERATION_MODEL_NOT_APPROVED: 'Модель генерации не утверждена.',
+  GENERATION_MODEL_LICENSE_RESTRICTED: 'Лицензия модели не разрешает использование.',
+  GENERATION_MODEL_FILE_MISSING: 'Файл модели не найден в каталоге ComfyUI.',
+  GENERATION_FAILED: 'Локальная генерация изображения завершилась ошибкой.',
+  GENERATION_ASSET_REGISTRATION_FAILED:
+    'Не удалось зарегистрировать результат генерации в каталоге материалов.',
 };
 
 /**

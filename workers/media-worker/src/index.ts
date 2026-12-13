@@ -25,7 +25,13 @@ import { TaskFailure, executeTask } from './tasks.js';
 const WORKER_ID = 'media-worker';
 
 /** Возможности worker'а: типы задач, которые он выполняет. */
-const CAPABILITIES = ['diagnostic.demo', 'diagnostic.publish', 'render_scene'];
+const CAPABILITIES = [
+  'diagnostic.demo',
+  'diagnostic.publish',
+  'render_scene',
+  'assemble_episode',
+  'generate_image',
+];
 
 /** Интервал heartbeat: не реже одного раза в 15 секунд (§10.5.4). */
 const HEARTBEAT_INTERVAL_MS = 10_000;

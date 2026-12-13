@@ -88,6 +88,7 @@ export {
   episodeScripts,
   episodeTransitions,
   episodes,
+  generationModels,
   integrations,
   jobAttempts,
   jobLogs,

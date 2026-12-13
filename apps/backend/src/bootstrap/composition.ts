@@ -8,9 +8,11 @@
  * Композиция не открывает транзакции и не знает про HTTP: это сборка объектов,
  * регистрация маршрутов выполняется в `build-app.ts`.
  */
+import { createReadStream } from 'node:fs';
+
 import type { DatabaseClient } from '@mig-studio/database';
 import { withTransaction } from '@mig-studio/database';
-import { findFfmpeg } from '@mig-studio/media-core';
+import { findFfmpeg, type ComfyUiProbeResult } from '@mig-studio/media-core';
 
 import type { Clock } from '../infrastructure/clock.js';
 import { createStorageLayout, type StorageLayout } from '../infrastructure/storage-layout.js';
@@ -94,6 +96,13 @@ import {
   type VoiceModelService,
   type WorkerRegistry,
 } from '../modules/integrations/index.js';
+import {
+  createGenerationMaterializer,
+  createGenerationModelRepository,
+  createGenerationService,
+  type GenerationAssetImporter,
+  type GenerationService,
+} from '../modules/generation/index.js';
 import {
   createJobAttemptRepository,
   createJobDependencyRepository,
@@ -200,6 +209,13 @@ export interface BackendCompositionOptions {
   readonly voiceGeneration?: VoiceGenerationService;
   /** Подменяемый сервис доступности FFmpeg: используется в тестах. */
   readonly ffmpegAvailability?: FfmpegAvailabilityService;
+  /**
+   * Подменяемая проверка локального сервера генерации: используется в тестах.
+   *
+   * Проверка идёт по HTTP к loopback-адресу ComfyUI; в тестах она подменяется,
+   * чтобы сценарий не зависел от установленного ComfyUI.
+   */
+  readonly generationServerProbe?: (endpoint: string) => Promise<ComfyUiProbeResult>;
   /** Дедлайн проверки интеграций; по умолчанию — 15 секунд. */
   readonly integrationRefreshDeadlineMs?: number;
 }
@@ -251,6 +267,8 @@ export interface BackendComposition {
   readonly integrations: IntegrationService;
   /** Каталог voice-моделей проекта. */
   readonly voices: VoiceModelService;
+  /** Локальная генерация изображений: модели, сервер, постановка задач. */
+  readonly generation: GenerationService;
   /** Сводка студии: проект, эпизоды, задачи, инструменты. */
   readonly dashboard: DashboardService;
   /** Производственный конвейер сцены: композиция, голос, рендер. */
@@ -297,6 +315,7 @@ export function createBackendComposition(
   const jobLogRepository = createJobLogRepository();
   const jobLayout = createJobLayout(options.storageRoot);
   const workers = options.workers ?? createDefaultWorkerRegistry();
+  const generationModelRepository = createGenerationModelRepository();
 
   const assetRepository = createAssetRepository();
   const assetSceneLinkRepository = createAssetSceneLinkRepository();
@@ -423,6 +442,53 @@ export function createBackendComposition(
     clock: options.clock,
   });
 
+  // Локальная генерация изображений (Stage 19). ComfyUI необязателен: его
+  // отсутствие не ломает студию, а показывается честной причиной. Снимок
+  // генерации собирает backend, поэтому клиент не может подменить workflow,
+  // модель, промпт, seed и адрес локального сервера.
+  const generation = createGenerationService({
+    client: options.client,
+    models: generationModelRepository,
+    projects: projectRepository,
+    settings: appSettingsRepository,
+    jobs: {
+      enqueueImageGeneration: (input) => jobService.enqueueImageGeneration(input),
+    },
+    jobReader: {
+      list: (executor, filter) => jobRepository.list(executor, filter),
+    },
+    audit,
+    clock: options.clock,
+    ...(options.generationServerProbe === undefined
+      ? {}
+      : { serverProbe: options.generationServerProbe }),
+  });
+
+  // Регистрация результата генерации в каталоге материалов: PNG из
+  // `storage/renders/<job-id>/` становится обычным материалом студии.
+  const generationImporter: GenerationAssetImporter = {
+    async importImage(input) {
+      const response = await assetImporter.importFiles(
+        input.projectId,
+        (async function* streamFiles() {
+          yield { filename: input.fileName, stream: createReadStream(input.filePath) };
+        })(),
+        {
+          category: input.category,
+          description: input.description,
+          displayName: input.displayName,
+          metadata: input.metadata,
+        },
+      );
+      const first = response.items[0];
+      if (first === undefined) {
+        throw new Error('материал не зарегистрирован');
+      }
+      return { id: first.asset.id, duplicate: first.duplicate };
+    },
+  };
+  const generationMaterializer = createGenerationMaterializer({ importer: generationImporter });
+
   const jobManager = createJobManager({
     client: options.client,
     jobs: jobRepository,
@@ -434,11 +500,11 @@ export function createBackendComposition(
     audit,
     workers,
     service: jobService,
+    materializer: generationMaterializer,
     ...(options.jobTimeouts === undefined ? {} : { timeouts: options.jobTimeouts }),
     ...(options.resourceGuard === undefined ? {} : { resourceGuard: options.resourceGuard }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
-
   // Плановое обслуживание: очистка старых записей журналов раз в сутки.
   // Дата последнего запуска хранится в `app_settings`, поэтому перезапуск
   // студии не превращает ежедневную процедуру в ежеминутную.
@@ -626,6 +692,7 @@ export function createBackendComposition(
     logRetention,
     integrations,
     voices,
+    generation,
     dashboard,
     production,
     assembly,

@@ -201,6 +201,14 @@ export interface JobService {
    * из клиента (ADR-063).
    */
   enqueueAssembly(input: JobCreateRequest): JobEnqueueResult;
+  /**
+   * Ставит генерацию изображения в очередь.
+   *
+   * Метод доступен только модулю `generation`: снимок генерации собирает
+   * backend, поэтому workflow, модель, промпт, seed и адрес локального сервера
+   * нельзя подменить из клиента (ADR-065).
+   */
+  enqueueImageGeneration(input: JobCreateRequest): JobEnqueueResult;
   /** Возвращает задачу. */
   get(jobId: string): JobResponse;
   /** Возвращает задачи по фильтру. */
@@ -362,6 +370,10 @@ export function createJobService(options: JobServiceOptions): JobService {
     },
 
     enqueueAssembly(input: JobCreateRequest): JobEnqueueResult {
+      return enqueueJob(input);
+    },
+
+    enqueueImageGeneration(input: JobCreateRequest): JobEnqueueResult {
       return enqueueJob(input);
     },
 
@@ -679,15 +691,24 @@ function resolveProfileSnapshot(
 /**
  * Проверяет, что полезная нагрузка клиента не подменяет снимок рендера.
  *
- * Production render (Stage 12) и сборка эпизода (Stage 17) собираются
- * backend'ом: пути к материалам, тайминги и растр приходят из композиции сцены
- * и из результатов задач рендера, а не из запроса клиента. Публичная
- * постановка таких задач отклоняется.
+ * Production render (Stage 12), сборка эпизода (Stage 17) и генерация
+ * изображения (Stage 19) собираются backend'ом: пути к материалам, тайминги,
+ * растр, workflow и адрес локального сервера приходят из состояния студии,
+ * а не из запроса клиента. Публичная постановка таких задач отклоняется.
  */
 function assertClientPayloadIsAllowed(input: JobCreateRequest): void {
   if (input.type === 'assemble_episode') {
     throw new DomainError('DOMAIN_VALIDATION_FAILED', {
       message: 'Сборка эпизода задаётся сервером: поставьте её через эпизод.',
+      details: {
+        issues: [{ path: 'type', message: 'Тип задачи недоступен клиенту.' }],
+      },
+    });
+  }
+
+  if (input.type === 'generate_image') {
+    throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+      message: 'Генерация изображения задаётся сервером: поставьте её через раздел генерации.',
       details: {
         issues: [{ path: 'type', message: 'Тип задачи недоступен клиенту.' }],
       },

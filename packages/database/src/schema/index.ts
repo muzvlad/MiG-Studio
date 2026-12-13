@@ -38,6 +38,7 @@ import {
   deletionOperations,
 } from './deletion-scope.js';
 import {
+  generationModels,
   jobAttempts,
   jobLogs,
   jobs,
@@ -108,6 +109,7 @@ export const schema = {
   sceneCharacterProfileReferences,
   scriptLines,
   voiceModels,
+  generationModels,
   jobs,
   jobAttempts,
   jobLogs,

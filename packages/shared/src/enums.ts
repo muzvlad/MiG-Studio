@@ -344,6 +344,7 @@ export const AUDIT_ENTITY_TYPE_VALUES = [
   'production_settings',
   'output_profile',
   'voice_model',
+  'generation_model',
   'animation_clip',
   'location',
   'episode_script',
@@ -362,6 +363,14 @@ export type CommercialUseStatus = (typeof COMMERCIAL_USE_STATUS_VALUES)[number];
 /** Статус записи реестра голосов: `voice_models.status` (§4.18). */
 export const VOICE_MODEL_STATUS_VALUES = ['draft', 'approved', 'archived'] as const;
 export type VoiceModelStatus = (typeof VOICE_MODEL_STATUS_VALUES)[number];
+
+/** Провайдер модели генерации изображений: `generation_models.provider` (§4.19). */
+export const GENERATION_MODEL_PROVIDER_VALUES = ['comfyui'] as const;
+export type GenerationModelProvider = (typeof GENERATION_MODEL_PROVIDER_VALUES)[number];
+
+/** Статус записи реестра моделей генерации: `generation_models.status` (§4.19). */
+export const GENERATION_MODEL_STATUS_VALUES = ['draft', 'approved', 'archived'] as const;
+export type GenerationModelStatus = (typeof GENERATION_MODEL_STATUS_VALUES)[number];
 
 /** Тип удаляемой сущности: `deletion_operations.entity_type` (§4.20). */
 export const DELETION_ENTITY_TYPE_VALUES = ['asset', 'scene', 'episode'] as const;

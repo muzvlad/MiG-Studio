@@ -95,6 +95,16 @@ export interface AssetImportRequest {
   readonly episodeId?: string | null;
   /** Описание, одинаковое для всех файлов пакета. */
   readonly description?: string;
+  /**
+   * Отображаемое имя материала.
+   *
+   * По умолчанию имя берётся из имени файла. Службы, которые знают лучшее
+   * имя (например, генерация изображений, где имя задаёт пользователь),
+   * передают его явно.
+   */
+  readonly displayName?: string;
+  /** Пользовательские метаданные материала. */
+  readonly metadata?: Record<string, unknown>;
 }
 
 /** Зависимости сервиса импорта. */
@@ -225,7 +235,7 @@ export function createAssetImportService(
     freeAtStart: number,
     batchBytesBefore: number,
   ): Promise<{ readonly result: AssetImportResult; readonly sizeBytes: number }> {
-    const displayName = normalizeDisplayName(file.filename);
+    const displayName = normalizeDisplayName(request.displayName ?? file.filename);
     const storedName = normalizeStoredFileName(file.filename);
 
     if (mediaTypeByExtension(storedName) === undefined) {
@@ -330,7 +340,7 @@ export function createAssetImportService(
             status: 'draft',
             isCanonical: 0,
             metadataJson: serializeAssetMetadata(
-              {},
+              request.metadata ?? {},
               { supersedesAssetId: null, supersededByAssetId: null },
               { durationMs },
             ),

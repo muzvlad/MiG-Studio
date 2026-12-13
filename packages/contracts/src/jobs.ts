@@ -19,6 +19,7 @@ import {
 } from '@mig-studio/shared';
 
 import { episodeAssemblySnapshotSchema } from './assembly.js';
+import { imageGenerationSnapshotSchema } from './generation.js';
 
 /** Снимок профиля выдачи, зафиксированный в задаче (ADR-032, §6.8). */
 export const outputProfileSnapshotSchema = z.object({
@@ -167,6 +168,14 @@ export type EpisodeAssemblyPayload = z.infer<typeof episodeAssemblyPayloadSchema
 export const episodeAssemblyPayloadSchema = episodeAssemblySnapshotSchema;
 
 /**
+ * Полезная нагрузка задачи генерации изображения.
+ *
+ * Снимок генерации собирает backend: клиент не может подменить workflow,
+ * модель, промпт, seed и адрес локального сервера (ADR-065).
+ */
+export const imageGenerationPayloadSchema = imageGenerationSnapshotSchema;
+
+/**
  * Схемы полезной нагрузки по типам задач.
  *
  * Типы без собственной схемы принимают произвольный объект: их исполнители
@@ -177,7 +186,7 @@ export const jobPayloadSchemas = {
   'diagnostic.publish': diagnosticPublishPayloadSchema,
   render_scene: renderScenePayloadSchema,
   assemble_episode: episodeAssemblyPayloadSchema,
-  generate_image: z.record(z.string(), z.unknown()),
+  generate_image: imageGenerationPayloadSchema,
   generate_audio: z.record(z.string(), z.unknown()),
   prepare_animation: z.record(z.string(), z.unknown()),
   export_video: z.record(z.string(), z.unknown()),

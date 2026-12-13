@@ -39,9 +39,44 @@ export function createTemporaryStorageRoot(prefix = 'mig-studio-db-test-') {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+/**
+ * Удаляет временный каталог, терпя блокировку файлов.
+ *
+ * Windows держит файл SQLite ещё мгновение после закрытия подключения, поэтому
+ * `rmSync` может вернуть `EPERM`/`EBUSY`. Ошибки блокировки повторяются с паузой;
+ * остальные ошибки пробрасываются — молча скрывать их нельзя. Каталог лежит во
+ * временной папке системы, поэтому остаток после крайней попытки не влияет ни
+ * на студию, ни на следующие тесты.
+ *
+ * @param {string} directory Путь к удаляемому каталогу.
+ */
+export function removeTemporaryDirectory(directory) {
+  const attempts = 10;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      return;
+    } catch (error) {
+      const code = error?.code;
+      if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'ENOTEMPTY') {
+        throw error;
+      }
+      if (attempt === attempts) {
+        return;
+      }
+      sleep(100);
+    }
+  }
+}
+
+/** Ждёт указанное число миллисекунд без цикла событий. */
+function sleep(milliseconds) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
 /** Удаляет временный storage root. */
 export function removeTemporaryStorageRoot(storageRoot) {
-  rmSync(storageRoot, { recursive: true, force: true });
+  removeTemporaryDirectory(storageRoot);
 }
 
 /**

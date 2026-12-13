@@ -1,11 +1,13 @@
 /**
- * Производственная область схемы: задачи, журнал выполнения, попытки выполнения
- * и реестр TTS voice-моделей.
+ * Производственная область схемы: задачи, журнал выполнения, попытки выполнения,
+ * реестр TTS voice-моделей и реестр моделей генерации изображений.
  *
- * Соответствие: `docs/DATABASE_SCHEMA.md` §4.12, §4.13, §4.18, §4.21.
+ * Соответствие: `docs/DATABASE_SCHEMA.md` §4.12, §4.13, §4.18, §4.19, §4.21.
  */
 import {
   COMMERCIAL_USE_STATUS_VALUES,
+  GENERATION_MODEL_PROVIDER_VALUES,
+  GENERATION_MODEL_STATUS_VALUES,
   JOB_ATTEMPT_STATUS_VALUES,
   JOB_LOG_LEVEL_VALUES,
   JOB_STATUS_VALUES,
@@ -247,5 +249,71 @@ export const voiceModels = sqliteTable(
     check('chk_voice_models_status', inListCheck(table.status, VOICE_MODEL_STATUS_VALUES)),
     check('chk_voice_models_training_chain_json', jsonValidCheck(table.trainingChainJson)),
     check('chk_voice_models_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
+  ],
+);
+
+/**
+ * `generation_models` — реестр моделей генерации изображений (§4.19).
+ *
+ * Таблица устроена как `voice_models`: у модели есть лицензионная цепочка,
+ * а результат генерации несёт её в метаданных материала. Модель — не «файл в
+ * папке ComfyUI», а запись, которую пользователь подтвердил и которой
+ * разрешил пользоваться.
+ *
+ * Два partial unique index вместо одного составного (`project_id`, `name`,
+ * `version`): в SQLite unique index не запрещает несколько строк с `NULL` в
+ * `project_id`, а глобальные и проектные модели требуют разных правил
+ * уникальности (ADR-036).
+ */
+export const generationModels = sqliteTable(
+  'generation_models',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id'),
+    name: text('name').notNull(),
+    provider: text('provider', { enum: GENERATION_MODEL_PROVIDER_VALUES }).notNull(),
+    version: text('version').notNull(),
+    /** Имя файла чекпойнта в каталоге `models/checkpoints` ComfyUI. */
+    modelFileName: text('model_file_name').notNull(),
+    /** Идентификатор лицензии: `CC-BY-4.0`, `creativeml-openrail-m`, и т. п. */
+    licenseId: text('license_id').notNull(),
+    /** Краткое содержание лицензии, понятное без внешнего источника. */
+    licenseSummary: text('license_summary').notNull(),
+    /** Источник модели: страница карточки модели или репозиторий. */
+    sourceUrl: text('source_url').notNull(),
+    commercialUseStatus: text('commercial_use_status', { enum: COMMERCIAL_USE_STATUS_VALUES }).notNull(),
+    status: text('status', { enum: GENERATION_MODEL_STATUS_VALUES }).notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_generation_models_global_identity')
+      .on(table.provider, table.name, table.version)
+      .where(sql`${table.projectId} is null`),
+    uniqueIndex('uq_generation_models_project_identity')
+      .on(table.projectId, table.name, table.version)
+      .where(sql`${table.projectId} is not null`),
+    index('idx_generation_models_status').on(table.status),
+    index('idx_generation_models_commercial_use').on(table.commercialUseStatus),
+    foreignKey({
+      columns: [table.projectId],
+      foreignColumns: [projects.id],
+      name: 'fk_generation_models_projects',
+    })
+      .onDelete('set null')
+      .onUpdate('no action'),
+    check(
+      'chk_generation_models_provider',
+      inListCheck(table.provider, GENERATION_MODEL_PROVIDER_VALUES),
+    ),
+    check(
+      'chk_generation_models_commercial_use_status',
+      inListCheck(table.commercialUseStatus, COMMERCIAL_USE_STATUS_VALUES),
+    ),
+    check(
+      'chk_generation_models_status',
+      inListCheck(table.status, GENERATION_MODEL_STATUS_VALUES),
+    ),
+    check('chk_generation_models_updated_at', notEarlierThanCheck(table.updatedAt, table.createdAt)),
   ],
 );

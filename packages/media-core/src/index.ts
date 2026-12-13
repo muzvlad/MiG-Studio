@@ -84,3 +84,37 @@ export {
   type ExternalTool,
   type VoiceModelLookup,
 } from './external-tools.js';
+
+export {
+  InvalidPngError,
+  NonLoopbackEndpointError,
+  PNG_SIGNATURE,
+  alignDimensionToMultipleOfEight,
+  assertPngDimensions,
+  buildTextToImageWorkflow,
+  isLoopbackHostname,
+  normalizeLoopbackEndpoint,
+  readPngDimensions,
+  type ComfyUiWorkflow,
+  type ComfyUiWorkflowNode,
+  type PngDimensions,
+  type TextToImageWorkflowInput,
+} from './image-generation.js';
+
+export {
+  COMFYUI_CHECKPOINTS_DIRECTORY,
+  COMFYUI_ENDPOINT_ENV,
+  COMFYUI_ENDPOINT_SETTING_KEY,
+  COMFYUI_PROBE_TIMEOUT_MS,
+  COMFYUI_ROOT_ENV,
+  COMFYUI_ROOT_SETTING_KEY,
+  DEFAULT_COMFYUI_ENDPOINT,
+  assertLoopbackEndpoint,
+  listComfyUiCheckpoints,
+  probeComfyUi,
+  readComfyUiVersion,
+  resolveCheckpointPath,
+  resolveComfyUiEndpoint,
+  resolveComfyUiRoot,
+  type ComfyUiProbeResult,
+} from './comfy-ui.js';

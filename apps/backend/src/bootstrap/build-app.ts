@@ -27,6 +27,7 @@ import {
   registerSceneRoutes,
 } from '../modules/episodes/index.js';
 import { registerJobRoutes } from '../modules/jobs/index.js';
+import { registerGenerationRoutes } from '../modules/generation/index.js';
 import { registerIntegrationRoutes, registerVoiceRoutes } from '../modules/integrations/index.js';
 import { registerProductionRoutes } from '../modules/production/index.js';
 import { registerProjectRoutes } from '../modules/projects/index.js';
@@ -161,6 +162,7 @@ export function buildApp(options: BuildAppOptions): BackendApp {
 
   registerIntegrationRoutes(app, { integrations: composition.integrations });
   registerVoiceRoutes(app, { voices: composition.voices });
+  registerGenerationRoutes(app, { generation: composition.generation });
   registerDashboardRoutes(app, { dashboard: composition.dashboard });
 
   // Production-сборка студии: один сервер отдаёт API, собранный frontend и

@@ -16,6 +16,16 @@ import { join } from 'node:path';
 import type { IntegrationListResponse, IntegrationStatusResponse } from '@mig-studio/contracts';
 import { withTransaction, type DatabaseClient } from '@mig-studio/database';
 import { findFfmpeg, findPiper } from '@mig-studio/media-core';
+import {
+  COMFYUI_ENDPOINT_ENV,
+  COMFYUI_ENDPOINT_SETTING_KEY,
+  COMFYUI_ROOT_ENV,
+  COMFYUI_ROOT_SETTING_KEY,
+  DEFAULT_COMFYUI_ENDPOINT,
+  readComfyUiVersion,
+  resolveComfyUiEndpoint,
+  resolveComfyUiRoot,
+} from '@mig-studio/media-core';
 import type { IntegrationKind, IntegrationStatus } from '@mig-studio/shared';
 
 import type { Clock } from '../../infrastructure/clock.js';
@@ -182,7 +192,7 @@ export function createIntegrationService(options: IntegrationServiceOptions): In
           fallbackArgs: ['-h'],
         });
       case 'comfyui':
-        return probeComfyUi();
+        return probeComfyUi(toolPaths);
       case 'remotion':
         return probeRemotion(options.repoRoot);
       default:
@@ -445,45 +455,83 @@ function errorCode(error: unknown): string | null {
   return null;
 }
 
-async function probeComfyUi(): Promise<ProbeResult> {
-  const url = 'http://127.0.0.1:8188/system_stats';
+/**
+ * Проверяет локальный сервер генерации ComfyUI.
+ *
+ * Адрес берётся из настроек или окружения и обязан быть loopback: студия не
+ * обращается к облачным сервисам, и это проверяется здесь, а не обещается.
+ * Версия читается из локального каталога установки, а не выдумывается.
+ */
+async function probeComfyUi(toolPaths: Record<string, string>): Promise<ProbeResult> {
+  const raw =
+    readNonEmpty(toolPaths[COMFYUI_ENDPOINT_SETTING_KEY]) ??
+    readNonEmpty(process.env[COMFYUI_ENDPOINT_ENV]) ??
+    DEFAULT_COMFYUI_ENDPOINT;
+
+  let endpoint: string;
+  try {
+    endpoint = resolveComfyUiEndpoint(raw);
+  } catch {
+    return {
+      status: 'unavailable',
+      version: null,
+      message: 'Адрес ComfyUI не является локальным.',
+      details: { reason: 'endpoint_not_local' },
+    };
+  }
+
+  const root = resolveComfyUiRoot(
+    readNonEmpty(toolPaths[COMFYUI_ROOT_SETTING_KEY]) ??
+      readNonEmpty(process.env[COMFYUI_ROOT_ENV]) ??
+      null,
+  );
+  const version = readComfyUiVersion(root);
+
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 1500);
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(`${endpoint}/system_stats`, { signal: controller.signal });
     clearTimeout(timeout);
     if (!response.ok) {
       return {
         status: 'unavailable',
-        version: null,
+        version,
         message: 'ComfyUI отвечает ошибкой.',
         details: { reason: 'http_error', httpStatus: response.status },
       };
     }
-    // don't leak full payload; just confirm
     return {
       status: 'available',
-      version: null,
-      message: 'ComfyUI доступен на локальном endpoint.',
-      details: { endpointLabel: 'local-default' },
+      version,
+      message: version === null ? 'ComfyUI доступен на локальном endpoint.' : `ComfyUI ${version} доступен.`,
+      details: { endpointLabel: 'local', rootConfigured: root !== null },
     };
   } catch (error) {
     const name = error instanceof Error ? error.name : 'Error';
     if (name === 'AbortError') {
       return {
         status: 'unavailable',
-        version: null,
+        version,
         message: 'ComfyUI не ответил вовремя.',
         details: { reason: 'timeout' },
       };
     }
     return {
       status: 'unavailable',
-      version: null,
+      version,
       message: 'ComfyUI не найден на локальном endpoint.',
       details: { reason: 'not_reachable' },
     };
   }
+}
+
+/** Читает первое непустое значение. */
+function readNonEmpty(value: string | undefined | null): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
 }
 
 function probeRemotion(repoRoot: string): ProbeResult {

@@ -35,6 +35,13 @@ import {
   dashboardResponseSchema,
   episodeListResponseSchema,
   episodeResponseSchema,
+  generationImageListResponseSchema,
+  generationModelActionResponseSchema,
+  generationModelListResponseSchema,
+  generationModelResponseSchema,
+  generationSettingsResponseSchema,
+  generationStatusResponseSchema,
+  imageGenerationResponseSchema,
   episodeScriptResponseSchema,
   episodeAssemblyResponseSchema,
   episodePreflightResponseSchema,
@@ -114,6 +121,15 @@ import {
   type EpisodePreflightResponse,
   type EpisodeRenderBatchResponse,
   type EpisodeTimelineResponse,
+  type GenerationImageResponse,
+  type GenerationModelActionResponse,
+  type GenerationModelCreateRequest,
+  type GenerationModelResponse,
+  type GenerationModelUpdateRequest,
+  type GenerationSettingsResponse,
+  type GenerationStatusResponse,
+  type ImageGenerationRequest,
+  type ImageGenerationResponse,
   type JobAttemptResponse,
   type JobCreateRequest,
   type JobLogListResponse,
@@ -593,6 +609,33 @@ export interface ApiClient {
   listVoiceModels(query?: { projectId?: string; includeGlobal?: boolean; status?: string }, signal?: AbortSignal): Promise<VoiceModelResponse[]>;
   createVoiceModel(input: VoiceModelCreateRequest): Promise<VoiceModelResponse>;
   updateVoiceModel(voiceId: string, input: VoiceModelUpdateRequest): Promise<VoiceModelResponse>;
+
+  /** Реестр моделей генерации: модели проекта и глобальные. */
+  listGenerationModels(projectId: string, signal?: AbortSignal): Promise<GenerationModelResponse[]>;
+  /** Регистрирует модель генерации в проекте. */
+  createGenerationModel(
+    projectId: string,
+    input: GenerationModelCreateRequest,
+  ): Promise<GenerationModelResponse>;
+  /** Обновляет карточку модели генерации. */
+  updateGenerationModel(
+    modelId: string,
+    input: GenerationModelUpdateRequest,
+  ): Promise<GenerationModelResponse>;
+  /** Утверждает карточку модели генерации. */
+  approveGenerationModel(modelId: string): Promise<GenerationModelActionResponse>;
+  /** Архивирует карточку модели генерации. */
+  archiveGenerationModel(modelId: string): Promise<GenerationModelActionResponse>;
+  /** Состояние локального сервера генерации. */
+  readGenerationStatus(signal?: AbortSignal): Promise<GenerationStatusResponse>;
+  /** Настройки локального сервера генерации. */
+  readGenerationSettings(signal?: AbortSignal): Promise<GenerationSettingsResponse>;
+  /** Сохраняет настройки локального сервера генерации. */
+  writeGenerationSettings(input: GenerationSettingsResponse): Promise<GenerationSettingsResponse>;
+  /** Задачи генерации проекта и их результаты. */
+  listGenerationImages(projectId: string, signal?: AbortSignal): Promise<GenerationImageResponse[]>;
+  /** Ставит генерацию изображения в очередь. */
+  generateImage(projectId: string, input: ImageGenerationRequest): Promise<ImageGenerationResponse>;
 }
 
 /** Создаёт клиент API. */
@@ -1473,6 +1516,34 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     createVoiceModel: (input) => request('POST', '/api/v1/voices', voiceModelResponseSchema, input),
     updateVoiceModel: (voiceId, input) => request('PATCH', `/api/v1/voices/${encodeURIComponent(voiceId)}`, voiceModelResponseSchema, input),
+
+    listGenerationModels: async (projectId, signal) => {
+      const params = new URLSearchParams();
+      params.set('projectId', projectId);
+      params.set('includeGlobal', 'true');
+      const envelope = await request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/generation/models?${params.toString()}`, generationModelListResponseSchema, undefined, signal);
+      return envelope.items;
+    },
+    createGenerationModel: (projectId, input) =>
+      request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/generation/models`, generationModelResponseSchema, input),
+    updateGenerationModel: (modelId, input) =>
+      request('PATCH', `/api/v1/generation/models/${encodeURIComponent(modelId)}`, generationModelResponseSchema, input),
+    approveGenerationModel: (modelId) =>
+      request('POST', `/api/v1/generation/models/${encodeURIComponent(modelId)}/approve`, generationModelActionResponseSchema, {}),
+    archiveGenerationModel: (modelId) =>
+      request('POST', `/api/v1/generation/models/${encodeURIComponent(modelId)}/archive`, generationModelActionResponseSchema, {}),
+    readGenerationStatus: (signal) =>
+      request('GET', '/api/v1/generation/status', generationStatusResponseSchema, undefined, signal),
+    readGenerationSettings: (signal) =>
+      request('GET', '/api/v1/generation/settings', generationSettingsResponseSchema, undefined, signal),
+    writeGenerationSettings: (input) =>
+      request('PUT', '/api/v1/generation/settings', generationSettingsResponseSchema, input),
+    listGenerationImages: async (projectId, signal) => {
+      const envelope = await request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/generation/images`, generationImageListResponseSchema, undefined, signal);
+      return envelope.items;
+    },
+    generateImage: (projectId, input) =>
+      request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/generation/images`, imageGenerationResponseSchema, input),
   };
 }
 
