@@ -246,3 +246,120 @@ test('TC-24-05: активный сегмент вытесняется боле�
   assert.ok(active !== null, 'активный сегмент найден');
   assert.equal(active.clipId, 'talk');
 });
+
+/** Клип с одной дорожкой части. */
+function createPartClip(overrides = {}) {
+  return {
+    version: 1,
+    durationMs: 1000,
+    loop: false,
+    tracks: [
+      {
+        target: 'part',
+        partId: 'hand',
+        keyframes: [keyframe(0, { opacity: 0 }), keyframe(1000, { opacity: 1 })],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+test('ключевой кадр без поля прозрачности считается непрозрачным', () => {
+  const clip = createPartClip({
+    tracks: [
+      {
+        target: 'part',
+        partId: 'hand',
+        keyframes: [keyframe(0), keyframe(1000, { opacity: 0 })],
+      },
+    ],
+  });
+
+  const state = shared.evaluateAnimationClip(clip, 0);
+
+  assert.equal(state.parts.get('hand'), 1, 'прозрачность без поля — единица');
+});
+
+test('дорожка части возвращает прозрачность части по идентификатору', () => {
+  const state = shared.evaluateAnimationClip(createPartClip(), 0);
+
+  assert.equal(state.parts.get('hand'), 0, 'прозрачность в начале клипа');
+  assert.equal(shared.evaluateAnimationClip(createPartClip(), 1000).parts.get('hand'), 1, 'прозрачность в конце клипа');
+  assert.equal(shared.evaluateAnimationClip(createPartClip(), 2000).parts.get('hand'), 1, 'после конца клипа — последний кадр');
+});
+
+test('прозрачность части интерполируется линейно между кадрами', () => {
+  const state = shared.evaluateAnimationClip(createPartClip(), 500);
+
+  assert.equal(state.parts.get('hand'), 0.5, 'прозрачность в середине клипа');
+});
+
+test('режим step удерживает прозрачность левого кадра части', () => {
+  const clip = createPartClip();
+  clip.tracks[0].keyframes[0].interpolation = 'step';
+
+  const state = shared.evaluateAnimationClip(clip, 999);
+
+  assert.equal(state.parts.get('hand'), 0, 'прозрачность до следующего кадра');
+  assert.equal(shared.evaluateAnimationClip(clip, 1000).parts.get('hand'), 1, 'прозрачность на правом кадре');
+});
+
+test('дорожки разных частей не затирают друг друга', () => {
+  const clip = createPartClip({
+    tracks: [
+      {
+        target: 'part',
+        partId: 'hand',
+        keyframes: [keyframe(0, { opacity: 0 })],
+      },
+      {
+        target: 'part',
+        partId: 'body',
+        keyframes: [keyframe(0, { opacity: 1 })],
+      },
+    ],
+  });
+
+  const state = shared.evaluateAnimationClip(clip, 0);
+
+  assert.equal(state.parts.get('hand'), 0, 'кисть прозрачна');
+  assert.equal(state.parts.get('body'), 1, 'торс непрозрачен');
+  assert.equal(state.parts.size, 2, 'обе части в состоянии');
+});
+
+test('прозрачность частей смешивается при кроссфейде', () => {
+  const from = shared.evaluateAnimationClip(createPartClip(), 0);
+  const to = shared.evaluateAnimationClip(
+    createPartClip({
+      tracks: [
+        {
+          target: 'part',
+          partId: 'hand',
+          keyframes: [keyframe(0, { opacity: 1 })],
+        },
+      ],
+    }),
+    0,
+  );
+
+  const blended = shared.blendAnimationStates(from, to, 0.5);
+
+  assert.equal(blended.parts.get('hand'), 0.5, 'прозрачность на половине перехода');
+});
+
+test('часть без анимации сохраняет прозрачность при кроссфейде', () => {
+  const from = shared.evaluateAnimationClip(createPartClip(), 0);
+  const to = shared.evaluateAnimationClip(
+    {
+      version: 1,
+      durationMs: 1000,
+      loop: false,
+      tracks: [],
+    },
+    0,
+  );
+
+  const blended = shared.blendAnimationStates(from, to, 0.5);
+
+  assert.equal(blended.parts.get('hand'), 0, 'часть без дорожки в следующем клипе остаётся прозрачной');
+});

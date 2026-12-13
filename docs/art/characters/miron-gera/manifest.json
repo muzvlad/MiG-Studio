@@ -1,0 +1,696 @@
+{
+  "version": 1,
+  "sourceReference": {
+    "path": "docs/references/miron-gera-reference.jpg",
+    "sha256": "b0aca99f53864ae7d8046f5ec18984dd24fa0960fba2d0f4ef7eeaa9dc144a54",
+    "sizeBytes": 290406
+  },
+  "segmentation": {
+    "engine": "rembg",
+    "model": "u2net",
+    "localOnly": true
+  },
+  "characters": [
+    {
+      "characterId": "miron",
+      "displayName": "Мирон",
+      "heightCm": 124,
+      "canvas": {
+        "width": 330,
+        "height": 750
+      },
+      "bones": [
+        {
+          "id": "body",
+          "name": "Корпус",
+          "parentId": null,
+          "offsetX": 0.5,
+          "offsetY": 0.52,
+          "rotation": 0
+        },
+        {
+          "id": "head",
+          "name": "Голова",
+          "parentId": "body",
+          "offsetX": 0.033333,
+          "offsetY": -0.288,
+          "rotation": 0
+        },
+        {
+          "id": "arm-l-upper",
+          "name": "Левое плечо",
+          "parentId": "body",
+          "offsetX": -0.324242,
+          "offsetY": -0.201333,
+          "rotation": 0
+        },
+        {
+          "id": "arm-l-lower",
+          "name": "Левый локоть",
+          "parentId": "arm-l-upper",
+          "offsetX": 0.1,
+          "offsetY": 0.028,
+          "rotation": 0
+        },
+        {
+          "id": "arm-r-upper",
+          "name": "Правое плечо",
+          "parentId": "body",
+          "offsetX": 0.230303,
+          "offsetY": -0.190667,
+          "rotation": 0
+        },
+        {
+          "id": "arm-r-lower",
+          "name": "Правый локоть",
+          "parentId": "arm-r-upper",
+          "offsetX": 0.0,
+          "offsetY": 0.037333,
+          "rotation": 0
+        },
+        {
+          "id": "leg-l",
+          "name": "Левое бедро",
+          "parentId": "body",
+          "offsetX": -0.148485,
+          "offsetY": 0.173333,
+          "rotation": 0
+        },
+        {
+          "id": "leg-r",
+          "name": "Правое бедро",
+          "parentId": "body",
+          "offsetX": 0.090909,
+          "offsetY": 0.173333,
+          "rotation": 0
+        }
+      ],
+      "boneRoles": {
+        "body": "body",
+        "head": "head",
+        "arm_l": "arm-l-upper",
+        "arm_l_forearm": "arm-l-lower",
+        "arm_r": "arm-r-upper",
+        "arm_r_forearm": "arm-r-lower"
+      },
+      "faceLandmarks": {
+        "eyes": [
+          [
+            [
+              162,
+              87
+            ],
+            [
+              199,
+              88
+            ],
+            [
+              200,
+              105
+            ],
+            [
+              163,
+              103
+            ]
+          ],
+          [
+            [
+              204,
+              108
+            ],
+            [
+              242,
+              110
+            ],
+            [
+              242,
+              128
+            ],
+            [
+              207,
+              126
+            ]
+          ]
+        ],
+        "mouth": [
+          [
+            174,
+            128
+          ],
+          [
+            191,
+            131
+          ],
+          [
+            211,
+            140
+          ],
+          [
+            208,
+            146
+          ],
+          [
+            180,
+            143
+          ],
+          [
+            173,
+            134
+          ]
+        ],
+        "mouthCenter": [
+          192,
+          136
+        ]
+      },
+      "parts": [
+        {
+          "id": "head",
+          "name": "miron-head.png",
+          "path": "parts/miron-head.png",
+          "width": 152,
+          "height": 179,
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 40,
+          "opacity": 1
+        },
+        {
+          "id": "torso",
+          "name": "miron-torso.png",
+          "path": "parts/miron-torso.png",
+          "width": 200,
+          "height": 404,
+          "boneId": "body",
+          "pivotX": 0.53,
+          "pivotY": 0.556931,
+          "offsetX": 0.0,
+          "offsetY": -0.010667,
+          "scale": 1.443001,
+          "zIndex": 20,
+          "opacity": 1
+        },
+        {
+          "id": "arm-l-upper",
+          "name": "miron-arm-l-upper.png",
+          "path": "parts/miron-arm-l-upper.png",
+          "width": 54,
+          "height": 45,
+          "boneId": "arm-l-upper",
+          "pivotX": 0.277778,
+          "pivotY": 0.222222,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.38961,
+          "zIndex": 30,
+          "opacity": 1
+        },
+        {
+          "id": "arm-l-lower",
+          "name": "miron-arm-l-lower.png",
+          "path": "parts/miron-arm-l-lower.png",
+          "width": 172,
+          "height": 44,
+          "boneId": "arm-l-lower",
+          "pivotX": 0.023256,
+          "pivotY": 0.454545,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.240981,
+          "zIndex": 31,
+          "opacity": 1
+        },
+        {
+          "id": "arm-r-upper",
+          "name": "miron-arm-r-upper.png",
+          "path": "parts/miron-arm-r-upper.png",
+          "width": 47,
+          "height": 52,
+          "boneId": "arm-r-upper",
+          "pivotX": 0.446809,
+          "pivotY": 0.365385,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.339105,
+          "zIndex": 32,
+          "opacity": 1
+        },
+        {
+          "id": "arm-r-lower",
+          "name": "miron-arm-r-lower.png",
+          "path": "parts/miron-arm-r-lower.png",
+          "width": 159,
+          "height": 54,
+          "boneId": "arm-r-lower",
+          "pivotX": 0.943396,
+          "pivotY": 0.222222,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.147186,
+          "zIndex": 29,
+          "opacity": 1
+        },
+        {
+          "id": "leg-l",
+          "name": "miron-leg-l.png",
+          "path": "parts/miron-leg-l.png",
+          "width": 142,
+          "height": 250,
+          "boneId": "leg-l",
+          "pivotX": 0.690141,
+          "pivotY": 0.08,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.024531,
+          "zIndex": 10,
+          "opacity": 1
+        },
+        {
+          "id": "leg-r",
+          "name": "miron-leg-r.png",
+          "path": "parts/miron-leg-r.png",
+          "width": 118,
+          "height": 250,
+          "boneId": "leg-r",
+          "pivotX": 0.355932,
+          "pivotY": 0.08,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.851371,
+          "zIndex": 11,
+          "opacity": 1
+        }
+      ],
+      "overlays": [
+        {
+          "id": "blink",
+          "name": "miron-blink.png",
+          "path": "parts/miron-blink.png",
+          "width": 152,
+          "height": 179,
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "mouth-open",
+          "name": "miron-mouth-open.png",
+          "path": "parts/miron-mouth-open.png",
+          "width": 152,
+          "height": 179,
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 53,
+          "opacity": 0
+        },
+        {
+          "id": "expression-happy",
+          "name": "miron-expression-happy.png",
+          "path": "parts/miron-expression-happy.png",
+          "width": 152,
+          "height": 179,
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "eyebrow-question",
+          "name": "miron-eyebrow-question.png",
+          "path": "parts/miron-eyebrow-question.png",
+          "width": 152,
+          "height": 179,
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 52,
+          "opacity": 0
+        }
+      ],
+      "poseSheet": "pose-sheets/miron-poses.jpg"
+    },
+    {
+      "characterId": "gera",
+      "displayName": "Гера",
+      "heightCm": 100,
+      "canvas": {
+        "width": 270,
+        "height": 660
+      },
+      "bones": [
+        {
+          "id": "body",
+          "name": "Корпус",
+          "parentId": null,
+          "offsetX": 0.42963,
+          "offsetY": 0.575758,
+          "rotation": 0
+        },
+        {
+          "id": "head",
+          "name": "Голова",
+          "parentId": "body",
+          "offsetX": 0.0,
+          "offsetY": -0.269697,
+          "rotation": 0
+        },
+        {
+          "id": "arm-l-upper",
+          "name": "Левое плечо",
+          "parentId": "body",
+          "offsetX": -0.225926,
+          "offsetY": -0.204545,
+          "rotation": 0
+        },
+        {
+          "id": "arm-l-lower",
+          "name": "Левый локоть",
+          "parentId": "arm-l-upper",
+          "offsetX": 0.062963,
+          "offsetY": 0.040909,
+          "rotation": 0
+        },
+        {
+          "id": "arm-r-upper",
+          "name": "Правое плечо",
+          "parentId": "body",
+          "offsetX": 0.192593,
+          "offsetY": -0.209091,
+          "rotation": 0
+        },
+        {
+          "id": "arm-r-lower",
+          "name": "Правый локоть",
+          "parentId": "arm-r-upper",
+          "offsetX": 0.0,
+          "offsetY": 0.05,
+          "rotation": 0
+        },
+        {
+          "id": "leg-l",
+          "name": "Левое бедро",
+          "parentId": "body",
+          "offsetX": -0.111111,
+          "offsetY": 0.19697,
+          "rotation": 0
+        },
+        {
+          "id": "leg-r",
+          "name": "Правое бедро",
+          "parentId": "body",
+          "offsetX": 0.125926,
+          "offsetY": 0.19697,
+          "rotation": 0
+        }
+      ],
+      "boneRoles": {
+        "body": "body",
+        "head": "head",
+        "arm_l": "arm-l-upper",
+        "arm_l_forearm": "arm-l-lower",
+        "arm_r": "arm-r-upper",
+        "arm_r_forearm": "arm-r-lower"
+      },
+      "faceLandmarks": {
+        "eyes": [
+          [
+            [
+              78,
+              142
+            ],
+            [
+              119,
+              143
+            ],
+            [
+              120,
+              160
+            ],
+            [
+              79,
+              158
+            ]
+          ],
+          [
+            [
+              126,
+              151
+            ],
+            [
+              157,
+              153
+            ],
+            [
+              158,
+              170
+            ],
+            [
+              128,
+              168
+            ]
+          ]
+        ],
+        "mouth": [
+          [
+            89,
+            183
+          ],
+          [
+            106,
+            188
+          ],
+          [
+            126,
+            193
+          ],
+          [
+            124,
+            205
+          ],
+          [
+            105,
+            205
+          ],
+          [
+            90,
+            198
+          ]
+        ],
+        "mouthCenter": [
+          108,
+          195
+        ]
+      },
+      "parts": [
+        {
+          "id": "head",
+          "name": "gera-head.png",
+          "path": "parts/gera-head.png",
+          "width": 162,
+          "height": 183,
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 40,
+          "opacity": 1
+        },
+        {
+          "id": "torso",
+          "name": "gera-torso.png",
+          "path": "parts/gera-torso.png",
+          "width": 180,
+          "height": 351,
+          "boneId": "body",
+          "pivotX": 0.533333,
+          "pivotY": 0.57265,
+          "offsetX": 0.0,
+          "offsetY": 0.021212,
+          "scale": 1.587302,
+          "zIndex": 20,
+          "opacity": 1
+        },
+        {
+          "id": "arm-l-upper",
+          "name": "gera-arm-l-upper.png",
+          "path": "parts/gera-arm-l-upper.png",
+          "width": 51,
+          "height": 52,
+          "boneId": "arm-l-upper",
+          "pivotX": 0.294118,
+          "pivotY": 0.173077,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.449735,
+          "zIndex": 30,
+          "opacity": 1
+        },
+        {
+          "id": "arm-l-lower",
+          "name": "gera-arm-l-lower.png",
+          "path": "parts/gera-arm-l-lower.png",
+          "width": 104,
+          "height": 37,
+          "boneId": "arm-l-lower",
+          "pivotX": 0.0,
+          "pivotY": 0.567568,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.917108,
+          "zIndex": 31,
+          "opacity": 1
+        },
+        {
+          "id": "arm-r-upper",
+          "name": "gera-arm-r-upper.png",
+          "path": "parts/gera-arm-r-upper.png",
+          "width": 36,
+          "height": 53,
+          "boneId": "arm-r-upper",
+          "pivotX": 0.333333,
+          "pivotY": 0.339623,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.31746,
+          "zIndex": 32,
+          "opacity": 1
+        },
+        {
+          "id": "arm-r-lower",
+          "name": "gera-arm-r-lower.png",
+          "path": "parts/gera-arm-r-lower.png",
+          "width": 150,
+          "height": 52,
+          "boneId": "arm-r-lower",
+          "pivotX": 0.826667,
+          "pivotY": 0.076923,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.322751,
+          "zIndex": 29,
+          "opacity": 1
+        },
+        {
+          "id": "leg-l",
+          "name": "gera-leg-l.png",
+          "path": "parts/gera-leg-l.png",
+          "width": 88,
+          "height": 165,
+          "boneId": "leg-l",
+          "pivotX": 0.545455,
+          "pivotY": 0.090909,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.776014,
+          "zIndex": 10,
+          "opacity": 1
+        },
+        {
+          "id": "leg-r",
+          "name": "gera-leg-r.png",
+          "path": "parts/gera-leg-r.png",
+          "width": 98,
+          "height": 165,
+          "boneId": "leg-r",
+          "pivotX": 0.346939,
+          "pivotY": 0.090909,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.864198,
+          "zIndex": 11,
+          "opacity": 1
+        }
+      ],
+      "overlays": [
+        {
+          "id": "blink",
+          "name": "gera-blink.png",
+          "path": "parts/gera-blink.png",
+          "width": 162,
+          "height": 183,
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "mouth-open",
+          "name": "gera-mouth-open.png",
+          "path": "parts/gera-mouth-open.png",
+          "width": 162,
+          "height": 183,
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 53,
+          "opacity": 0
+        },
+        {
+          "id": "expression-happy",
+          "name": "gera-expression-happy.png",
+          "path": "parts/gera-expression-happy.png",
+          "width": 162,
+          "height": 183,
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "eyebrow-question",
+          "name": "gera-eyebrow-question.png",
+          "path": "parts/gera-eyebrow-question.png",
+          "width": 162,
+          "height": 183,
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 52,
+          "opacity": 0
+        }
+      ],
+      "poseSheet": "pose-sheets/gera-poses.jpg"
+    }
+  ],
+  "background": {
+    "path": "scene/playroom-background.png",
+    "width": 1920,
+    "height": 1080
+  }
+}

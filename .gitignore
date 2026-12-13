@@ -61,6 +61,8 @@ media-cache/
 *.mov
 *.webm
 *.mkv
+!docs/art/characters/miron-gera/deliverables/miron-gera-fragment.mp4
+!docs/art/characters/miron-gera/deliverables/miron-gera-animation-sample.mp4
 
 # Locally installed external tools (FFmpeg, Piper, voice models)
 tools/

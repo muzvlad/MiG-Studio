@@ -165,3 +165,56 @@ test('TC-23-16: пустой документ не даёт состояния �
   assert.equal(document.voice.voiceModelId, null);
   assert.equal(document.voice.speed, 1);
 });
+
+test('прозрачность части попадает в состояние рига', () => {
+  const document = createDocument();
+  document.parts[0].opacity = 0.25;
+
+  const state = shared.computeRigState(document, null);
+
+  assert.equal(state.parts.get('hand').opacity, 0.25, 'эффективная прозрачность части');
+});
+
+test('часть без поля прозрачности получает единицу в состоянии рига', () => {
+  const document = createDocument();
+  delete document.parts[0].opacity;
+
+  const state = shared.computeRigState(document, null);
+
+  assert.equal(state.parts.get('hand').opacity, 1, 'прозрачность старого документа по умолчанию');
+});
+
+test('анимационная прозрачность умножает прозрачность части профиля', () => {
+  const document = createDocument();
+  document.parts[0].opacity = 0.5;
+
+  const rig = shared.computeRigState(document, null);
+  const styled = shared.applyPartAnimationOpacity(rig, new Map([['hand', 0.5]]));
+
+  assert.equal(styled.parts.get('hand').opacity, 0.25, 'прозрачность профиля умножена на анимационную');
+  assert.equal(styled.parts.get('hand').zIndex, 5, 'остальные поля состояния не изменились');
+});
+
+test('часть без анимации оставляет прозрачность профиля', () => {
+  const document = createDocument();
+  document.parts.push({
+    id: 'body',
+    name: 'Торс',
+    assetId: 'asset-2',
+    boneId: 'root',
+    pivotX: 0.5,
+    pivotY: 0.5,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+    scale: 1,
+    opacity: 0.5,
+    zIndex: 1,
+  });
+
+  const rig = shared.computeRigState(document, null);
+  const styled = shared.applyPartAnimationOpacity(rig, new Map([['hand', 0]]));
+
+  assert.equal(styled.parts.get('hand').opacity, 0, 'анимированная часть получила нуль');
+  assert.equal(styled.parts.get('body').opacity, 0.5, 'часть без анимации оставила прозрачность профиля');
+});

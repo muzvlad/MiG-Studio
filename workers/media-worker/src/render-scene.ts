@@ -144,7 +144,7 @@ export async function renderScene(options: RenderSceneOptions): Promise<RenderSc
   if (result.code !== 0) {
     throw new RenderFailure(
       'RENDER_SCENE_FAILED',
-      `FFmpeg завершился с кодом ${result.code}: ${result.stderr.trim().slice(-500)}`,
+      `FFmpeg завершился с кодом ${result.code}.`,
     );
   }
 
@@ -235,7 +235,7 @@ function runFfprobe(command: string, path: string): Record<string, unknown> {
   if (result.status !== 0) {
     throw new RenderFailure(
       'RENDER_SCENE_FAILED',
-      `ffprobe не смог проверить собранный файл: ${String(result.stderr).trim().slice(-300)}`,
+      'ffprobe не смог проверить собранный файл.',
     );
   }
 
@@ -346,8 +346,14 @@ export function buildFfmpegPlan(snapshot: SceneRenderSnapshot, outputPath: strin
     );
   }
 
+  // Пики реплик Piper иногда достигают нуля dBFS. Ограничитель оставляет
+  // безопасный запас до кодирования AAC, чтобы в итоговом файле не было
+  // перегрузки и пиков выше допустимого уровня.
+  filters.push(
+    '[aout]alimiter=limit=0.75:attack=5:release=50:level=false:latency=true[alimited]',
+  );
   args.push('-filter_complex', filters.join(';'));
-  args.push('-map', '0:v', '-map', '[aout]');
+  args.push('-map', '0:v', '-map', '[alimited]');
   args.push('-t', durationSeconds.toFixed(3));
   args.push('-r', String(fps));
   args.push('-c:v', 'libx264');

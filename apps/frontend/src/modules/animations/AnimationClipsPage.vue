@@ -22,6 +22,7 @@ import type {
 } from '@mig-studio/contracts';
 import {
   applyCharacterTransform,
+  applyPartAnimationOpacity,
   buildAnimationPose,
   computeRigState,
   degreesToRadians,
@@ -30,7 +31,7 @@ import {
 } from '@mig-studio/shared';
 
 import { useStudioApi } from '../../shared/api/use-api';
-import { ApiError, toApiError } from '../../shared/api/errors';
+import { ApiError, CLIENT_ERROR_CODE, toApiError } from '../../shared/api/errors';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
 
@@ -130,7 +131,7 @@ async function createClip(): Promise<void> {
   const name = newName.value.trim();
   if (name === '') {
     actionError.value = new ApiError({
-      code: 'VALIDATION_ERROR',
+      code: CLIENT_ERROR_CODE,
       message: 'Имя клипа не может быть пустым.',
       status: 422,
     });
@@ -165,6 +166,7 @@ function createEmptyDocument(): AnimationClipDocument {
             offsetX: 0,
             offsetY: 0,
             scale: 1,
+            opacity: 1,
             interpolation: 'linear',
           },
         ],
@@ -266,6 +268,7 @@ function addTrack(): void {
             offsetX: 0,
             offsetY: 0,
             scale: 1,
+            opacity: 1,
             interpolation: 'linear',
           },
         ],
@@ -312,6 +315,7 @@ function addKeyframe(trackIndex: number): void {
           offsetX: 0,
           offsetY: 0,
           scale: 1,
+          opacity: 1,
           interpolation: 'linear' as const,
         },
       ],
@@ -405,7 +409,10 @@ function drawPreview(): void {
 
   const animation = evaluateAnimationClip(clip, previewTimeMs.value);
   const pose = buildAnimationPose(document, animation);
-  const state = applyCharacterTransform(computeRigState(document, pose), animation.character);
+  const state = applyPartAnimationOpacity(
+    applyCharacterTransform(computeRigState(document, pose), animation.character),
+    animation.parts,
+  );
   const partsById = new Map(document.parts.map((part) => [part.id, part]));
 
   for (const partState of orderPartsByLayer(document, state.parts)) {
@@ -423,6 +430,7 @@ function drawPreview(): void {
     const drawHeight = drawWidth * (image.naturalHeight / Math.max(1, image.naturalWidth));
 
     context.save();
+    context.globalAlpha = partState.opacity;
     context.translate(partState.x * width, partState.y * height);
     context.rotate(degreesToRadians(partState.angle));
     context.drawImage(

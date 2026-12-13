@@ -39,6 +39,8 @@ export const characterProfilePartSchema = z.object({
   rotation: z.number().finite(),
   scale: z.number().finite().positive(),
   zIndex: z.number().int(),
+  /** Прозрачность части: 1 — непрозрачная, 0 — полностью прозрачная. */
+  opacity: z.number().finite().min(0).max(1).default(1),
 });
 
 /** Преобразование кости в позе. */

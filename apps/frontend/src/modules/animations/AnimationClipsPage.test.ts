@@ -44,6 +44,7 @@ function clip(
               offsetX: 0,
               offsetY: 0,
               scale: 1,
+              opacity: 1,
               interpolation: 'linear',
             },
             {
@@ -52,6 +53,7 @@ function clip(
               offsetX: 0,
               offsetY: 0.05,
               scale: 1,
+              opacity: 1,
               interpolation: 'linear',
             },
           ],
@@ -109,6 +111,7 @@ function profile(): CharacterProductionProfileResponse {
               rotation: 0,
               scale: 1,
               zIndex: 1,
+              opacity: 1,
             },
           ],
           poses: [],
@@ -264,6 +267,7 @@ describe('библиотека анимационных клипов', () => {
       rotate: vi.fn(),
       drawImage: vi.fn(),
       fillStyle: '',
+      globalAlpha: 1,
     };
     const element = wrapper.find('canvas').element as HTMLCanvasElement;
     Object.defineProperty(element, 'getContext', {
@@ -296,6 +300,79 @@ describe('библиотека анимационных клипов', () => {
     // клипа — 0.025: персонаж смещается вниз на 2.5 % высоты холста.
     expect(translateCall?.[1]).toBeCloseTo(480 * 0.525, 3);
 
+    wrapper.unmount();
+  });
+
+  it('предпросмотр применяет прозрачность части из клипа', async () => {
+    stubImages();
+    const invisiblePartClip = clip({
+      document: {
+        version: 1,
+        durationMs: 2000,
+        loop: true,
+        tracks: [
+          {
+            target: 'part',
+            partId: 'torso',
+            keyframes: [
+              {
+                timeMs: 0,
+                rotation: 0,
+                offsetX: 0,
+                offsetY: 0,
+                scale: 1,
+                opacity: 0,
+                interpolation: 'step',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const wrapper = await mountWithApi(AnimationClipsPage, {
+      props: { projectId: PROJECT_ID },
+      api: apiStub([invisiblePartClip]),
+    });
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('дыхание');
+    });
+
+    const context = {
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      drawImage: vi.fn(),
+      fillStyle: '',
+      globalAlpha: 1,
+    };
+    const element = wrapper.find('canvas').element as HTMLCanvasElement;
+    Object.defineProperty(element, 'getContext', {
+      value: vi.fn(() => context as unknown as CanvasRenderingContext2D),
+      configurable: true,
+    });
+
+    const characterSelect = wrapper
+      .findAll('select')
+      .find((select) => select.findAll('option').some((option) => option.text() === 'Мирон'));
+    await characterSelect?.setValue(CHARACTER_ID);
+
+    // Изображение части загружается лениво: первый расчёт кэширует файл,
+    // а движение по времени клипа вызывает следующий расчёт и отрисовку.
+    const slider = wrapper.find('input[type="range"]');
+    await slider.setValue('1000');
+
+    await vi.waitFor(() => {
+      expect(context.drawImage).toHaveBeenCalled();
+    });
+
+    expect(context.globalAlpha).toBe(0);
     wrapper.unmount();
   });
 });

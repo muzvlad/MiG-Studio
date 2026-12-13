@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import type { AnimationClipDocument, SceneRenderSnapshot } from '@mig-studio/contracts';
 import {
   applyCharacterTransform,
+  applyPartAnimationOpacity,
   blendAnimationStates,
   buildAnimationPose,
   computeRigState,
@@ -190,7 +191,10 @@ function drawCharacter(
   const document = character.document as CharacterProfileDocument;
   const state = evaluateCharacterState(character.segments, timeMs);
   const pose = buildAnimationPose(document, state);
-  const rigState = applyCharacterTransform(computeRigState(document, pose), state.character);
+  const rigState = applyPartAnimationOpacity(
+    applyCharacterTransform(computeRigState(document, pose), state.character),
+    state.parts,
+  );
 
   // Холст профиля вписывается в кадр по высоте слоя: так масштаб слоя
   // работает одинаково для персонажа из частей и для плоской картинки.
@@ -233,6 +237,7 @@ function drawCharacter(
       partState.pivotY * drawHeight,
       partState.angle,
       1,
+      partState.opacity,
     );
   }
 }
@@ -377,18 +382,12 @@ async function runFfmpegCapture(command: string, args: readonly string[]): Promi
     });
 
     const chunks: Buffer[] = [];
-    let stderr = '';
     let settled = false;
 
     child.stdout.on('data', (chunk: Buffer) => {
       chunks.push(chunk);
     });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-      if (stderr.length > 8_192) {
-        stderr = stderr.slice(-4_096);
-      }
-    });
+    child.stderr.resume();
 
     child.on('error', (error: unknown) => {
       if (settled) {
@@ -407,7 +406,7 @@ async function runFfmpegCapture(command: string, args: readonly string[]): Promi
         reject(
           new RenderFailure(
             'RENDER_SCENE_FAILED',
-            `Инструмент завершился с кодом ${code ?? -1}: ${stderr.trim().slice(-300)}`,
+            `Инструмент завершился с кодом ${code ?? -1}.`,
           ),
         );
         return;

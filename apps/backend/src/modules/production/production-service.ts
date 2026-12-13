@@ -59,7 +59,7 @@ import {
   type SnapshotSettingsReader,
 } from './render-snapshot.js';
 import {
-  findUnsupportedClipRoles,
+  assertAnimationClipFitsProfile,
   parseAnimationClipDocument,
   parseCharacterProfileDocument,
 } from './animation-resolution.js';
@@ -364,21 +364,8 @@ export function createProductionService(options: ProductionServiceOptions): Prod
         continue;
       }
 
-      const unsupported = findUnsupportedClipRoles(
-        profile.document,
-        parseAnimationClipDocument(clip.documentJson),
-      );
-      if (unsupported.length > 0) {
-        throw new DomainError('SCENE_COMPOSITION_INVALID', {
-          message: 'У персонажа нет ролей костей, которые использует клип.',
-          details: {
-            layerId: layer.id,
-            clipId: segment.clipId,
-            roles: unsupported,
-            reason: 'clip_roles_unsupported',
-          },
-        });
-      }
+      const clipDocument = parseAnimationClipDocument(clip.documentJson);
+      assertAnimationClipFitsProfile(layer.id, profile.document, clipDocument, segment.clipId);
     }
   }
 
@@ -745,7 +732,13 @@ export function createProductionService(options: ProductionServiceOptions): Prod
         }
 
         const text = input.text ?? line.text;
-        const voiceModelId = input.voiceModelId ?? line.voiceModelId;
+        const profile = resolveCharacterProfile(tx, scene.id, line.characterId);
+        const profileVoice = profile?.document.voice ?? null;
+        const voiceModelId =
+          input.voiceModelId ??
+          line.voiceModelId ??
+          profileVoice?.voiceModelId ??
+          null;
         if (voiceModelId === null) {
           throw new DomainError('DOMAIN_VALIDATION_FAILED', {
             message: 'Для реплики не выбрана голосовая модель.',
@@ -759,8 +752,13 @@ export function createProductionService(options: ProductionServiceOptions): Prod
         }
 
         const modelPath = resolveVoiceModelPath(options, voice.voicesRootLabel, voice.modelFileName);
+        const voiceSettings = {
+          speed: profileVoice?.speed ?? 1,
+          pitch: profileVoice?.pitch ?? 0,
+          pauseMs: profileVoice?.pauseMs ?? 0,
+        };
 
-        return { scene, composition, line, text, voiceModelId, voice, modelPath };
+        return { scene, composition, line, text, voiceModelId, voice, modelPath, voiceSettings };
       });
 
       const tempRoot = resolveStoragePath(options.storageRoot, voiceTempDirectory);
@@ -776,6 +774,9 @@ export function createProductionService(options: ProductionServiceOptions): Prod
           modelSelected: true,
           modelPath: prepared.modelPath,
           outputPath,
+          speed: prepared.voiceSettings.speed,
+          pitch: prepared.voiceSettings.pitch,
+          pauseMs: prepared.voiceSettings.pauseMs,
         });
 
         const imported = await options.importer.importAudio(

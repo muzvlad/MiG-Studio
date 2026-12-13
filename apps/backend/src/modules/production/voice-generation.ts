@@ -14,7 +14,7 @@
  * | `piper-cli` | отдельная программа `piper` и совместимая с ней модель |
  * | `sapi` | Windows и системный синтезатор речи (`System.Speech`) |
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { findPiper, findWorkspaceRoot } from '@mig-studio/media-core';
@@ -54,6 +54,24 @@ export interface VoiceGenerationRequest {
   readonly modelPath: string | null;
   /** Абсолютный путь файла результата. */
   readonly outputPath: string;
+  /**
+   * Скорость речи.
+   *
+   * Значение `1` — исходная скорость модели, `1.2` — на 20 % быстрее.
+   * Для Piper переводится в обратный `length_scale`; для SAPI — в шкалу
+   * `SpeechSynthesizer.Rate`.
+   */
+  readonly speed?: number;
+  /**
+   * Запрошенный сдвиг тона в полутонах.
+   *
+   * Piper и `System.Speech` не дают нативного управления высотой тона для
+   * выбранной одноязычной модели. Поле сохраняет намерение профиля, но не
+   * подменяет его имитацией: выбранный голос и его тембр не меняются.
+   */
+  readonly pitch?: number;
+  /** Пауза перед началом реплики, миллисекунды. */
+  readonly pauseMs?: number;
 }
 
 /** Результат генерации речи. */
@@ -373,6 +391,8 @@ export function createVoiceGenerationService(options: VoiceGenerationOptions = {
   /** Синтезирует речь и возвращает длительность результата. */
   async function generate(request: VoiceGenerationRequest): Promise<VoiceGenerationResult> {
     const provider = await selectProvider(request.modelSelected, request.modelPath);
+    const speed = clamp(request.speed ?? 1, 0.5, 2);
+    const pauseMs = Math.round(clamp(request.pauseMs ?? 0, 0, 10_000));
 
     if (provider === 'piper-python') {
       const python = resolvePythonCommand();
@@ -386,7 +406,18 @@ export function createVoiceGenerationService(options: VoiceGenerationOptions = {
         await runProcess(
           runner,
           python,
-          ['-m', 'piper', '--model', request.modelPath ?? '', '--output_file', request.outputPath],
+          [
+            '-m',
+            'piper',
+            '--model',
+            request.modelPath ?? '',
+            '--output_file',
+            request.outputPath,
+            '--length_scale',
+            String(1 / speed),
+            '--sentence_silence',
+            '0',
+          ],
           GENERATION_TIMEOUT_MS,
           `${request.text}\n`,
           PYTHON_UTF8_ENV,
@@ -405,14 +436,23 @@ export function createVoiceGenerationService(options: VoiceGenerationOptions = {
         await runProcess(
           runner,
           piper.path,
-          ['--model', request.modelPath ?? '', '--output_file', request.outputPath],
+          [
+            '--model',
+            request.modelPath ?? '',
+            '--output_file',
+            request.outputPath,
+            '--length_scale',
+            String(1 / speed),
+            '--sentence_silence',
+            '0',
+          ],
           GENERATION_TIMEOUT_MS,
           `${request.text}\n`,
         ),
         provider,
       );
     } else {
-      await runSapi(request);
+      await runSapi(request, speed);
     }
 
     if (!existsSync(request.outputPath)) {
@@ -421,6 +461,8 @@ export function createVoiceGenerationService(options: VoiceGenerationOptions = {
         details: { provider },
       });
     }
+
+    prependSilenceToWav(request.outputPath, pauseMs);
 
     const durationMs = await measureDurationMs(request.outputPath);
     if (durationMs <= 0) {
@@ -455,7 +497,7 @@ export function createVoiceGenerationService(options: VoiceGenerationOptions = {
   }
 
   /** Запускает системный синтезатор Windows. */
-  async function runSapi(request: VoiceGenerationRequest): Promise<void> {
+  async function runSapi(request: VoiceGenerationRequest, speed: number): Promise<void> {
     const script = [
       'Add-Type -AssemblyName System.Speech',
       // Текст приходит по stdin в UTF-8: без явной кодировки PowerShell
@@ -464,6 +506,7 @@ export function createVoiceGenerationService(options: VoiceGenerationOptions = {
       '$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer',
       '$name = $env:MIG_SAPI_VOICE',
       'if ($name) { $voice.SelectVoice($name) }',
+      '$voice.Rate = [int]$env:MIG_SAPI_RATE',
       '$voice.SetOutputToWaveFile($env:MIG_SAPI_OUTPUT)',
       '$text = [Console]::In.ReadToEnd()',
       '$voice.Speak($text)',
@@ -471,6 +514,7 @@ export function createVoiceGenerationService(options: VoiceGenerationOptions = {
     ].join('; ');
 
     const voiceName = selectSapiVoice(request.language);
+    const sapiRate = Math.round(clamp((speed - 1) * 10, -10, 10));
     const result = await runProcess(
       runner,
       'powershell.exe',
@@ -479,6 +523,7 @@ export function createVoiceGenerationService(options: VoiceGenerationOptions = {
       request.text,
       {
         MIG_SAPI_OUTPUT: request.outputPath,
+        MIG_SAPI_RATE: String(sapiRate),
         ...(voiceName === null ? {} : { MIG_SAPI_VOICE: voiceName }),
       },
     );
@@ -572,4 +617,91 @@ function selectSapiVoice(language: string): string | null {
     en: 'Microsoft Zira Desktop',
   };
   return known[prefix] ?? null;
+}
+
+/** Ограничивает число закрытым диапазоном. */
+function clamp(value: number, minimum: number, maximum: number): number {
+  if (!Number.isFinite(value)) {
+    return minimum;
+  }
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+/**
+ * Добавляет тишину перед репликой в PCM-WAV.
+ *
+ * Piper и SAPI пишут обычный PCM-WAV. Пауза добавляется в тот же контейнер,
+ * поэтому измеряемая backend'ом длительность включает её, а начало речи в
+ * сцене совпадает с началом фактической речи.
+ */
+function prependSilenceToWav(path: string, pauseMs: number): void {
+  if (pauseMs <= 0) {
+    return;
+  }
+
+  const buffer = readFileSync(path);
+  if (
+    buffer.length < 44 ||
+    buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+    buffer.toString('ascii', 8, 12) !== 'WAVE'
+  ) {
+    throw new DomainError('TTS_GENERATION_FAILED', {
+      message: 'Синтезатор создал некорректный WAV-файл.',
+      details: { reason: 'invalid_wav' },
+    });
+  }
+
+  let formatOffset = -1;
+  let formatSize = 0;
+  let dataOffset = -1;
+  let dataSize = 0;
+  let offset = 12;
+  while (offset + 8 <= buffer.length) {
+    const chunkId = buffer.toString('ascii', offset, offset + 4);
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const chunkDataOffset = offset + 8;
+    if (chunkId === 'fmt ') {
+      formatOffset = chunkDataOffset;
+      formatSize = chunkSize;
+    } else if (chunkId === 'data') {
+      dataOffset = chunkDataOffset;
+      dataSize = chunkSize;
+      break;
+    }
+    offset = chunkDataOffset + chunkSize + (chunkSize % 2);
+  }
+
+  if (formatOffset < 0 || formatSize < 16 || dataOffset < 0) {
+    throw new DomainError('TTS_GENERATION_FAILED', {
+      message: 'В WAV-файле отсутствуют обязательные блоки формата и данных.',
+      details: { reason: 'invalid_wav' },
+    });
+  }
+
+  const audioFormat = buffer.readUInt16LE(formatOffset);
+  const channels = buffer.readUInt16LE(formatOffset + 2);
+  const sampleRate = buffer.readUInt32LE(formatOffset + 4);
+  const bitsPerSample = buffer.readUInt16LE(formatOffset + 14);
+  if (audioFormat !== 1 || channels <= 0 || sampleRate <= 0 || bitsPerSample % 8 !== 0) {
+    throw new DomainError('TTS_GENERATION_FAILED', {
+      message: 'Пауза поддерживается только для PCM-WAV без сжатия.',
+      details: { reason: 'unsupported_wav_format' },
+    });
+  }
+
+  const bytesPerSample = bitsPerSample / 8;
+  const blockAlign = channels * bytesPerSample;
+  const silenceFrames = Math.round((sampleRate * pauseMs) / 1_000);
+  const silenceBytes = silenceFrames * blockAlign;
+  if (silenceBytes <= 0) {
+    return;
+  }
+
+  const output = Buffer.alloc(buffer.length + silenceBytes);
+  output.set(buffer.subarray(0, dataOffset), 0);
+  output.set(buffer.subarray(dataOffset, dataOffset + dataSize), dataOffset + silenceBytes);
+  output.set(buffer.subarray(dataOffset + dataSize), dataOffset + silenceBytes + dataSize);
+  output.writeUInt32LE(dataSize + silenceBytes, dataOffset - 4);
+  output.writeUInt32LE(output.length - 8, 4);
+  writeFileSync(path, output);
 }

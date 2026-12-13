@@ -41,6 +41,8 @@ export const animationKeyframeSchema = z.object({
   offsetY: z.number().finite().min(-4).max(4),
   /** Масштаб. */
   scale: z.number().finite().positive().max(20),
+  /** Прозрачность части: 1 — непрозрачная, 0 — полностью прозрачная. */
+  opacity: z.number().finite().min(0).max(1).default(1),
   /** Интерполяция до следующего ключевого кадра. */
   interpolation: z.enum(ANIMATION_INTERPOLATION_VALUES).default('linear'),
 });
@@ -51,16 +53,25 @@ export type AnimationKeyframe = z.infer<typeof animationKeyframeSchema>;
 /** Дорожка анимации: персонаж целиком или одна семантическая роль кости. */
 export const animationTrackSchema = z
   .object({
-    /** `character` — весь персонаж, `bone` — кость по роли. */
-    target: z.enum(['character', 'bone']),
+    /**
+     * `character` — весь персонаж, `bone` — кость по роли, `part` — часть по
+     * идентификатору.
+     */
+    target: z.enum(['character', 'bone', 'part']),
     /** Семантическая роль кости; обязательна для дорожки кости. */
     role: z.string().trim().min(1).max(40).optional(),
+    /** Идентификатор части; обязателен для дорожки части. */
+    partId: z.string().trim().min(1).max(120).optional(),
     /** Ключевые кадры дорожки по возрастанию времени. */
     keyframes: z.array(animationKeyframeSchema).min(1).max(256),
   })
   .refine((track) => track.target !== 'bone' || (track.role !== undefined && track.role !== ''), {
     message: 'Дорожка кости должна указывать роль.',
     path: ['role'],
+  })
+  .refine((track) => track.target !== 'part' || (track.partId !== undefined && track.partId !== ''), {
+    message: 'Дорожка части должна указывать идентификатор части.',
+    path: ['partId'],
   });
 
 /** Дорожка анимации. */
@@ -76,6 +87,22 @@ export const animationClipDocumentSchema = z.object({
   loop: z.boolean().default(false),
   /** Дорожки анимации. */
   tracks: z.array(animationTrackSchema).max(64),
+})
+.refine((document) => {
+  const partIds = new Set<string>();
+  for (const track of document.tracks) {
+    if (track.target === 'part') {
+      const partId = track.partId ?? '';
+      if (partId === '' || partIds.has(partId)) {
+        return false;
+      }
+      partIds.add(partId);
+    }
+  }
+  return true;
+}, {
+  message: 'Дорожки частей должны указывать уникальные идентификаторы частей.',
+  path: ['tracks'],
 });
 
 /** Документ анимационного клипа. */

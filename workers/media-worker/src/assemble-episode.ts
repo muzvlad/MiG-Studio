@@ -566,7 +566,7 @@ function runFfprobe(command: string, path: string): Record<string, unknown> {
   if (result.status !== 0) {
     throw new AssemblyFailure(
       'ASSEMBLY_FAILED',
-      `ffprobe не смог проверить собранный файл: ${String(result.stderr).trim().slice(-300)}`,
+      'ffprobe не смог проверить собранный файл.',
     );
   }
 
@@ -617,7 +617,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Результат запуска FFmpeg. */
 interface FfmpegResult {
   readonly code: number;
-  readonly stderr: string;
 }
 
 /** Запускает FFmpeg и ждёт завершения. */
@@ -629,7 +628,6 @@ async function runFfmpeg(command: string, plan: FfmpegPlan): Promise<void> {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
 
-    let stderr = '';
     let settled = false;
 
     const timer = setTimeout(() => {
@@ -641,12 +639,7 @@ async function runFfmpeg(command: string, plan: FfmpegPlan): Promise<void> {
       reject(new AssemblyFailure('ASSEMBLY_FAILED', 'FFmpeg не завершился вовремя.'));
     }, ASSEMBLY_TIMEOUT_MS);
 
-    child.stderr?.on('data', (chunk) => {
-      stderr += String(chunk);
-      if (stderr.length > 16_384) {
-        stderr = stderr.slice(-8_192);
-      }
-    });
+    child.stderr?.resume();
 
     child.on('error', (error) => {
       if (settled) {
@@ -668,14 +661,14 @@ async function runFfmpeg(command: string, plan: FfmpegPlan): Promise<void> {
       }
       settled = true;
       clearTimeout(timer);
-      resolvePromise({ code: code ?? -1, stderr });
+      resolvePromise({ code: code ?? -1 });
     });
   });
 
   if (result.code !== 0) {
     throw new AssemblyFailure(
       'ASSEMBLY_FAILED',
-      `FFmpeg завершился с кодом ${result.code}: ${result.stderr.trim().slice(-500)}`,
+      `FFmpeg завершился с кодом ${result.code}.`,
     );
   }
 }

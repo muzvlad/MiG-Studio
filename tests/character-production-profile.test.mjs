@@ -258,6 +258,30 @@ test('профиль персонажа: черновик принимает д�
   assert.equal(parseError(rejected).code, 'CHARACTER_PROFILE_VERSION_IMMUTABLE');
 });
 
+test('профиль персонажа: документ без поля прозрачности принимается с единичной прозрачностью', async (t) => {
+  const harness = await harnessFor(t);
+  const project = await createProject(harness);
+  const character = await createCharacter(harness, project.id);
+  const asset = await importImage(harness, project.id, 'torso.png');
+
+  const profile = await createVersion(harness, character.id);
+  const versionId = profile.versions[0].id;
+
+  const document = documentWithPart(asset.id);
+  delete document.parts[0].opacity;
+
+  const saved = await updateVersion(harness, character.id, versionId, document);
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.equal(saved.json().document.parts[0].opacity, 1, 'прозрачность старого документа по умолчанию');
+
+  const read = await inject(harness, {
+    method: 'GET',
+    url: `/api/v1/characters/${character.id}/production-profile`,
+  });
+  assert.equal(read.statusCode, 200);
+  assert.equal(read.json().versions[0].document.parts[0].opacity, 1, 'прозрачность сохранена в документе');
+});
+
 test('профиль персонажа: утверждение без частей отклоняется', async (t) => {
   const harness = await harnessFor(t);
   const project = await createProject(harness);

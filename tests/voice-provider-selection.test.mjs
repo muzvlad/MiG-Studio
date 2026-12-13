@@ -104,6 +104,60 @@ test('выбранная модель при недоступном Piper отк
   );
 });
 
+test('Piper получает скорость профиля, а пауза включается в длительность реплики', async (t) => {
+  const outputPath = join(tmpdir(), `mig-voice-test-speed-${Date.now()}.wav`);
+
+  const runner = createFakeRunner(({ command, args }) => {
+    if (command === 'fake-python' && args.includes('-m') && args.includes('piper')) {
+      const outputIndex = args.indexOf('--output_file');
+      const output = args[outputIndex + 1];
+      assert.ok(output !== undefined);
+      writeSilentWav(output, 1_000);
+    }
+    return {
+      code: 0,
+      signal: null,
+      stdout: '1',
+      stderr: '',
+      timedOut: false,
+      truncated: false,
+    };
+  });
+
+  const voice = productionModule.createVoiceGenerationService({
+    repoRoot,
+    runner,
+    pythonCommandResolver: () => 'fake-python',
+  });
+
+  t.after(() => {
+    rmSync(outputPath, { force: true });
+  });
+
+  const result = await voice.generate({
+    text: 'Привет, Гера!',
+    language: 'ru_RU',
+    modelSelected: true,
+    modelPath: 'C:/voices/hero/model.onnx',
+    outputPath,
+    speed: 1.2,
+    pitch: 0,
+    pauseMs: 250,
+  });
+
+  const synthesisCall = runner.calls.find(
+    (call) => call.command === 'fake-python' && call.args.includes('-m') && call.args.includes('piper'),
+  );
+  assert.ok(synthesisCall !== undefined, 'Piper запускается для выбранной модели');
+  const lengthScaleIndex = synthesisCall.args.indexOf('--length_scale');
+  assert.ok(lengthScaleIndex >= 0, 'скорость передаётся Piper');
+  assert.ok(
+    Math.abs(Number.parseFloat(synthesisCall.args[lengthScaleIndex + 1] ?? '') - 1 / 1.2) < 0.000001,
+    'length_scale обратен коэффициенту скорости',
+  );
+  assert.equal(result.durationMs, 1_250, 'пауза входит в измеренную длительность реплики');
+});
+
 test('при явном выборе «любой голос» синтез идёт через системный синтезатор', async (t) => {
   const outputPath = join(tmpdir(), `mig-voice-test-sapi-${Date.now()}.wav`);
 

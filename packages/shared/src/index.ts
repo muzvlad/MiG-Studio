@@ -102,6 +102,7 @@ export type {
 
 export {
   applyCharacterTransform,
+  applyPartAnimationOpacity,
   blendAnimationStates,
   buildAnimationPose,
   buildRoleByBone,

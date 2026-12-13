@@ -44,13 +44,15 @@ export function fillImage(image: RgbaImage, color: RgbaColor): void {
  * Рисует изображение с прозрачностью поверх другого.
  *
  * Прямое копирование без поворота и масштаба: пиксели переносятся как есть,
- * смешивание выполняется по альфа-каналу источника.
+ * смешивание выполняется по альфа-каналу источника. `opacity` умножает альфу
+ * источника: 0 не трогает кадр, 1 не меняет поведение.
  */
 export function drawImage(
   target: RgbaImage,
   source: RgbaImage,
   offsetX: number,
   offsetY: number,
+  opacity: number = 1,
 ): void {
   const startX = Math.round(offsetX);
   const startY = Math.round(offsetY);
@@ -69,15 +71,16 @@ export function drawImage(
 
       const sourceOffset = (row * source.width + column) * 4;
       const alpha = source.data[sourceOffset + 3] ?? 0;
-      if (alpha === 0) {
+      const effectiveAlpha = Math.round(alpha * opacity);
+      if (effectiveAlpha === 0) {
         continue;
       }
-      if (alpha === 255) {
+      if (effectiveAlpha === 255) {
         source.data.copy(target.data, (targetY * target.width + targetX) * 4, sourceOffset, sourceOffset + 4);
         continue;
       }
 
-      blendPixel(target, targetX, targetY, source.data, sourceOffset, alpha);
+      blendPixel(target, targetX, targetY, source.data, sourceOffset, effectiveAlpha);
     }
   }
 }
@@ -98,6 +101,7 @@ export function drawImageTransformed(
   pivotY: number,
   angleDegrees: number,
   factor: number,
+  opacity: number = 1,
 ): void {
   const radians = (angleDegrees * Math.PI) / 180;
   const cos = Math.cos(radians);
@@ -154,7 +158,7 @@ export function drawImageTransformed(
         continue;
       }
 
-      sampleBilinear(source, localX - 0.5, localY - 0.5, target, targetX, targetY);
+      sampleBilinear(source, localX - 0.5, localY - 0.5, target, targetX, targetY, opacity);
     }
   }
 }
@@ -181,7 +185,7 @@ export function scaleImage(source: RgbaImage, width: number, height: number): Rg
     const sourceY = (row + 0.5) * scaleY - 0.5;
     for (let column = 0; column < targetWidth; column += 1) {
       const sourceX = (column + 0.5) * scaleX - 0.5;
-      sampleBilinear(source, sourceX, sourceY, target, column, row);
+      sampleBilinear(source, sourceX, sourceY, target, column, row, 1);
     }
   }
 
@@ -220,10 +224,11 @@ function blendPixel(
 }
 
 /**
- * Билинейная выборка пикселя с premultiplied-альфой.
+ * Билинейная выборка пикселя с premultiplied-альфой и прозрачностью части.
  *
  * Интерполяция считается в premultiplied-виде: так полупрозрачные края не
- * темнеют при смешивании с фоном.
+ * темнеют при смешивании с фоном. `opacity` умножает интерполированную альфу:
+ * 0 не трогает кадра, 1 не меняет поведения, без ореолов и непрозрачных остатков.
  */
 function sampleBilinear(
   source: RgbaImage,
@@ -232,6 +237,7 @@ function sampleBilinear(
   target: RgbaImage,
   targetX: number,
   targetY: number,
+  opacity: number,
 ): void {
   const x0 = Math.floor(sourceX);
   const y0 = Math.floor(sourceY);
@@ -263,6 +269,11 @@ function sampleBilinear(
     return;
   }
 
+  const effectiveAlpha = Math.round(alpha * opacity);
+  if (effectiveAlpha <= 0) {
+    return;
+  }
+
   const red =
     source.data[offset00]! * alpha00 * (1 - fractionX) * (1 - fractionY) +
     source.data[offset10]! * alpha10 * fractionX * (1 - fractionY) +
@@ -280,7 +291,7 @@ function sampleBilinear(
     source.data[offset11 + 2]! * alpha11 * fractionX * fractionY;
 
   const targetOffset = (targetY * target.width + targetX) * 4;
-  const weight = alpha / 255;
+  const weight = effectiveAlpha / 255;
   const inverse = 1 - weight;
 
   target.data[targetOffset] = Math.round((red / alpha) * weight + target.data[targetOffset]! * inverse);
@@ -290,5 +301,7 @@ function sampleBilinear(
   target.data[targetOffset + 2] = Math.round(
     (blue / alpha) * weight + target.data[targetOffset + 2]! * inverse,
   );
-  target.data[targetOffset + 3] = Math.round(alpha + target.data[targetOffset + 3]! * inverse);
+  target.data[targetOffset + 3] = Math.round(
+    effectiveAlpha + target.data[targetOffset + 3]! * inverse,
+  );
 }

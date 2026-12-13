@@ -631,3 +631,201 @@ test('TC-24-11: клипы по умолчанию подставляются п
   assert.equal(layer.character.segments[0].endMs, 30_000);
   assert.equal(layer.character.partPaths.length, 2, 'части персонажа указаны с путями к материалам');
 });
+
+test('дорожка части без идентификатора части отклоняется', async (t) => {
+  const harness = await harnessFor(t);
+  const project = await createProject(harness);
+
+  const invalid = clipDocument({
+    tracks: [
+      {
+        target: 'part',
+        keyframes: [
+          {
+            timeMs: 0,
+            rotation: 0,
+            offsetX: 0,
+            offsetY: 0,
+            scale: 1,
+            opacity: 1,
+            interpolation: 'linear',
+          },
+        ],
+      },
+    ],
+  });
+
+  const response = await inject(harness, {
+    method: 'POST',
+    url: `/api/v1/projects/${project.id}/animation-clips`,
+    headers: MUTATION_HEADERS,
+    payload: { name: 'без части', category: 'gesture', document: invalid },
+  });
+
+  assert.equal(response.statusCode, 422, response.body);
+  assert.equal(parseError(response).code, 'DOMAIN_VALIDATION_FAILED');
+});
+
+test('повторяющийся идентификатор части в клипе отклоняется', async (t) => {
+  const harness = await harnessFor(t);
+  const project = await createProject(harness);
+
+  const duplicate = clipDocument({
+    tracks: [
+      {
+        target: 'part',
+        partId: 'hand',
+        keyframes: [
+          {
+            timeMs: 0,
+            rotation: 0,
+            offsetX: 0,
+            offsetY: 0,
+            scale: 1,
+            opacity: 1,
+            interpolation: 'linear',
+          },
+        ],
+      },
+      {
+        target: 'part',
+        partId: 'hand',
+        keyframes: [
+          {
+            timeMs: 0,
+            rotation: 0,
+            offsetX: 0,
+            offsetY: 0,
+            scale: 1,
+            opacity: 0,
+            interpolation: 'linear',
+          },
+        ],
+      },
+    ],
+  });
+
+  const response = await inject(harness, {
+    method: 'POST',
+    url: `/api/v1/projects/${project.id}/animation-clips`,
+    headers: MUTATION_HEADERS,
+    payload: { name: 'дубль части', category: 'gesture', document: duplicate },
+  });
+
+  assert.equal(response.statusCode, 422, response.body);
+  assert.equal(parseError(response).code, 'DOMAIN_VALIDATION_FAILED');
+});
+
+test('прозрачность ключевого кадра вне диапазона отклоняется', async (t) => {
+  const harness = await harnessFor(t);
+  const project = await createProject(harness);
+
+  const beyond = clipDocument({
+    tracks: [
+      {
+        target: 'part',
+        partId: 'hand',
+        keyframes: [
+          {
+            timeMs: 0,
+            rotation: 0,
+            offsetX: 0,
+            offsetY: 0,
+            scale: 1,
+            opacity: 1.5,
+            interpolation: 'linear',
+          },
+        ],
+      },
+    ],
+  });
+
+  const response = await inject(harness, {
+    method: 'POST',
+    url: `/api/v1/projects/${project.id}/animation-clips`,
+    headers: MUTATION_HEADERS,
+    payload: { name: 'прозрачность вне диапазона', category: 'gesture', document: beyond },
+  });
+
+  assert.equal(response.statusCode, 422, response.body);
+  assert.equal(parseError(response).code, 'DOMAIN_VALIDATION_FAILED');
+});
+
+test('клип с неизвестной частью несовместим с профилем персонажа', async (t) => {
+  const harness = await harnessFor(t);
+  const project = await createProject(harness);
+  const character = await createCharacter(harness, project.id);
+  const scene = await createEpisodeAndScene(harness, project.id);
+  await linkCharacter(harness, scene.id, character.id);
+  await approveProfileForScene(harness, project.id, character.id, scene.id, {
+    body: 'root',
+    arm_r: 'arm',
+  });
+
+  const clip = await createClip(
+    harness,
+    project.id,
+    'затенение кисти',
+    'gesture',
+    clipDocument({
+      tracks: [
+        {
+          target: 'part',
+          partId: 'missing',
+          keyframes: [
+            {
+              timeMs: 0,
+              rotation: 0,
+              offsetX: 0,
+              offsetY: 0,
+              scale: 1,
+              opacity: 0,
+              interpolation: 'linear',
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  await submitClip(harness, project.id, clip.id);
+  await approveClip(harness, project.id, clip.id);
+
+  const response = await inject(harness, {
+    method: 'PUT',
+    url: `/api/v1/scenes/${scene.id}/composition`,
+    headers: MUTATION_HEADERS,
+    payload: {
+      layers: [
+        {
+          id: '55555555-5555-4555-8555-555555555555',
+          kind: 'character',
+          name: 'Мирон',
+          assetId: null,
+          canonicalVersionId: null,
+          characterId: character.id,
+          positionX: 0.5,
+          positionY: 0.7,
+          scale: 0.6,
+          zIndex: 1,
+          animation: 'idle',
+          startMs: 0,
+          endMs: null,
+          clips: [
+            {
+              id: '66666666-6666-4666-8666-666666666666',
+              clipId: clip.id,
+              startMs: 0,
+              endMs: 2000,
+              speed: 1,
+              transitionMs: 0,
+            },
+          ],
+        },
+      ],
+      dialogue: [],
+    },
+  });
+
+  assert.equal(response.statusCode, 422, response.body);
+  assert.equal(parseError(response).code, 'SCENE_COMPOSITION_INVALID');
+});

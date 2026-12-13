@@ -1,0 +1,76 @@
+{
+  "projectId": "6d9b0f1e-0000-4000-8000-000000000001",
+  "sceneId": "b8eb2937-3f27-4b29-8fa0-aa4293bfd706",
+  "outputProfileId": "cba58d5a-6362-412b-9327-f0f7d7b4afca",
+  "jobId": "70f4a47a-223d-4c47-b837-ddcec5867ff5",
+  "sourceReference": {
+    "path": "docs/references/miron-gera-reference.jpg",
+    "sha256": "b0aca99f53864ae7d8046f5ec18984dd24fa0960fba2d0f4ef7eeaa9dc144a54",
+    "sizeBytes": 290406
+  },
+  "profiles": {
+    "miron": "acd20053-88c6-4180-909f-044c4354ea18",
+    "gera": "eb71aaaf-5e1c-4e7b-a283-7ddc904c2c70"
+  },
+  "voices": {
+    "miron": "faf727ec-d6cd-4ef4-821c-54fd91eba5d2",
+    "gera": "965d8d78-f0d5-4f86-a50e-9eef029cb267"
+  },
+  "clips": {
+    "idle": "905ffd76-39fd-4190-8d6b-377f9ab14394",
+    "wave": "27ebcff8-a872-4f7a-867a-261ba2d4c633",
+    "headTurn": "f2ab78ae-db00-4a83-8818-1980e316a07a",
+    "blink": "ba06076d-584b-4ac5-b093-134189bb3ad3",
+    "talkMironGreeting": "e860c844-0471-42f5-afc8-4f53327df220",
+    "talkGeraGreeting": "050594bd-50e4-454c-baf4-83aa899bf813",
+    "talkQuestion": "fb42097f-5120-4acb-97c9-2da8972323a2",
+    "talkHappy": "d4c7b934-03de-4467-be19-3130e29daeaf"
+  },
+  "dialogue": [
+    {
+      "id": "3440ddfd-fc90-4ce5-b3ac-6241d6175599",
+      "characterId": "082a0649-4077-4d37-92be-e37ce10c0999",
+      "text": "Привет, Гера!",
+      "startMs": 3000,
+      "durationMs": 1223,
+      "speechStartMs": 310,
+      "speechEndMs": 1060,
+      "audioAssetId": "0abd0b3c-e0c2-4cd0-bb50-681ee47ed0aa"
+    },
+    {
+      "id": "bb21abaf-15d6-47de-ac3e-e67a9aa366ba",
+      "characterId": "8c2edb6e-0693-4edf-ba02-3eb8e422b1c4",
+      "text": "Привет, Мирон!",
+      "startMs": 4923,
+      "durationMs": 1896,
+      "speechStartMs": 300,
+      "speechEndMs": 1650,
+      "audioAssetId": "8659dc90-6f6e-47f0-89b3-3729540909e2"
+    },
+    {
+      "id": "d59f7461-95dd-47eb-b0c0-67335b8e8b5a",
+      "characterId": "082a0649-4077-4d37-92be-e37ce10c0999",
+      "text": "Как дела?",
+      "startMs": 7719,
+      "durationMs": 1084,
+      "speechStartMs": 290,
+      "speechEndMs": 900,
+      "audioAssetId": "e4b60364-1eb1-42c3-ac1e-b43c30b97532"
+    },
+    {
+      "id": "f50affab-b3c0-44d0-9178-1a4ae82f7f52",
+      "characterId": "8c2edb6e-0693-4edf-ba02-3eb8e422b1c4",
+      "text": "У меня всё хорошо!",
+      "startMs": 9503,
+      "durationMs": 1792,
+      "speechStartMs": 320,
+      "speechEndMs": 1590,
+      "audioAssetId": "a5024e2f-77d0-40d4-833e-90ec6ec2f042"
+    }
+  ],
+  "output": {
+    "renderedPath": "renders/70f4a47a-223d-4c47-b837-ddcec5867ff5/scene.mp4",
+    "deliverablePath": "docs/art/characters/miron-gera/deliverables/miron-gera-fragment.mp4",
+    "sizeBytes": 1063061
+  }
+}

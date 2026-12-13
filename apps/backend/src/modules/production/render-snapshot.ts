@@ -27,7 +27,7 @@ import { resolveDefaultAnimationSegments, type AnimationClipCategory } from '@mi
 import { readWavDurationMs } from '../../infrastructure/media-duration.js';
 import { DomainError } from '../domain-error.js';
 import {
-  findUnsupportedClipRoles,
+  assertAnimationClipFitsProfile,
   parseAnimationClipDocument,
   parseCharacterProfileDocument,
 } from './animation-resolution.js';
@@ -486,7 +486,7 @@ function resolveCharacterSegments(
       }
 
       const clipDocument = parseAnimationClipDocument(clip.documentJson);
-      assertClipFitsProfile(layer.id, document, clipDocument, segment.clipId);
+      assertAnimationClipFitsProfile(layer.id, document, clipDocument, segment.clipId);
 
       return {
         clipId: segment.clipId,
@@ -532,7 +532,7 @@ function resolveCharacterSegments(
         details: { layerId: layer.id, clipId: segment.clipId, reason: 'clip_not_found' },
       });
     }
-    assertClipFitsProfile(layer.id, document, clipDocument, segment.clipId);
+    assertAnimationClipFitsProfile(layer.id, document, clipDocument, segment.clipId);
 
     return {
       clipId: segment.clipId,
@@ -543,22 +543,6 @@ function resolveCharacterSegments(
       transitionMs: segment.transitionMs,
     };
   });
-}
-
-/** Проверяет, что клип применим к профилю персонажа. */
-function assertClipFitsProfile(
-  layerId: string,
-  profile: CharacterProfileDocument,
-  clip: AnimationClipDocument,
-  clipId: string,
-): void {
-  const unsupported = findUnsupportedClipRoles(profile, clip);
-  if (unsupported.length > 0) {
-    throw new DomainError('SCENE_COMPOSITION_INVALID', {
-      message: 'У персонажа нет ролей костей, которые использует клип.',
-      details: { layerId, clipId, roles: unsupported, reason: 'clip_roles_unsupported' },
-    });
-  }
 }
 
 /**

@@ -11,12 +11,16 @@
  */
 import { existsSync, statSync } from 'node:fs';
 
-import type { PreflightFinding, SceneComposition } from '@mig-studio/contracts';
+import type {
+  CharacterProfileDocument,
+  PreflightFinding,
+  SceneComposition,
+} from '@mig-studio/contracts';
 import type { TransactionClient } from '@mig-studio/database';
 import { resolveStoragePath } from '@mig-studio/media-core';
 
 import {
-  findUnsupportedClipRoles,
+  inspectAnimationClipProfileCompatibility,
   parseAnimationClipDocument,
   parseCharacterProfileDocument,
 } from './animation-resolution.js';
@@ -228,7 +232,7 @@ function inspectLayer(
 function inspectClips(
   input: SceneFrameInspection,
   layer: SceneComposition['layers'][number],
-  document: Parameters<typeof findUnsupportedClipRoles>[0],
+  document: CharacterProfileDocument,
   add: FindingWriter,
 ): void {
   const clips = input.animationClips;
@@ -268,13 +272,25 @@ function inspectClips(
 
     try {
       const clipDocument = parseAnimationClipDocument(clip.documentJson);
-      const unsupported = findUnsupportedClipRoles(document, clipDocument);
-      if (unsupported.length > 0) {
+      const compatibility = inspectAnimationClipProfileCompatibility(
+        document,
+        clipDocument,
+      );
+      if (compatibility.unsupportedRoles.length > 0) {
         add(
           'PREFLIGHT_CLIP_INVALID',
           'error',
           layer.id,
-          `Клип использует роли костей, которых нет в профиле: ${unsupported.join(', ')}.`,
+          `Клип использует роли костей, которых нет в профиле: ${compatibility.unsupportedRoles.join(', ')}.`,
+        );
+      }
+      const unsupportedParts = compatibility.unsupportedParts;
+      if (unsupportedParts.length > 0) {
+        add(
+          'PREFLIGHT_CLIP_INVALID',
+          'error',
+          layer.id,
+          `Клип использует части, которых нет в профиле персонажа: ${unsupportedParts.join(', ')}.`,
         );
       }
     } catch {

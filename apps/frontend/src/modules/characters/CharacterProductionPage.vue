@@ -240,6 +240,7 @@ function addPart(): void {
         rotation: 0,
         scale: 1,
         zIndex: document.parts.length + 1,
+        opacity: 1,
       },
     ],
   };

@@ -39,16 +39,20 @@ export interface AnimationKeyframe {
   readonly offsetY: number;
   /** Масштаб. */
   readonly scale: number;
+  /** Прозрачность части: 1 — непрозрачная, 0 — полностью прозрачная. */
+  readonly opacity: number;
   /** Интерполяция до следующего ключевого кадра. */
   readonly interpolation: AnimationInterpolation;
 }
 
-/** Дорожка анимации: персонаж целиком или одна семантическая роль кости. */
+/** Дорожка анимации: персонаж целиком, одна семантическая роль кости или одна часть. */
 export interface AnimationTrack {
-  /** `character` — весь персонаж, `bone` — кость по роли. */
-  readonly target: 'character' | 'bone';
+  /** `character` — весь персонаж, `bone` — кость по роли, `part` — часть по идентификатору. */
+  readonly target: 'character' | 'bone' | 'part';
   /** Семантическая роль кости; обязательна для дорожки кости. */
   readonly role?: string | undefined;
+  /** Идентификатор части; обязателен для дорожки части. */
+  readonly partId?: string | undefined;
   /** Ключевые кадры дорожки по возрастанию времени. */
   readonly keyframes: readonly AnimationKeyframe[];
 }
@@ -83,6 +87,8 @@ export interface AnimationState {
   readonly character: AnimationTransform;
   /** Преобразования костей по семантическим ролям. */
   readonly bones: ReadonlyMap<string, AnimationTransform>;
+  /** Прозрачность частей по идентификатору части. */
+  readonly parts: ReadonlyMap<string, number>;
 }
 
 /** Сегмент воспроизведения клипа в сцене. */
@@ -109,7 +115,7 @@ export const NEUTRAL_ANIMATION_TRANSFORM: AnimationTransform = {
 
 /** Пустое состояние анимации. */
 export function createEmptyAnimationState(): AnimationState {
-  return { character: NEUTRAL_ANIMATION_TRANSFORM, bones: new Map() };
+  return { character: NEUTRAL_ANIMATION_TRANSFORM, bones: new Map(), parts: new Map() };
 }
 
 /**
@@ -128,8 +134,20 @@ export function evaluateAnimationClip(
 
   let character: AnimationTransform = NEUTRAL_ANIMATION_TRANSFORM;
   const bones = new Map<string, AnimationTransform>();
+  const parts = new Map<string, number>();
 
   for (const track of clip.tracks) {
+    if (track.target === 'part') {
+      if (track.partId === undefined || track.partId === '') {
+        continue;
+      }
+      const opacity = evaluatePartOpacity(track, clipTime);
+      if (opacity !== null) {
+        parts.set(track.partId, opacity);
+      }
+      continue;
+    }
+
     const transform = evaluateTrack(track, clipTime);
     if (transform === null) {
       continue;
@@ -145,7 +163,7 @@ export function evaluateAnimationClip(
     }
   }
 
-  return { character, bones };
+  return { character, bones, parts };
 }
 
 /**
@@ -174,9 +192,25 @@ export function blendAnimationStates(
     }
   }
 
+  const parts = new Map<string, number>();
+
+  for (const [partId, opacity] of to.parts) {
+    const source = from.parts.get(partId);
+    parts.set(partId, source === undefined ? opacity : blendOpacity(source, opacity, t));
+  }
+  // Прозрачности частей, которых нет в следующем состоянии, остаются из
+  // предыдущего: клип может не трогать часть, и она не должна дёрнуться в
+  // момент перехода.
+  for (const [partId, opacity] of from.parts) {
+    if (!parts.has(partId)) {
+      parts.set(partId, opacity);
+    }
+  }
+
   return {
     character: blendTransforms(from.character, to.character, t),
     bones,
+    parts,
   };
 }
 
@@ -194,6 +228,11 @@ function blendTransforms(
   };
 }
 
+/** Смешивает две прозрачности частей. */
+function blendOpacity(from: number, to: number, ratio: number): number {
+  return from + (to - from) * ratio;
+}
+
 /** Приводит время к диапазону клипа. */
 function normalizeClipTime(clip: AnimationClipDocument, timeMs: number): number {
   if (!Number.isFinite(timeMs) || timeMs <= 0) {
@@ -206,23 +245,33 @@ function normalizeClipTime(clip: AnimationClipDocument, timeMs: number): number 
   return Math.min(timeMs, clip.durationMs);
 }
 
-/** Считает преобразование дорожки в момент времени. */
-function evaluateTrack(track: AnimationTrack, timeMs: number): AnimationTransform | null {
-  const keyframes = track.keyframes;
+/**
+ * Считает скалярное значение дорожки в момент времени.
+ *
+ * Возвращает `null`, если ключевых кадров нет. Границы клипа держат первое и
+ * последнее значения; между соседними кадрами — линейная или ступенчатая
+ * интерполяция по режиму левого кадра: так автор клипа видит привычную
+ * последовательность «от этого кадра к следующему».
+ */
+function evaluateScalarTrack(
+  keyframes: readonly AnimationKeyframe[],
+  timeMs: number,
+  valueOf: (keyframe: AnimationKeyframe) => number,
+): number | null {
   const first = keyframes[0];
   if (first === undefined) {
     return null;
   }
   if (keyframes.length === 1 || timeMs <= first.timeMs) {
-    return toTransform(first);
+    return valueOf(first);
   }
 
   const last = keyframes[keyframes.length - 1];
   if (last === undefined) {
-    return toTransform(first);
+    return valueOf(first);
   }
   if (timeMs >= last.timeMs) {
-    return toTransform(last);
+    return valueOf(last);
   }
 
   for (let index = 0; index < keyframes.length - 1; index += 1) {
@@ -236,30 +285,43 @@ function evaluateTrack(track: AnimationTrack, timeMs: number): AnimationTransfor
     }
 
     if (left.interpolation === 'step') {
-      return toTransform(left);
+      return valueOf(left);
     }
 
     const span = right.timeMs - left.timeMs;
     const ratio = span <= 0 ? 0 : (timeMs - left.timeMs) / span;
-    return {
-      rotation: left.rotation + (right.rotation - left.rotation) * ratio,
-      offsetX: left.offsetX + (right.offsetX - left.offsetX) * ratio,
-      offsetY: left.offsetY + (right.offsetY - left.offsetY) * ratio,
-      scale: left.scale + (right.scale - left.scale) * ratio,
-    };
+    return valueOf(left) + (valueOf(right) - valueOf(left)) * ratio;
   }
 
-  return toTransform(last);
+  return valueOf(last);
 }
 
-/** Преобразует ключевой кадр в преобразование. */
-function toTransform(keyframe: AnimationKeyframe): AnimationTransform {
-  return {
-    rotation: keyframe.rotation,
-    offsetX: keyframe.offsetX,
-    offsetY: keyframe.offsetY,
-    scale: keyframe.scale,
-  };
+/** Считает преобразование дорожки в момент времени. */
+function evaluateTrack(track: AnimationTrack, timeMs: number): AnimationTransform | null {
+  const keyframes = track.keyframes;
+  const rotation = evaluateScalarTrack(keyframes, timeMs, (keyframe) => keyframe.rotation);
+  const offsetX = evaluateScalarTrack(keyframes, timeMs, (keyframe) => keyframe.offsetX);
+  const offsetY = evaluateScalarTrack(keyframes, timeMs, (keyframe) => keyframe.offsetY);
+  const scale = evaluateScalarTrack(keyframes, timeMs, (keyframe) => keyframe.scale);
+  if (rotation === null || offsetX === null || offsetY === null || scale === null) {
+    return null;
+  }
+  return { rotation, offsetX, offsetY, scale };
+}
+
+/** Считает прозрачность части дорожки в момент времени. */
+function evaluatePartOpacity(track: AnimationTrack, timeMs: number): number | null {
+  const opacity = evaluateScalarTrack(
+    track.keyframes,
+    timeMs,
+    (keyframe) => keyframe.opacity ?? 1,
+  );
+  if (opacity === null) {
+    return null;
+  }
+  // Значения ключевых кадров лежат в 0…1, линейная интерполяция не выходит за
+  // диапазон: ограничение страхует от постороннего кода.
+  return Math.min(1, Math.max(0, opacity));
 }
 
 /**
@@ -344,6 +406,29 @@ export function applyCharacterTransform(
   }
 
   return { bones, parts };
+}
+
+/**
+ * Накладывает анимированную прозрачность частей на состояние рига.
+ *
+ * Эффективная прозрачность части — её прозрачность из профиля, умноженная на
+ * анимированную: клип может затемнить часть, не меняя документа профиля.
+ * Части без анимации оставляют прозрачность профиля. Один и тот же код работает
+ * в предпросмотре браузера, сборке кадра worker'а и проверках backend'а.
+ */
+export function applyPartAnimationOpacity(
+  rigState: CharacterProfileRigState,
+  partOpacity: ReadonlyMap<string, number>,
+): CharacterProfileRigState {
+  const parts = new Map<string, CharacterProfilePartState>();
+  for (const [id, part] of rigState.parts) {
+    const animated = partOpacity.get(id);
+    parts.set(id, {
+      ...part,
+      opacity: animated === undefined ? part.opacity : part.opacity * animated,
+    });
+  }
+  return { bones: rigState.bones, parts };
 }
 
 /**

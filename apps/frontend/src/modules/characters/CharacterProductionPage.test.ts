@@ -45,6 +45,7 @@ function document() {
         rotation: 0,
         scale: 1,
         zIndex: 1,
+        opacity: 1,
       },
     ],
     poses: [],

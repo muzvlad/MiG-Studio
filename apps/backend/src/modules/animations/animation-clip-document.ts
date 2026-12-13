@@ -43,6 +43,7 @@ export function validateAnimationClipDocument(
   }
 
   const roles = new Set<string>();
+  const partIds = new Set<string>();
   let characterTracks = 0;
 
   document.tracks.forEach((track, index) => {
@@ -76,6 +77,20 @@ export function validateAnimationClipDocument(
         });
       } else {
         roles.add(role);
+      }
+    }
+
+    if (track.target === 'part') {
+      const partId = track.partId ?? '';
+      if (partId === '') {
+        issues.push({ path: `${path}.partId`, message: 'Дорожка части должна указывать идентификатор части.' });
+      } else if (partIds.has(partId)) {
+        issues.push({
+          path: `${path}.partId`,
+          message: 'Идентификатор части не может встречаться в клипе дважды.',
+        });
+      } else {
+        partIds.add(partId);
       }
     }
 
@@ -117,6 +132,13 @@ export function validateAnimationClipDocument(
         issues.push({
           path: `${keyframePath}.scale`,
           message: 'Масштаб ключевого кадра должен быть положительным.',
+        });
+      }
+
+      if (keyframe.opacity < 0 || keyframe.opacity > 1) {
+        issues.push({
+          path: `${keyframePath}.opacity`,
+          message: 'Прозрачность ключевого кадра должна быть в диапазоне 0…1.',
         });
       }
 

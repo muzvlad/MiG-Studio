@@ -48,6 +48,8 @@ export interface CharacterProfilePart {
   readonly rotation: number;
   /** Масштаб части. */
   readonly scale: number;
+  /** Прозрачность части: 1 — непрозрачная, 0 — полностью прозрачная. */
+  readonly opacity: number;
   /** Порядок наложения: больше — ближе к зрителю. */
   readonly zIndex: number;
 }
@@ -139,6 +141,8 @@ export interface CharacterProfilePartState {
   readonly angle: number;
   /** Масштаб части. */
   readonly scale: number;
+  /** Эффективная прозрачность части: 1 — непрозрачная, 0 — полностью прозрачная. */
+  readonly opacity: number;
   /** Порядок наложения. */
   readonly zIndex: number;
   /** Опорная точка части, доля размера изображения. */
@@ -266,6 +270,7 @@ function computePartState(
       y: part.offsetY,
       angle: part.rotation,
       scale: part.scale,
+      opacity: part.opacity ?? 1,
       zIndex: part.zIndex,
       pivotX: part.pivotX,
       pivotY: part.pivotY,
@@ -284,6 +289,7 @@ function computePartState(
     y: boneState.y + (offsetX * sin + offsetY * cos),
     angle: boneState.angle + part.rotation,
     scale: boneState.scale * part.scale,
+    opacity: part.opacity ?? 1,
     zIndex: part.zIndex,
     pivotX: part.pivotX,
     pivotY: part.pivotY,
