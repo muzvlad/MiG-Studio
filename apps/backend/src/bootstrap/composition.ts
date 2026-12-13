@@ -525,7 +525,7 @@ export function createBackendComposition(
   // инструментов ленивая: статус обновляется по явной команде и при старте
   // (§10.6), а запросы API не запускают процессы.
   const voiceGeneration =
-    options.voiceGeneration ?? createVoiceGenerationService({ repoRoot: process.cwd() });
+    options.voiceGeneration ?? createVoiceGenerationService({});
   const ffmpegAvailability =
     options.ffmpegAvailability ??
     createFfmpegAvailability({
