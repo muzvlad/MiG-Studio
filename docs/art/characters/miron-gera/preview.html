@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Мирон и Гера — итоговые материалы</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #141821;
+        --panel: #1c222d;
+        --line: #2b3442;
+        --text: #e7ebf2;
+        --muted: #9aa6b8;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 32px;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+      }
+      h1 { margin: 0 0 4px; font-size: 26px; }
+      h2 { margin: 0 0 12px; font-size: 19px; }
+      p.lead { margin: 0 0 28px; color: var(--muted); }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 20px;
+        margin-bottom: 20px;
+      }
+      video { width: 100%; border-radius: 8px; background: #000; }
+      img.sheet { width: 100%; border-radius: 8px; display: block; }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: #171c25;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px;
+      }
+      .card h3 { margin: 0 0 4px; font-size: 15px; }
+      .card p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+      audio { width: 100%; }
+      code {
+        font-family: "Cascadia Mono", Consolas, monospace;
+        font-size: 12.5px;
+        color: #b9c6da;
+        word-break: break-all;
+      }
+      table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+      th, td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--line);
+        font-size: 14px;
+      }
+      th { color: var(--muted); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <h1>Мирон и Гера — итоговые материалы</h1>
+    <p class="lead">
+      Задача рендера <code>70f4a47a-223d-4c47-b837-ddcec5867ff5</code>. Все файлы лежат в
+      <code>docs/art/characters/miron-gera/</code> и являются производными от референса
+      <code>docs/references/miron-gera-reference.jpg</code>.
+    </p>
+
+    <section>
+      <h2>Итоговый фрагмент — 18 секунд</h2>
+      <video controls preload="metadata" poster="deliverables/miron-gera-contact-sheet.jpg">
+        <source src="deliverables/miron-gera-fragment.mp4" type="video/mp4" />
+      </video>
+      <p>
+        <code>docs/art/characters/miron-gera/deliverables/miron-gera-fragment.mp4</code><br />
+        1920×1080, 24 fps, H.264/yuv420p + AAC, SHA-256
+        <code>9BC826808490552747DFF8C4EC39055C01333ED0A183890EF378E86DC973FD22</code>
+      </p>
+    </section>
+
+    <section>
+      <h2>Образец анимации — 0–6 секунд</h2>
+      <video controls preload="metadata">
+        <source src="deliverables/miron-gera-animation-sample.mp4" type="video/mp4" />
+      </video>
+      <p>
+        <code>docs/art/characters/miron-gera/deliverables/miron-gera-animation-sample.mp4</code> —
+        жест, моргание Мирона и первые две реплики.
+      </p>
+    </section>
+
+    <section>
+      <h2>Contact sheet — восемь контрольных кадров</h2>
+      <img
+        class="sheet"
+        src="deliverables/miron-gera-contact-sheet.jpg"
+        alt="Контрольные кадры итогового фрагмента"
+      />
+      <p>
+        <code>docs/art/characters/miron-gera/deliverables/miron-gera-contact-sheet.jpg</code> — 1980×648:
+        начало жеста, приветствие, обе пары реплик, радость Геры и финал.
+      </p>
+    </section>
+
+    <section>
+      <h2>Голоса — отдельные файлы</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Мирон — трек голоса</h3>
+          <p>
+            Piper <code>ru_RU-dmitri-medium</code>, 9.053 с, речь 3.357…4.007 и 8.056…8.568 —
+            те же тайминги, что и в ролике.
+          </p>
+          <audio controls preload="none" src="deliverables/voices/miron-voice-track.wav"></audio>
+        </div>
+        <div class="card">
+          <h3>Гера — трек голоса</h3>
+          <p>
+            Piper <code>ru_RU-irina-medium</code>, 11.545 с, речь 5.270…5.816, 6.053…6.601 и
+            9.869…11.029.
+          </p>
+          <audio controls preload="none" src="deliverables/voices/gera-voice-track.wav"></audio>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Файл</th>
+            <th>Персонаж</th>
+            <th>Реплика</th>
+            <th>Длительность</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>deliverables/voices/miron-line-01-hello-gera.wav</code></td>
+            <td>Мирон</td>
+            <td>«Привет, Гера!»</td>
+            <td>1.223 с</td>
+          </tr>
+          <tr>
+            <td><code>deliverables/voices/miron-line-02-how-are-you.wav</code></td>
+            <td>Мирон</td>
+            <td>«Как дела?»</td>
+            <td>1.084 с</td>
+          </tr>
+          <tr>
+            <td><code>deliverables/voices/gera-line-01-hello-miron.wav</code></td>
+            <td>Гера</td>
+            <td>«Привет, Мирон!»</td>
+            <td>1.896 с</td>
+          </tr>
+          <tr>
+            <td><code>deliverables/voices/gera-line-02-all-good.wav</code></td>
+            <td>Гера</td>
+            <td>«У меня всё хорошо!»</td>
+            <td>1.792 с</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </body>
+</html>

@@ -959,12 +959,29 @@ async function main() {
       miron: mironVoice.id,
       gera: geraVoice.id,
     },
+    characters: {
+      miron: miron.databaseId,
+      gera: gera.databaseId,
+    },
     clips: Object.fromEntries(
       Object.entries(clips).map(([key, clip]) => [key, clip.id]),
     ),
     dialogue: lines.map((line) => ({
       id: line.id,
       characterId: line.characterId,
+      characterKey:
+        line.characterId === miron.databaseId
+          ? 'miron'
+          : line.characterId === gera.databaseId
+            ? 'gera'
+            : null,
+      voiceModelId: line.voiceModelId,
+      voiceModelName:
+        line.voiceModelId === mironVoice.id
+          ? 'ru_RU-dmitri-medium'
+          : line.voiceModelId === geraVoice.id
+            ? 'ru_RU-irina-medium'
+            : null,
       text: line.text,
       startMs: line.startMs,
       durationMs: line.durationMs,

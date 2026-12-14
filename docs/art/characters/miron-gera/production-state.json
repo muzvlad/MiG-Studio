@@ -35,7 +35,10 @@
       "durationMs": 1223,
       "speechStartMs": 310,
       "speechEndMs": 1060,
-      "audioAssetId": "0abd0b3c-e0c2-4cd0-bb50-681ee47ed0aa"
+      "audioAssetId": "0abd0b3c-e0c2-4cd0-bb50-681ee47ed0aa",
+      "characterKey": "miron",
+      "voiceModelId": "faf727ec-d6cd-4ef4-821c-54fd91eba5d2",
+      "voiceModelName": "ru_RU-dmitri-medium"
     },
     {
       "id": "bb21abaf-15d6-47de-ac3e-e67a9aa366ba",
@@ -45,7 +48,10 @@
       "durationMs": 1896,
       "speechStartMs": 300,
       "speechEndMs": 1650,
-      "audioAssetId": "8659dc90-6f6e-47f0-89b3-3729540909e2"
+      "audioAssetId": "8659dc90-6f6e-47f0-89b3-3729540909e2",
+      "characterKey": "gera",
+      "voiceModelId": "965d8d78-f0d5-4f86-a50e-9eef029cb267",
+      "voiceModelName": "ru_RU-irina-medium"
     },
     {
       "id": "d59f7461-95dd-47eb-b0c0-67335b8e8b5a",
@@ -55,7 +61,10 @@
       "durationMs": 1084,
       "speechStartMs": 290,
       "speechEndMs": 900,
-      "audioAssetId": "e4b60364-1eb1-42c3-ac1e-b43c30b97532"
+      "audioAssetId": "e4b60364-1eb1-42c3-ac1e-b43c30b97532",
+      "characterKey": "miron",
+      "voiceModelId": "faf727ec-d6cd-4ef4-821c-54fd91eba5d2",
+      "voiceModelName": "ru_RU-dmitri-medium"
     },
     {
       "id": "f50affab-b3c0-44d0-9178-1a4ae82f7f52",
@@ -65,12 +74,19 @@
       "durationMs": 1792,
       "speechStartMs": 320,
       "speechEndMs": 1590,
-      "audioAssetId": "a5024e2f-77d0-40d4-833e-90ec6ec2f042"
+      "audioAssetId": "a5024e2f-77d0-40d4-833e-90ec6ec2f042",
+      "characterKey": "gera",
+      "voiceModelId": "965d8d78-f0d5-4f86-a50e-9eef029cb267",
+      "voiceModelName": "ru_RU-irina-medium"
     }
   ],
   "output": {
     "renderedPath": "renders/70f4a47a-223d-4c47-b837-ddcec5867ff5/scene.mp4",
     "deliverablePath": "docs/art/characters/miron-gera/deliverables/miron-gera-fragment.mp4",
     "sizeBytes": 1063061
+  },
+  "characters": {
+    "miron": "082a0649-4077-4d37-92be-e37ce10c0999",
+    "gera": "8c2edb6e-0693-4edf-ba02-3eb8e422b1c4"
   }
 }

@@ -1,0 +1,83 @@
+{
+  "sourceJobId": "70f4a47a-223d-4c47-b837-ddcec5867ff5",
+  "sourceFragment": "docs/art/characters/miron-gera/deliverables/miron-gera-fragment.mp4",
+  "note": "Треки персонажей расставлены по тем же таймингам, что и реплики в итоговом MP4.",
+  "lines": [
+    {
+      "id": "3440ddfd-fc90-4ce5-b3ac-6241d6175599",
+      "characterKey": "miron",
+      "text": "Привет, Гера!",
+      "startMs": 3000,
+      "durationMs": 1223,
+      "speechStartMs": 310,
+      "speechEndMs": 1060,
+      "voiceModelName": "ru_RU-dmitri-medium",
+      "file": "voices/miron-line-01-hello-gera.wav",
+      "sha256": "e06c20de56f45b738d4a061239e7edb6836618dbd07785ca90774fcb7d8a0077"
+    },
+    {
+      "id": "bb21abaf-15d6-47de-ac3e-e67a9aa366ba",
+      "characterKey": "gera",
+      "text": "Привет, Мирон!",
+      "startMs": 4923,
+      "durationMs": 1896,
+      "speechStartMs": 300,
+      "speechEndMs": 1650,
+      "voiceModelName": "ru_RU-irina-medium",
+      "file": "voices/gera-line-01-hello-miron.wav",
+      "sha256": "007c73177648c2c53cf1568af58d47282cdb4cc9c79a66e0dab37bfaeb4cb414"
+    },
+    {
+      "id": "d59f7461-95dd-47eb-b0c0-67335b8e8b5a",
+      "characterKey": "miron",
+      "text": "Как дела?",
+      "startMs": 7719,
+      "durationMs": 1084,
+      "speechStartMs": 290,
+      "speechEndMs": 900,
+      "voiceModelName": "ru_RU-dmitri-medium",
+      "file": "voices/miron-line-02-how-are-you.wav",
+      "sha256": "7a8ef8e4b3e53d440e692e5ab4a44e24a27c018a85c717e39774067d964c4edb"
+    },
+    {
+      "id": "f50affab-b3c0-44d0-9178-1a4ae82f7f52",
+      "characterKey": "gera",
+      "text": "У меня всё хорошо!",
+      "startMs": 9503,
+      "durationMs": 1792,
+      "speechStartMs": 320,
+      "speechEndMs": 1590,
+      "voiceModelName": "ru_RU-irina-medium",
+      "file": "voices/gera-line-02-all-good.wav",
+      "sha256": "f45c6f56811c71748b33d7d1a14c393423b517e4bfa4923ed8fe62e8d9e2760a"
+    }
+  ],
+  "tracks": [
+    {
+      "characterKey": "miron",
+      "file": "voices/miron-voice-track.wav",
+      "durationMs": 9053,
+      "sampleRate": 22050,
+      "channels": 1,
+      "bitsPerSample": 16,
+      "sha256": "4e62d3bb7be48ef2fd8a966384d8af3a8dbe6890d9f4ad051cd9206870226c8b",
+      "lines": [
+        "3440ddfd-fc90-4ce5-b3ac-6241d6175599",
+        "d59f7461-95dd-47eb-b0c0-67335b8e8b5a"
+      ]
+    },
+    {
+      "characterKey": "gera",
+      "file": "voices/gera-voice-track.wav",
+      "durationMs": 11545,
+      "sampleRate": 22050,
+      "channels": 1,
+      "bitsPerSample": 16,
+      "sha256": "173c8e56d5924ff143f3e2c8b595dda46be58425c39a8290d9953870f45e02f9",
+      "lines": [
+        "bb21abaf-15d6-47de-ac3e-e67a9aa366ba",
+        "f50affab-b3c0-44d0-9178-1a4ae82f7f52"
+      ]
+    }
+  ]
+}

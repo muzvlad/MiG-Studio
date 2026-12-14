@@ -22,6 +22,8 @@
 - `deliverables/miron-gera-fragment.mp4` — итоговый фрагмент на 18 секунд;
 - `deliverables/miron-gera-animation-sample.mp4` — шестисекундный образец жеста и двух реплик;
 - `deliverables/miron-gera-contact-sheet.jpg` — обзорный лист итогового фрагмента;
+- `deliverables/voices/` — отдельные WAV реплик Мирона и Геры, их треки в тайминге сцены и манифест `voices.json`;
+- `preview.html` — страница просмотра: видеоплееры, contact sheet и аудиоплееры голосов;
 - `production-state.json` — IDs утверждённых профилей, голосов, клипов, реплик и итоговой задачи.
 
 ## Воспроизведение
@@ -31,6 +33,7 @@
 & "tools\character-prep-venv\Scripts\python.exe" "scripts\verify-miron-gera-art.py"
 npm run build --workspace @mig-studio/media-worker
 node "scripts\produce-miron-gera-fragment.mjs"
+node "scripts\export-miron-gera-voices.mjs"
 ```
 
 Подробные версии, лицензии, команды контроля и результаты проверки приведены в
