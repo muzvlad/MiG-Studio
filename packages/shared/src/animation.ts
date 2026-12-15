@@ -15,6 +15,7 @@
  */
 
 import type { AnimationInterpolation } from './enums.js';
+import { degreesToRadians } from './rig.js';
 import type {
   CharacterProfileBone,
   CharacterProfileBoneState,
@@ -382,13 +383,36 @@ export function buildRoleByBone(
 export function applyCharacterTransform(
   rigState: CharacterProfileRigState,
   transform: AnimationTransform,
+  canvas: { readonly width: number; readonly height: number } = {
+    width: 1,
+    height: 1,
+  },
 ): CharacterProfileRigState {
+  const canvasWidth = Math.max(1, canvas.width);
+  const canvasHeight = Math.max(1, canvas.height);
+  const radians = degreesToRadians(transform.rotation);
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+
+  /** Поворачивает и масштабирует точку относительно центра холста. */
+  const transformPoint = (x: number, y: number): { x: number; y: number } => {
+    const scaledX = 0.5 + (x - 0.5 + transform.offsetX) * transform.scale;
+    const scaledY = 0.5 + (y - 0.5 + transform.offsetY) * transform.scale;
+    const pixelX = (scaledX - 0.5) * canvasWidth;
+    const pixelY = (scaledY - 0.5) * canvasHeight;
+    return {
+      x: 0.5 + (pixelX * cos - pixelY * sin) / canvasWidth,
+      y: 0.5 + (pixelX * sin + pixelY * cos) / canvasHeight,
+    };
+  };
+
   const bones = new Map<string, CharacterProfileBoneState>();
   for (const [id, bone] of rigState.bones) {
+    const point = transformPoint(bone.x, bone.y);
     bones.set(id, {
       ...bone,
-      x: 0.5 + (bone.x - 0.5 + transform.offsetX) * transform.scale,
-      y: 0.5 + (bone.y - 0.5 + transform.offsetY) * transform.scale,
+      x: point.x,
+      y: point.y,
       angle: bone.angle + transform.rotation,
       scale: bone.scale * transform.scale,
     });
@@ -396,10 +420,11 @@ export function applyCharacterTransform(
 
   const parts = new Map<string, CharacterProfilePartState>();
   for (const [id, part] of rigState.parts) {
+    const point = transformPoint(part.x, part.y);
     parts.set(id, {
       ...part,
-      x: 0.5 + (part.x - 0.5 + transform.offsetX) * transform.scale,
-      y: 0.5 + (part.y - 0.5 + transform.offsetY) * transform.scale,
+      x: point.x,
+      y: point.y,
       angle: part.angle + transform.rotation,
       scale: part.scale * transform.scale,
     });

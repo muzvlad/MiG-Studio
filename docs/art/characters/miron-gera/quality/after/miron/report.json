@@ -1,0 +1,65 @@
+{
+  "character": "miron",
+  "displayName": "Мирон",
+  "label": "after",
+  "width": 540,
+  "height": 810,
+  "fps": 24,
+  "files": [
+    {
+      "name": "01-face-open.png",
+      "sizeBytes": 443212,
+      "sha256": "b9158d734084105ed56e9ff253935db03634a60ae580af3200281bde68cf5dd8"
+    },
+    {
+      "name": "01b-face-happy.png",
+      "sizeBytes": 444410,
+      "sha256": "b55004b2453510e8158f190d87cc4573be549b9d515c33923be6474f76c9208f"
+    },
+    {
+      "name": "02-blink-cycle.jpg",
+      "sizeBytes": 204995,
+      "sha256": "3b4ae52b6252d817ea4a3cb17badc4d795c7785ac7b35de3e9710879bfcaffef"
+    },
+    {
+      "name": "02-blink-cycle.mp4",
+      "sizeBytes": 76545,
+      "sha256": "5fb1021e53fffb21e16dad36a368dd4b6936bcabce5c1ca62c89f5ad60cc5576"
+    },
+    {
+      "name": "03-joints-neutral.jpg",
+      "sizeBytes": 119453,
+      "sha256": "f01cbcf8432816d7610e2a4d4b2043e5f7659d50e53c796dbc57e6e41a4ce9fc"
+    },
+    {
+      "name": "04-joints-flex.jpg",
+      "sizeBytes": 112635,
+      "sha256": "3f2e8aa33218db27f3b516af07bf015306fec0dd4b7e0e7f197b35d1f8447a34"
+    },
+    {
+      "name": "05-arm-raise.mp4",
+      "sizeBytes": 68984,
+      "sha256": "994d53805bb601f1fe8bdd2c4d740f0eb0465584587f598d7c00c3c11ce77cd6"
+    },
+    {
+      "name": "06-wave.mp4",
+      "sizeBytes": 86359,
+      "sha256": "185d5fa22b42405e6fd4cbf3a5b6c3d17cf2154bd19e3191eca508e150f2d2b0"
+    },
+    {
+      "name": "07-legs.mp4",
+      "sizeBytes": 87876,
+      "sha256": "5cc8c99dc4e5f1e46b1481e8ec865f03b368bd764b6ee52c238f7d5f879a50fc"
+    },
+    {
+      "name": "08-sequence-sheet.jpg",
+      "sizeBytes": 118956,
+      "sha256": "e60d0ac7b0eda4d0ef199213c49c97717f255f3bb48380f1fe8f03152452bbc4"
+    },
+    {
+      "name": "09-sequence.mp4",
+      "sizeBytes": 324889,
+      "sha256": "45267e54df29e40c999028938b66378aef805631af8c712d18574f8a2f7d3940"
+    }
+  ]
+}

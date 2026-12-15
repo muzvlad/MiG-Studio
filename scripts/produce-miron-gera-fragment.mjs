@@ -152,6 +152,53 @@ function opacityTrack(partId, values) {
   };
 }
 
+/** Возвращает дорожки поэтапного моргания (blink-stage-1..3 + blink) для персонажа. */
+function blinkStageTracks(characterId) {
+  const isMiron = characterId === 'miron';
+  const events = isMiron ? [320, 1120] : [480, 1320];
+  const step = isMiron ? 42 : 48;
+  const hold = isMiron ? 54 : 64;
+  const stages = ['blink-stage-1', 'blink-stage-2', 'blink-stage-3'];
+  const tracks = [];
+
+  for (const [index, stage] of stages.entries()) {
+    const values = [[0, 0]];
+    for (const start of events) {
+      const closeStart = start + index * step;
+      const closeEnd = closeStart + step;
+      const closedStart = start + stages.length * step;
+      const closedEnd = closedStart + hold;
+      const openStart = closedEnd + (stages.length - 1 - index) * step;
+      const openEnd = openStart + step;
+      values.push(
+        [closeStart, 1],
+        [closeEnd, 0],
+        [openStart, 1],
+        [openEnd, 0],
+      );
+    }
+    tracks.push(opacityTrack(stage, values));
+  }
+
+  const closedValues = [[0, 0]];
+  for (const start of events) {
+    const closedStart = start + stages.length * step;
+    const closedEnd = closedStart + hold;
+    closedValues.push([closedStart, 1], [closedEnd, 0]);
+  }
+  tracks.push(opacityTrack('blink', closedValues));
+
+  return tracks;
+}
+
+/** Скрывает все оверлеи, которые не используются в клипе. */
+function hiddenOverlayTracks(visibleIds = new Set()) {
+  const allOverlays = ['blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink', 'expression-happy', 'eyebrow-question', 'mouth-open'];
+  return allOverlays
+    .filter((id) => !visibleIds.has(id))
+    .map((id) => opacityTrack(id, [[0, 0]]));
+}
+
 /** Документ клипа из дорожек. */
 function clipDocument(durationMs, loop, tracks) {
   return { version: 1, durationMs, loop, tracks };
@@ -277,7 +324,7 @@ function mouthOpacityTrack(activity, durationMs) {
  * управляется измеренными границами звука. Один такой клип можно повторно
  * использовать для любой сцены с тем же текстом и тем же голосом.
  */
-function talkClipDocument(durationMs, activity, expressionId = null) {
+function talkClipDocument(durationMs, activity, expressionId = null, characterId = 'miron') {
   const times = [0, 0.21, 0.42, 0.63, 0.84, 1].map((ratio) =>
     Math.min(durationMs, Math.round(durationMs * ratio)),
   );
@@ -305,7 +352,8 @@ function talkClipDocument(durationMs, activity, expressionId = null) {
     { rotation: -0.3 },
     { rotation: 0 },
   ];
-  const blinkStart = Math.min(Math.max(0, durationMs - 180), Math.round(durationMs * 0.55));
+  const visibleOverlays = new Set(['blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink']);
+  if (expressionId) visibleOverlays.add(expressionId);
   const tracks = [
     {
       target: 'bone',
@@ -323,19 +371,8 @@ function talkClipDocument(durationMs, activity, expressionId = null) {
       keyframes: times.map((time, index) => keyframe(time, armValues[index])),
     },
     mouthOpacityTrack(activity, durationMs),
-    opacityTrack('blink', [[0, 0], [blinkStart, 1], [blinkStart + 130, 0]]),
-    opacityTrack(
-      'expression-happy',
-      expressionId === 'expression-happy'
-        ? [[0, 0], [350, 1], [durationMs, 1]]
-        : [[0, 0]],
-    ),
-    opacityTrack(
-      'eyebrow-question',
-      expressionId === 'eyebrow-question'
-        ? [[0, 0], [350, 1], [durationMs, 1]]
-        : [[0, 0]],
-    ),
+    ...blinkStageTracks(characterId),
+    ...hiddenOverlayTracks(visibleOverlays),
   ];
   return clipDocument(durationMs, false, tracks);
 }
@@ -480,14 +517,14 @@ async function main() {
     const characterMetadata = assetMetadataByCharacter.get(character.characterId);
     for (const part of [...character.parts, ...character.overlays]) {
       const absolutePath = join(artRoot, part.path);
+      const isExpression = part.id.startsWith('expression-') ||
+        part.id.startsWith('eyebrow-') ||
+        part.id === 'blink' ||
+        part.id === 'mouth-open' ||
+        part.id.startsWith('blink-stage-');
       const asset = await importAsset(
         join('docs', 'art', 'characters', 'miron-gera', part.path),
-        part.id.startsWith('expression-') ||
-          part.id.startsWith('eyebrow-') ||
-          part.id === 'blink' ||
-          part.id === 'mouth-open'
-          ? 'character_expressions'
-          : 'characters',
+        isExpression ? 'character_expressions' : 'characters',
         `Производная часть ${character.displayName}: ${part.name}`,
         {
           derivedFromPath: part.path,
@@ -624,10 +661,8 @@ async function main() {
         keyframe(2400, { rotation: -1 }),
       ],
     },
-    opacityTrack('blink', [[0, 0], [1650, 1], [1830, 0]]),
-    opacityTrack('mouth-open', [[0, 0]]),
-    opacityTrack('expression-happy', [[0, 0]]),
-    opacityTrack('eyebrow-question', [[0, 0]]),
+    ...blinkStageTracks('miron'),
+    ...hiddenOverlayTracks(new Set(['blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink'])),
   ]);
 
   const wave = clipDocument(1800, false, [
@@ -675,10 +710,8 @@ async function main() {
         keyframe(1800),
       ],
     },
-    opacityTrack('blink', [[0, 0]]),
-    opacityTrack('mouth-open', [[0, 0]]),
-    opacityTrack('expression-happy', [[0, 1]]),
-    opacityTrack('eyebrow-question', [[0, 0]]),
+    ...blinkStageTracks('miron'),
+    ...hiddenOverlayTracks(new Set(['blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink', 'expression-happy'])),
   ]);
 
   const headTurn = clipDocument(1600, false, [
@@ -693,10 +726,8 @@ async function main() {
         keyframe(1600),
       ],
     },
-    opacityTrack('blink', [[0, 0]]),
-    opacityTrack('mouth-open', [[0, 0]]),
-    opacityTrack('expression-happy', [[0, 0]]),
-    opacityTrack('eyebrow-question', [[0, 1]]),
+    ...blinkStageTracks('miron'),
+    ...hiddenOverlayTracks(new Set(['blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink', 'eyebrow-question'])),
   ]);
 
   const blink = clipDocument(2400, false, [
@@ -722,10 +753,8 @@ async function main() {
         keyframe(2400, { rotation: -0.8 }),
       ],
     },
-    opacityTrack('blink', [[0, 0], [850, 1], [1030, 0]]),
-    opacityTrack('mouth-open', [[0, 0]]),
-    opacityTrack('expression-happy', [[0, 0]]),
-    opacityTrack('eyebrow-question', [[0, 0]]),
+    ...blinkStageTracks('miron'),
+    ...hiddenOverlayTracks(new Set(['blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink'])),
   ]);
 
   const clips = {
@@ -871,7 +900,7 @@ async function main() {
     talkClipDocument(lines[0].durationMs, {
       startMs: lines[0].speechStartMs,
       endMs: lines[0].speechEndMs,
-    }),
+    }, null, 'miron'),
   );
   clips.talkGeraGreeting = await ensureClip(
     'Мирон и Гера — приветствие Геры',
@@ -879,7 +908,7 @@ async function main() {
     talkClipDocument(lines[1].durationMs, {
       startMs: lines[1].speechStartMs,
       endMs: lines[1].speechEndMs,
-    }),
+    }, null, 'gera'),
   );
   clips.talkQuestion = await ensureClip(
     'Мирон и Гера — вопрос',
@@ -887,7 +916,7 @@ async function main() {
     talkClipDocument(lines[2].durationMs, {
       startMs: lines[2].speechStartMs,
       endMs: lines[2].speechEndMs,
-    }, 'eyebrow-question'),
+    }, 'eyebrow-question', 'miron'),
   );
   clips.talkHappy = await ensureClip(
     'Мирон и Гера — радость',
@@ -895,7 +924,7 @@ async function main() {
     talkClipDocument(lines[3].durationMs, {
       startMs: lines[3].speechStartMs,
       endMs: lines[3].speechEndMs,
-    }, 'expression-happy'),
+    }, 'expression-happy', 'gera'),
   );
 
   const sceneEndMs = sceneDurationSeconds * 1000;

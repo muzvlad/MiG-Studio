@@ -71,12 +71,20 @@ class CharacterDefinition:
     body_pivot: Point
     head: PartDefinition
     torso: PartDefinition
+    neck: PartDefinition
+    neck_top: int
     arm_l_upper: PartDefinition
     arm_l_lower: PartDefinition
     arm_r_upper: PartDefinition
     arm_r_lower: PartDefinition
     leg_l: PartDefinition
     leg_r: PartDefinition
+    arm_l_wrist: Point
+    arm_r_wrist: Point
+    leg_l_knee: Point
+    leg_l_ankle: Point
+    leg_r_knee: Point
+    leg_r_ankle: Point
     bones: tuple[BoneDefinition, ...]
     eyes: tuple[Polygon, Polygon]
     blink_eyes: tuple[BlinkEyeDefinition, BlinkEyeDefinition]
@@ -92,7 +100,7 @@ class CharacterDefinition:
     skin_color: tuple[int, int, int]
     shirt_color: tuple[int, int, int]
     torso_texture_rect: tuple[int, int, int, int]
-    arm_clear_rect: tuple[int, int, int, int]
+    torso_repair_rect: tuple[int, int, int, int]
     emblem_rect: tuple[int, int, int, int] | None
 
     @property
@@ -138,10 +146,22 @@ MIRON = CharacterDefinition(
         ],
         (165, 382),
     ),
+    neck=PartDefinition(
+        'neck',
+        [
+            (114, 166), (128, 149), (146, 143), (171, 143), (188, 149),
+            (202, 168), (196, 194), (178, 200), (126, 198),
+        ],
+        (158, 178),
+    ),
+    neck_top=150,
     arm_l_upper=PartDefinition(
         'arm-l-upper',
-        [(38, 226), (66, 228), (92, 245), (96, 261), (82, 276), (62, 269), (44, 247)],
-        (58, 239),
+        [
+            (58, 176), (91, 170), (111, 188), (117, 221), (108, 245),
+            (93, 258), (74, 249), (61, 231),
+        ],
+        (78, 205),
     ),
     arm_l_lower=PartDefinition(
         'arm-l-lower',
@@ -154,8 +174,11 @@ MIRON = CharacterDefinition(
     ),
     arm_r_upper=PartDefinition(
         'arm-r-upper',
-        [(220, 228), (242, 231), (262, 243), (268, 261), (256, 279), (236, 268), (223, 250)],
-        (241, 247),
+        [
+            (202, 176), (228, 181), (243, 205), (241, 235), (229, 257),
+            (210, 252), (199, 229),
+        ],
+        (220, 205),
     ),
     arm_r_lower=PartDefinition(
         'arm-r-lower',
@@ -182,15 +205,27 @@ MIRON = CharacterDefinition(
         ],
         (195, 520),
     ),
+    arm_l_wrist=(218, 246),
+    arm_r_wrist=(128, 286),
+    leg_l_knee=(110, 607),
+    leg_l_ankle=(91, 682),
+    leg_r_knee=(202, 607),
+    leg_r_ankle=(208, 682),
     bones=(
         BoneDefinition('body', 'Корпус', None, (165, 390)),
         BoneDefinition('head', 'Голова', 'body', (176, 174)),
-        BoneDefinition('arm-l-upper', 'Левое плечо', 'body', (58, 239)),
-        BoneDefinition('arm-l-lower', 'Левый локоть', 'arm-l-upper', (91, 260)),
-        BoneDefinition('arm-r-upper', 'Правое плечо', 'body', (241, 247)),
+        BoneDefinition('arm-l-upper', 'Левое плечо', 'body', (78, 205)),
+        BoneDefinition('arm-l-lower', 'Левый локоть', 'arm-l-upper', (96, 250)),
+        BoneDefinition('arm-l-hand', 'Левая кисть', 'arm-l-lower', (218, 246)),
+        BoneDefinition('arm-r-upper', 'Правое плечо', 'body', (220, 205)),
         BoneDefinition('arm-r-lower', 'Правый локоть', 'arm-r-upper', (241, 275)),
+        BoneDefinition('arm-r-hand', 'Правое запястье', 'arm-r-lower', (128, 286)),
         BoneDefinition('leg-l', 'Левое бедро', 'body', (116, 520)),
+        BoneDefinition('leg-l-lower', 'Левое колено', 'leg-l', (110, 607)),
+        BoneDefinition('leg-l-foot', 'Левый голеностоп', 'leg-l-lower', (91, 682)),
         BoneDefinition('leg-r', 'Правое бедро', 'body', (195, 520)),
+        BoneDefinition('leg-r-lower', 'Правое колено', 'leg-r', (202, 607)),
+        BoneDefinition('leg-r-foot', 'Правый голеностоп', 'leg-r-lower', (208, 682)),
     ),
     eyes=(
         [(162, 87), (199, 88), (200, 105), (163, 103)],
@@ -211,8 +246,8 @@ MIRON = CharacterDefinition(
     mouth_color=(102, 38, 43),
     skin_color=(226, 154, 116),
     shirt_color=(214, 24, 34),
-    torso_texture_rect=(120, 330, 220, 380),
-    arm_clear_rect=(34, 218, 270, 382),
+    torso_texture_rect=(70, 325, 240, 385),
+    torso_repair_rect=(35, 165, 265, 325),
     emblem_rect=(145, 195, 190, 245),
 )
 
@@ -241,24 +276,38 @@ GERA = CharacterDefinition(
         ],
         (116, 394),
     ),
+    neck=PartDefinition(
+        'neck',
+        [
+            (90, 211), (98, 201), (119, 197), (140, 200), (150, 208),
+            (155, 215), (148, 232), (94, 232),
+        ],
+        (116, 207),
+    ),
+    neck_top=207,
     arm_l_upper=PartDefinition(
         'arm-l-upper',
-        [(40, 236), (63, 240), (82, 255), (90, 274), (77, 287), (58, 278), (44, 257)],
-        (55, 245),
+        [
+            (42, 202), (66, 199), (84, 218), (91, 244), (80, 264),
+            (63, 270), (48, 252), (40, 228),
+        ],
+        (60, 225),
     ),
     arm_l_lower=PartDefinition(
         'arm-l-lower',
         [
-            (72, 270), (100, 268), (130, 265), (145, 255), (165, 251),
-            (175, 255), (174, 269), (155, 274), (130, 282), (100, 287),
-            (76, 282),
+            (68, 258), (101, 255), (129, 251), (148, 248), (158, 252),
+            (155, 266), (141, 273), (118, 279), (94, 281), (74, 273),
         ],
-        (72, 272),
+        (76, 260),
     ),
     arm_r_upper=PartDefinition(
         'arm-r-upper',
-        [(156, 224), (176, 229), (190, 244), (195, 261), (184, 276), (169, 266), (158, 247)],
-        (168, 242),
+        [
+            (159, 197), (180, 203), (194, 223), (197, 246), (185, 262),
+            (169, 259), (157, 239),
+        ],
+        (174, 222),
     ),
     arm_r_lower=PartDefinition(
         'arm-r-lower',
@@ -285,15 +334,27 @@ GERA = CharacterDefinition(
         ],
         (150, 510),
     ),
+    arm_l_wrist=(158, 260),
+    arm_r_wrist=(104, 296),
+    leg_l_knee=(86, 584),
+    leg_l_ankle=(82, 638),
+    leg_r_knee=(160, 584),
+    leg_r_ankle=(162, 638),
     bones=(
         BoneDefinition('body', 'Корпус', None, (116, 380)),
         BoneDefinition('head', 'Голова', 'body', (116, 202)),
-        BoneDefinition('arm-l-upper', 'Левое плечо', 'body', (55, 245)),
-        BoneDefinition('arm-l-lower', 'Левый локоть', 'arm-l-upper', (72, 272)),
-        BoneDefinition('arm-r-upper', 'Правое плечо', 'body', (168, 242)),
+        BoneDefinition('arm-l-upper', 'Левое плечо', 'body', (60, 225)),
+        BoneDefinition('arm-l-lower', 'Левый локоть', 'arm-l-upper', (76, 260)),
+        BoneDefinition('arm-l-hand', 'Левая кисть', 'arm-l-lower', (158, 260)),
+        BoneDefinition('arm-r-upper', 'Правое плечо', 'body', (174, 222)),
         BoneDefinition('arm-r-lower', 'Правый локоть', 'arm-r-upper', (168, 275)),
+        BoneDefinition('arm-r-hand', 'Правое запястье', 'arm-r-lower', (104, 296)),
         BoneDefinition('leg-l', 'Левое бедро', 'body', (86, 510)),
+        BoneDefinition('leg-l-lower', 'Левое колено', 'leg-l', (86, 584)),
+        BoneDefinition('leg-l-foot', 'Левый голеностоп', 'leg-l-lower', (82, 638)),
         BoneDefinition('leg-r', 'Правое бедро', 'body', (150, 510)),
+        BoneDefinition('leg-r-lower', 'Правое колено', 'leg-r', (160, 584)),
+        BoneDefinition('leg-r-foot', 'Правый голеностоп', 'leg-r-lower', (162, 638)),
     ),
     eyes=(
         [(78, 142), (119, 143), (120, 160), (79, 158)],
@@ -314,8 +375,8 @@ GERA = CharacterDefinition(
     mouth_color=(100, 38, 45),
     skin_color=(232, 158, 119),
     shirt_color=(121, 157, 82),
-    torso_texture_rect=(55, 350, 150, 405),
-    arm_clear_rect=(14, 212, 201, 412),
+    torso_texture_rect=(25, 340, 175, 410),
+    torso_repair_rect=(10, 190, 220, 350),
     emblem_rect=None,
 )
 
@@ -399,25 +460,80 @@ def inpaint_torso(
     definition: CharacterDefinition,
 ) -> Image.Image:
     """Убирает перекрещённые руки из торса и восстанавливает ткань футболки."""
-    rgb = np.asarray(source.convert('RGB')).copy()
-    left, top, right, bottom = definition.arm_clear_rect
+    source_rgb = np.asarray(source.convert('RGB')).copy()
+    arm_mask = np.zeros(source_rgb.shape[:2], dtype=np.uint8)
+    for polygon in definition.arm_masks:
+        cv2.fillPoly(
+            arm_mask,
+            [np.asarray(polygon, dtype=np.int32)],
+            255,
+        )
 
-    # Полоса перекрещённых рук заменяется чистой тканью. Ручные маски рук
-    # оставляют в ней фоновые клинья, которые хорошо видны даже после
-    # повторной сборки персонажа, поэтому здесь восстанавливается вся полоса.
+    # Маски рук дополняются кожными пикселями рядом с ними. Так из
+    # восстановления уходят пальцы и округлые края кистей, не попавшие в
+    # ручной многоугольник.
+    red = source_rgb[:, :, 0]
+    green = source_rgb[:, :, 1]
+    blue = source_rgb[:, :, 2]
+    skin = (
+        (red > 145)
+        & (green > 65)
+        & (blue > 35)
+        & (red > green * 1.08)
+        & (green > blue * 1.04)
+    ).astype(np.uint8)
+    skin = cv2.morphologyEx(skin, cv2.MORPH_CLOSE, np.ones((5, 5), dtype=np.uint8))
+    nearby = cv2.dilate(arm_mask, np.ones((13, 13), dtype=np.uint8)) > 0
+    rows = np.arange(source_rgb.shape[0])[:, None]
+    arm_region = (rows >= 170) & (rows <= 380)
+    arm_mask[skin & nearby & arm_region] = 255
+    lower_arms = (rows >= 215) & (rows <= 350)
+    arm_mask[
+        (cv2.dilate(skin, np.ones((5, 5), dtype=np.uint8)) > 0)
+        & lower_arms
+    ] = 255
+
+    # В исходной позе между перекрещёнными руками остаются настоящие фоновые
+    # клинья. Они тоже должны стать тканью, иначе при повороте руки они
+    # превращаются в белые дыры.
+    torso_region = np.asarray(
+        polygon_mask(source_rgb.shape[:2][::-1], definition.torso.polygon)
+    ) > 0
+    background = np.asarray(segmented.getchannel('A')) < 32
+    arm_mask[background & torso_region & arm_region] = 255
+
+    # Под руками восстанавливается участок авторской ткани. Один чистый
+    # фрагмент футболки переносится без повторного тайлинга; мягкая маска
+    # скрывает только стык ткани, а не форму всей руки.
+    arm_mask = cv2.dilate(arm_mask, np.ones((7, 7), dtype=np.uint8))
     texture_left, texture_top, texture_right, texture_bottom = definition.torso_texture_rect
-    texture = rgb[texture_top:texture_bottom, texture_left:texture_right]
-    texture = tile_texture(texture, rgb.shape[1], rgb.shape[0])
-    band_mask = np.zeros(rgb.shape[:2], dtype=np.uint8)
-    band_mask[top:bottom, left:right] = 255
-    alpha = cv2.GaussianBlur(band_mask, (17, 17), 0).astype(np.float64) / 255.0
-    blended = (
-        texture.astype(np.float64) * alpha[..., None]
-        + rgb.astype(np.float64) * (1.0 - alpha[..., None])
+    repair_left, repair_top, repair_right, repair_bottom = definition.torso_repair_rect
+    donor = source_rgb[texture_top:texture_bottom, texture_left:texture_right].copy()
+    donor = cv2.resize(
+        donor,
+        (repair_right - repair_left, repair_bottom - repair_top),
+        interpolation=cv2.INTER_CUBIC,
     )
-    rgb = blended.astype(np.uint8)
+    repair_mask = np.zeros(source_rgb.shape[:2], dtype=np.uint8)
+    repair_mask[repair_top:repair_bottom, repair_left:repair_right] = 255
+    arm_mask = cv2.bitwise_and(arm_mask, repair_mask)
+    destination = source_rgb[
+        repair_top:repair_bottom,
+        repair_left:repair_right,
+    ].copy()
+    local_mask = arm_mask[
+        repair_top:repair_bottom,
+        repair_left:repair_right,
+    ].copy()
+    blend = cv2.GaussianBlur(local_mask, (5, 5), 0).astype(np.float64) / 255.0
+    transplanted = (
+        donor.astype(np.float64) * blend[..., None]
+        + destination.astype(np.float64) * (1.0 - blend[..., None])
+    ).astype(np.uint8)
+    rgb = source_rgb.copy()
+    rgb[repair_top:repair_bottom, repair_left:repair_right] = transplanted
 
-    # Эмблема Мирона находится поверх восстановленной полосы. Она копируется
+    # Эмблема Мирона находится поверх восстановленной области. Она копируется
     # из исходника отдельной мягкой областью, чтобы одежда сохранила авторский
     # рисунок и не выглядела пустой заливкой.
     if definition.emblem_rect is not None:
@@ -425,31 +541,14 @@ def inpaint_torso(
         emblem_mask = np.zeros(rgb.shape[:2], dtype=np.uint8)
         emblem_mask[emblem_top:emblem_bottom, emblem_left:emblem_right] = 255
         emblem_alpha = cv2.GaussianBlur(emblem_mask, (9, 9), 0).astype(np.float64) / 255.0
-        source_rgb = np.asarray(source.convert('RGB')).astype(np.float64)
         rgb = (
-            source_rgb * emblem_alpha[..., None]
+            source_rgb.astype(np.float64) * emblem_alpha[..., None]
             + rgb.astype(np.float64) * (1.0 - emblem_alpha[..., None])
         ).astype(np.uint8)
 
     repaired_image = Image.fromarray(rgb, mode='RGB').convert('RGBA')
-    repaired_image.putalpha(segmented.getchannel('A'))
-    return multiply_alpha(repaired_image, polygon_mask(segmented.size, definition.torso.polygon))
-
-
-def tile_texture(texture: np.ndarray, width: int, height: int) -> np.ndarray:
-    """Повторяет локальный фрагмент ткани без растяжения рисунка."""
-    tile_height, tile_width = texture.shape[:2]
-    columns: list[np.ndarray] = []
-    while sum(column.shape[1] for column in columns) < width:
-        column = texture if len(columns) % 2 == 0 else np.flip(texture, axis=1)
-        columns.append(column)
-    horizontal = np.concatenate(columns, axis=1)[:, :width]
-
-    rows: list[np.ndarray] = []
-    while sum(row.shape[0] for row in rows) < height:
-        row = horizontal if len(rows) % 2 == 0 else np.flip(horizontal, axis=0)
-        rows.append(row)
-    return np.concatenate(rows, axis=0)[:height, :]
+    repaired_image.putalpha(polygon_mask(segmented.size, definition.torso.polygon))
+    return repaired_image
 
 
 def crop_part(
@@ -488,14 +587,22 @@ def remove_light_background(image: Image.Image) -> Image.Image:
     return Image.fromarray(pixels, mode='RGBA')
 
 
-def extract_skin_arm(image: Image.Image) -> Image.Image:
-    """Оставляет в предплечье только кожу, отделяя её от одежды и эмблемы."""
+def extract_skin_arm(image: Image.Image, is_left_arm: bool = True, character_key: str = '') -> Image.Image:
+    """Оставляет в предплечье кожу вместе с кистью, отделяя её от одежды.
+    
+    Для скрещённых рук сохраняет только компоненту кожи, соответствующую
+    левой или правой руке по горизонтальному положению центроида.
+    
+    Для Мирона правая рука (character_key='miron', is_left_arm=False)
+    имеет узкое запястье, которое требует расширения альфа для связи
+    предплечья и кисти.
+    """
     pixels = np.asarray(image.convert('RGBA')).copy()
     hsv = cv2.cvtColor(pixels[:, :, :3], cv2.COLOR_RGB2HSV)
     hue = hsv[:, :, 0]
     saturation = hsv[:, :, 1]
     value = hsv[:, :, 2]
-    skin = (
+    skin_raw = (
         (hue >= 5)
         & (hue <= 22)
         & (saturation >= 60)
@@ -503,17 +610,38 @@ def extract_skin_arm(image: Image.Image) -> Image.Image:
         & (value >= 70)
         & (pixels[:, :, 3] > 16)
     ).astype(np.uint8)
-    skin = cv2.morphologyEx(skin, cv2.MORPH_CLOSE, np.ones((3, 3), dtype=np.uint8))
+    # Морфологическое закрытие для связности компонент, но оригинальная
+    # маска кожи сохраняется для финальной фильтрации.
+    skin = cv2.morphologyEx(skin_raw, cv2.MORPH_CLOSE, np.ones((3, 3), dtype=np.uint8))
 
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(skin, 8)
+    count, labels, stats, centroids = cv2.connectedComponentsWithStats(skin, 8)
     if count <= 1:
         raise RuntimeError('В предплечье не найдено ни одного пикселя кожи.')
-    largest_area = int(stats[1:, cv2.CC_STAT_AREA].max())
-    minimum_area = max(80, int(largest_area * 0.35))
+    
+    # Фильтруем компоненты по площади и горизонтальному положению центроида.
+    # Левая рука ожидается в левой половине изображения, правая — в правой.
+    width = image.width
     keep = np.zeros_like(skin)
     for index in range(1, count):
-        if int(stats[index, cv2.CC_STAT_AREA]) >= minimum_area:
-            keep[labels == index] = 1
+        area = int(stats[index, cv2.CC_STAT_AREA])
+        if area < 80:
+            continue
+        cx = centroids[index][0]
+        if is_left_arm and cx > width * 0.6:
+            continue
+        if not is_left_arm and cx < width * 0.4:
+            continue
+        keep[labels == index] = 1
+
+    # Если после фильтрации ничего не осталось, берём крупнейшую компоненту.
+    if not np.any(keep):
+        largest_idx = int(np.argmax(stats[1:, cv2.CC_STAT_AREA])) + 1
+        keep[labels == largest_idx] = 1
+
+    # Ограничиваем маску только пикселями, распознанными как кожа В ОРИГИНАЛЬНОЙ
+    # маске (до морфологии). Это исключает пиксели одежды, захваченные
+    # морфологическим закрытием.
+    keep = keep & (skin_raw > 0)
 
     # Маленькие внутренние пропуски теней не должны разрывать предплечье.
     inverted = 1 - keep
@@ -521,17 +649,100 @@ def extract_skin_arm(image: Image.Image) -> Image.Image:
     for index in range(1, hole_count):
         x = int(hole_stats[index, cv2.CC_STAT_LEFT])
         y = int(hole_stats[index, cv2.CC_STAT_TOP])
-        width = int(hole_stats[index, cv2.CC_STAT_WIDTH])
-        height = int(hole_stats[index, cv2.CC_STAT_HEIGHT])
+        w = int(hole_stats[index, cv2.CC_STAT_WIDTH])
+        h = int(hole_stats[index, cv2.CC_STAT_HEIGHT])
         area = int(hole_stats[index, cv2.CC_STAT_AREA])
-        touches_border = x == 0 or y == 0 or x + width >= image.width or y + height >= image.height
+        touches_border = x == 0 or y == 0 or x + w >= image.width or y + h >= image.height
         if area <= 30 and not touches_border:
             keep[hole_labels == index] = 1
 
-    alpha = cv2.GaussianBlur(keep * 255, (3, 3), 0)
-    alpha = np.minimum(alpha, pixels[:, :, 3])
-    pixels[:, :, 3] = alpha
+    # Смягчаем только краи маски кожи, не распространяя её на одежду.
+    # Альфа создаётся ТОЛЬКО из отобранных компонент кожи.
+    # Для Мирона правая рука (character_key='miron', is_left_arm=False)
+    # имеет узкое запястье — расширяем альфа, чтобы связать предплечье и кисть.
+    needs_wrist_dilation = (character_key == 'miron' and not is_left_arm)
+    
+    alpha = cv2.GaussianBlur(keep.astype(np.float32), (5, 5), 0)
+    alpha = alpha * (skin_raw > 0).astype(np.float32)
+    edge_alpha = (pixels[:, :, 3].astype(np.float32) / 255.0)
+    alpha = alpha * edge_alpha
+    
+    if needs_wrist_dilation:
+        # Чуть расширяем альфа, чтобы соединить предплечье и кисть в запястье.
+        alpha = cv2.dilate(alpha, np.ones((3, 3), dtype=np.float32))
+        alpha = alpha * edge_alpha
+    
+    pixels[:, :, 3] = np.clip(alpha * 255, 0, 255).astype(np.uint8)
     return Image.fromarray(pixels, mode='RGBA')
+
+
+def feather_alpha_edge(
+    image: Image.Image,
+    edge: str,
+    radius: float = 2.5,
+) -> Image.Image:
+    """Смягчает только внутренний край части, не размывая силуэт."""
+    pixels = np.asarray(image.convert('RGBA')).copy()
+    height, width = pixels.shape[:2]
+    if edge == 'left':
+        distance = np.arange(width, dtype=np.float32)[None, :]
+    elif edge == 'right':
+        distance = np.arange(width - 1, -1, -1, dtype=np.float32)[None, :]
+    elif edge == 'top':
+        distance = np.arange(height, dtype=np.float32)[:, None]
+    elif edge == 'bottom':
+        distance = np.arange(height - 1, -1, -1, dtype=np.float32)[:, None]
+    else:
+        raise ValueError(f'Неизвестный край части: {edge}')
+
+    weight = np.clip(distance / max(1.0, radius), 0.0, 1.0)
+    weight = weight * weight * (3.0 - 2.0 * weight)
+    pixels[:, :, 3] = np.minimum(
+        pixels[:, :, 3],
+        np.clip(weight * 255.0, 0, 255).astype(np.uint8),
+    )
+    return Image.fromarray(pixels, mode='RGBA')
+
+
+def split_part_region(
+    image: Image.Image,
+    source_bbox: tuple[int, int, int, int],
+    axis: str,
+    start: int,
+    end: int,
+    pivot: Point,
+) -> tuple[Image.Image, tuple[float, float], tuple[int, int, int, int]]:
+    """Вырезает из целой конечности перекрывающуюся часть по координатам исходника."""
+    pixels = np.asarray(image.convert('RGBA')).copy()
+    if axis == 'x':
+        coordinates = np.arange(image.width, dtype=np.int32)[None, :] + source_bbox[0]
+        keep = (coordinates >= start) & (coordinates <= end)
+    elif axis == 'y':
+        coordinates = np.arange(image.height, dtype=np.int32)[:, None] + source_bbox[1]
+        keep = (coordinates >= start) & (coordinates <= end)
+    else:
+        raise ValueError(f'Неизвестная ось разбиения части: {axis}')
+
+    pixels[:, :, 3] = np.minimum(
+        pixels[:, :, 3],
+        np.where(keep, pixels[:, :, 3], 0).astype(np.uint8),
+    )
+    region = Image.fromarray(pixels, mode='RGBA')
+    bbox = region.getchannel('A').getbbox()
+    if bbox is None:
+        raise RuntimeError('Область разбиения конечности оказалась пустой.')
+    cropped = region.crop(bbox)
+    global_bbox = (
+        source_bbox[0] + bbox[0],
+        source_bbox[1] + bbox[1],
+        source_bbox[0] + bbox[2],
+        source_bbox[1] + bbox[3],
+    )
+    local_pivot = (
+        pivot[0] - global_bbox[0],
+        pivot[1] - global_bbox[1],
+    )
+    return cropped, local_pivot, global_bbox
 
 
 def remove_large_light_background(image: Image.Image, min_area: int = 60) -> Image.Image:
@@ -676,84 +887,130 @@ def make_face_patch(
     patch_alpha = np.zeros(source_rgb.shape[:2], dtype=np.float32)
     strokes = np.zeros((*source_rgb.shape[:2], 4), dtype=np.uint8)
 
-    if mode == 'blink':
-        eye_regions: list[np.ndarray] = []
-        for eye in definition.eyes:
-            region = np.zeros(source_rgb.shape[:2], dtype=np.uint8)
+    if mode == 'blink' or mode.startswith('blink-stage-'):
+        ratio = 1.0 if mode == 'blink' else int(mode.rsplit('-', 1)[1]) / 4.0
+
+        for eye_polygon, blink_eye in zip(definition.eyes, definition.blink_eyes):
+            eye_mask = np.zeros(source_rgb.shape[:2], dtype=np.uint8)
             cv2.fillPoly(
-                region,
-                [np.asarray(eye, dtype=np.int32)],
+                eye_mask,
+                [np.asarray(eye_polygon, dtype=np.int32)],
                 255,
             )
-            region = cv2.dilate(region, np.ones((3, 3), dtype=np.uint8))
-            eye_regions.append(region)
+            skin = cv2.inpaint(
+                source_rgb,
+                eye_mask,
+                3,
+                cv2.INPAINT_TELEA,
+            )
+            skin = cv2.GaussianBlur(
+                skin.astype(np.float32),
+                (0, 0),
+                1.1,
+            ).astype(np.uint8)
 
-        # Веко не заливается плоским цветом: кожа между верхним и нижним краем
-        # глаза интерполируется по локальным пикселям, поэтому накладка не
-        # превращается в светлый прямоугольник на лице.
-        smoothed = cv2.GaussianBlur(
-            source_rgb.astype(np.float32),
-            (0, 0),
-            1.4,
-        )
-        for region in eye_regions:
-            rows, columns = np.where(region > 0)
-            if len(rows) == 0:
+            xs = [point[0] for point in eye_polygon]
+            ys = [point[1] for point in eye_polygon]
+            left = min(xs)
+            right = max(xs)
+            top = min(ys)
+            bottom = max(ys)
+            width = max(1, right - left)
+            height = max(1, bottom - top)
+
+            if ratio >= 0.999:
+                # Полностью закрытый глаз заменяет радужку кожей внутри
+                # мягкого овального контура. За пределами глаза остаётся
+                # исходная кожа, поэтому у накладки нет прямоугольных краёв.
+                center_x = round((left + right) / 2)
+                center_y = round((top + bottom) / 2)
+                upper_arc: list[Point] = []
+                lower_arc: list[Point] = []
+                for step in range(25):
+                    t = step / 24
+                    x = round(left + width * t)
+                    bulge = np.sin(np.pi * t)
+                    upper_arc.append((x, round(center_y - height * bulge / 2)))
+                    lower_arc.append((x, round(center_y + height * bulge / 2)))
+                covered_mask = np.zeros(source_rgb.shape[:2], dtype=np.uint8)
+                cv2.fillPoly(
+                    covered_mask,
+                    [np.asarray([*upper_arc, *reversed(lower_arc)], dtype=np.int32)],
+                    255,
+                )
+                alpha_mask = cv2.dilate(
+                    covered_mask,
+                    np.ones((5, 5), dtype=np.uint8),
+                )
+                repaired[covered_mask > 0] = skin[covered_mask > 0]
+                soft_alpha = cv2.GaussianBlur(
+                    alpha_mask,
+                    (5, 5),
+                    0,
+                ).astype(np.float32) / 255.0
+                patch_alpha = np.maximum(patch_alpha, soft_alpha)
+
+                curve = [
+                    (
+                        round(left + 2 + (width - 4) * step / 24),
+                        round(
+                            blink_eye.lid_center_y
+                            + 1
+                            - np.sin(np.pi * step / 24)
+                        ),
+                    )
+                    for step in range(25)
+                ]
+                draw_antialiased_polyline(
+                    strokes,
+                    curve,
+                    (*definition.eye_color, 255),
+                    2,
+                )
                 continue
-            for x in range(int(columns.min()), int(columns.max()) + 1):
-                column_rows = np.where(region[:, x] > 0)[0]
-                if len(column_rows) == 0:
-                    continue
-                first = int(column_rows.min())
-                last = int(column_rows.max())
-                upper_row = max(0, first - 3)
-                lower_row = min(source_rgb.shape[0] - 1, last + 3)
-                upper = smoothed[upper_row, x]
-                lower = smoothed[lower_row, x]
-                span = np.arange(first, last + 1, dtype=np.float32)
-                weight = (span - first) / max(1.0, float(last - first))
-                blend = (
-                    upper[None, :] * (1.0 - weight[:, None])
-                    + lower[None, :] * weight[:, None]
-                )
-                repaired[first:last + 1, x] = np.clip(
-                    blend,
-                    0.0,
-                    255.0,
-                ).astype(np.uint8)
 
-        softened = cv2.GaussianBlur(
-            repaired.astype(np.float32),
-            (0, 0),
-            0.8,
-        )
-        for region in eye_regions:
-            mask = region > 0
-            repaired[mask] = softened[mask].astype(np.uint8)
-            outside = cv2.distanceTransform(
-                (region == 0).astype(np.uint8),
-                cv2.DIST_L2,
-                5,
-            )
-            patch_alpha = np.maximum(
-                patch_alpha,
-                np.clip(1.0 - outside / 1.5, 0.0, 1.0),
-            )
+            # Верхнее веко опускается по дуге. Пятно кожи выходит на два
+            # пикселя за верхнюю границу глаза и сходит на нет в углах,
+            # поэтому у стадии нет видимого прямоугольного блока.
+            curve: list[Point] = []
+            for step in range(25):
+                t = step / 24
+                x = round(left + width * t)
+                envelope = max(0.0, np.sin(np.pi * t)) ** 0.72
+                y = round(top + ratio * height * envelope)
+                curve.append((x, y))
 
-        for eye in definition.blink_eyes:
-            left = eye.center[0] - eye.axes[0] + 4
-            right = eye.center[0] + eye.axes[0] - 4
-            curve = [
+            region = np.zeros(source_rgb.shape[:2], dtype=np.uint8)
+            region_polygon = [
+                (left - 2, top - 2),
+                (right + 2, top - 2),
+                *reversed(curve),
+            ]
+            cv2.fillPoly(
+                region,
+                [np.asarray(region_polygon, dtype=np.int32)],
+                255,
+            )
+            covered_mask = cv2.bitwise_and(region, eye_mask)
+            repaired[covered_mask > 0] = skin[covered_mask > 0]
+            soft_alpha = cv2.GaussianBlur(
+                region,
+                (3, 3),
+                0,
+            ).astype(np.float32) / 255.0
+            patch_alpha = np.maximum(patch_alpha, soft_alpha)
+
+            lid_curve = [
                 (
-                    round(left + (right - left) * step / 24),
-                    round(eye.lid_center_y - np.sin(np.pi * step / 24)),
+                    x,
+                    round(y - 0.8 * np.sin(np.pi * step / 24)),
                 )
-                for step in range(25)
+                for step, (x, y) in enumerate(curve)
             ]
             draw_antialiased_polyline(
                 strokes,
-                curve,
-                (*definition.eye_color, 255),
+                lid_curve,
+                (*definition.eye_color, 235),
                 2,
             )
     elif mode == 'mouth-open':
@@ -889,59 +1146,91 @@ def compose_pose(
     width, height = definition.canvas_size
     canvas = Image.new('RGBA', (width, height), (0, 0, 0, 0))
 
-    upper_angles = {'arm-l-upper': 0.0, 'arm-r-upper': 0.0}
-    lower_angles = {'arm-l-lower': 0.0, 'arm-r-lower': 0.0}
-    head_angle = 0.0
-
-    if pose == 'neutral':
-        upper_angles = {'arm-l-upper': 0.0, 'arm-r-upper': 0.0}
-        lower_angles = {'arm-l-lower': 0.0, 'arm-r-lower': 0.0}
-    elif pose == 'talk':
-        upper_angles = {'arm-l-upper': 0.0, 'arm-r-upper': 0.0}
-        lower_angles = {'arm-l-lower': 0.0, 'arm-r-lower': 0.0}
-        head_angle = -3.0
+    angles = {
+        'arm-l-upper': 0.0,
+        'arm-l-lower': 0.0,
+        'arm-r-upper': 0.0,
+        'arm-r-lower': 0.0,
+        'leg-l': 0.0,
+        'leg-l-lower': 0.0,
+        'leg-l-foot': 0.0,
+        'leg-r': 0.0,
+        'leg-r-lower': 0.0,
+        'leg-r-foot': 0.0,
+        'head': 0.0,
+    }
+    if pose == 'talk':
+        angles['head'] = -3.0
     elif pose == 'wave':
-        upper_angles = {'arm-l-upper': -0.5, 'arm-r-upper': 0.0}
-        lower_angles = {'arm-l-lower': 0.0, 'arm-r-lower': 0.0}
-        head_angle = -4.0
+        angles['arm-l-upper'] = -50.0
+        angles['arm-l-lower'] = -12.0
+        angles['head'] = -4.0
     elif pose == 'head-turn':
-        head_angle = -6.0
-
-    placements: list[tuple[str, Point]] = [
-        ('leg-l', definition.leg_l.pivot),
-        ('leg-r', definition.leg_r.pivot),
-        ('torso', definition.torso.pivot),
-    ]
+        angles['head'] = -6.0
 
     left_elbow = rotate_point(
         definition.arm_l_lower.pivot,
         definition.arm_l_upper.pivot,
-        upper_angles['arm-l-upper'],
+        angles['arm-l-upper'],
     )
     right_elbow = rotate_point(
         definition.arm_r_lower.pivot,
         definition.arm_r_upper.pivot,
-        upper_angles['arm-r-upper'],
+        angles['arm-r-upper'],
     )
-    placements.extend(
-        [
-            ('arm-l-upper', definition.arm_l_upper.pivot),
-            ('arm-r-upper', definition.arm_r_upper.pivot),
-            ('arm-l-lower', left_elbow),
-            ('arm-r-lower', right_elbow),
-            ('head', definition.head.pivot),
-        ]
+    left_knee = rotate_point(
+        definition.leg_l_knee,
+        definition.leg_l.pivot,
+        angles['leg-l'],
+    )
+    right_knee = rotate_point(
+        definition.leg_r_knee,
+        definition.leg_r.pivot,
+        angles['leg-r'],
+    )
+    left_ankle = rotate_point(
+        rotate_point(
+            definition.leg_l_ankle,
+            left_knee,
+            angles['leg-l-lower'],
+        ),
+        definition.leg_l.pivot,
+        angles['leg-l'],
+    )
+    right_ankle = rotate_point(
+        rotate_point(
+            definition.leg_r_ankle,
+            right_knee,
+            angles['leg-r-lower'],
+        ),
+        definition.leg_r.pivot,
+        angles['leg-r'],
     )
 
-    angles = {
-        'arm-l-upper': upper_angles['arm-l-upper'],
-        'arm-r-upper': upper_angles['arm-r-upper'],
-        'arm-l-lower': lower_angles['arm-l-lower'],
-        'arm-r-lower': lower_angles['arm-r-lower'],
-        'head': head_angle,
-    }
+    angles['arm-l-lower'] += angles['arm-l-upper']
+    angles['arm-r-lower'] += angles['arm-r-upper']
+    angles['leg-l-foot'] += angles['leg-l'] + angles['leg-l-lower']
+    angles['leg-l-lower'] += angles['leg-l']
+    angles['leg-r-foot'] += angles['leg-r'] + angles['leg-r-lower']
+    angles['leg-r-lower'] += angles['leg-r']
 
-    for key, anchor in placements:
+    placements: list[tuple[int, str, Point]] = [
+        (10, 'leg-l', definition.leg_l.pivot),
+        (11, 'leg-l-lower', left_knee),
+        (12, 'leg-l-foot', left_ankle),
+        (13, 'leg-r', definition.leg_r.pivot),
+        (14, 'leg-r-lower', right_knee),
+        (15, 'leg-r-foot', right_ankle),
+        (20, 'torso', definition.torso.pivot),
+        (29, 'arm-r-lower', right_elbow),
+        (35, 'neck', definition.neck.pivot),
+        (30, 'arm-l-upper', definition.arm_l_upper.pivot),
+        (31, 'arm-l-lower', left_elbow),
+        (32, 'arm-r-upper', definition.arm_r_upper.pivot),
+        (40, 'head', definition.head.pivot),
+    ]
+
+    for _, key, anchor in sorted(placements, key=lambda item: item[0]):
         part = parts[key]
         local_pivot = pivots[key]
         angle = angles.get(key, 0.0)
@@ -1068,11 +1357,27 @@ def prepare_character(
     """Готовит и сохраняет все части одного персонажа."""
     parts_root = output_root / 'parts'
     parts_root.mkdir(parents=True, exist_ok=True)
+    source_bbox = (0, 0, source.width, source.height)
 
     torso_source = inpaint_torso(source, segmented, definition)
     torso_source = remove_large_light_background(torso_source)
     torso, torso_pivot, _ = crop_part(torso_source, torso_source, definition.torso)
     head, head_pivot, head_bbox = crop_part(source, segmented, definition.head)
+    neck, neck_pivot, neck_bbox = crop_part(
+        source,
+        segmented,
+        definition.neck,
+        refine_polygon_alpha(source, segmented, definition.neck.polygon),
+    )
+    neck_pixels = np.asarray(neck.convert('RGBA')).copy()
+    global_rows = np.arange(neck.height)[:, None] + neck_bbox[1]
+    neck_pixels[:, :, 3] = np.where(
+        global_rows < definition.neck_top,
+        0,
+        neck_pixels[:, :, 3],
+    )
+    neck = Image.fromarray(neck_pixels, mode='RGBA')
+
     arm_l_upper, arm_l_upper_pivot, _ = crop_part(
         source,
         segmented,
@@ -1097,32 +1402,108 @@ def prepare_character(
         definition.arm_r_lower,
         refine_polygon_alpha(source, segmented, definition.arm_r_lower.polygon),
     )
+
     arm_l_upper = remove_light_background(arm_l_upper)
-    arm_l_lower = extract_skin_arm(remove_light_background(arm_l_lower))
+    arm_l_lower = extract_skin_arm(remove_light_background(arm_l_lower), is_left_arm=True, character_key=definition.key)
     arm_r_upper = remove_light_background(arm_r_upper)
-    arm_r_lower = extract_skin_arm(remove_light_background(arm_r_lower))
-    leg_l, leg_l_pivot, _ = crop_part(source, segmented, definition.leg_l)
-    leg_r, leg_r_pivot, _ = crop_part(source, segmented, definition.leg_r)
+    arm_r_lower = extract_skin_arm(remove_light_background(arm_r_lower), is_left_arm=False, character_key=definition.key)
+
+    leg_l_source, _, leg_l_bbox = crop_part(
+        source,
+        segmented,
+        definition.leg_l,
+    )
+    leg_r_source, _, leg_r_bbox = crop_part(
+        source,
+        segmented,
+        definition.leg_r,
+    )
+
+    leg_l, leg_l_pivot, _ = split_part_region(
+        leg_l_source,
+        leg_l_bbox,
+        'y',
+        source_bbox[1],
+        definition.leg_l_knee[1] + 8,
+        definition.leg_l.pivot,
+    )
+    leg_l_lower, leg_l_lower_pivot, _ = split_part_region(
+        leg_l_source,
+        leg_l_bbox,
+        'y',
+        definition.leg_l_knee[1] - 16,
+        definition.leg_l_ankle[1] + 18,
+        definition.leg_l_knee,
+    )
+    leg_l_foot, leg_l_foot_pivot, _ = split_part_region(
+        leg_l_source,
+        leg_l_bbox,
+        'y',
+        definition.leg_l_ankle[1] - 18,
+        source_bbox[3],
+        definition.leg_l_ankle,
+    )
+    leg_r, leg_r_pivot, _ = split_part_region(
+        leg_r_source,
+        leg_r_bbox,
+        'y',
+        source_bbox[1],
+        definition.leg_r_knee[1] + 8,
+        definition.leg_r.pivot,
+    )
+    leg_r_lower, leg_r_lower_pivot, _ = split_part_region(
+        leg_r_source,
+        leg_r_bbox,
+        'y',
+        definition.leg_r_knee[1] - 16,
+        definition.leg_r_ankle[1] + 18,
+        definition.leg_r_knee,
+    )
+    leg_r_foot, leg_r_foot_pivot, _ = split_part_region(
+        leg_r_source,
+        leg_r_bbox,
+        'y',
+        definition.leg_r_ankle[1] - 18,
+        source_bbox[3],
+        definition.leg_r_ankle,
+    )
+
+    leg_l = feather_alpha_edge(leg_l, 'bottom')
+    leg_l_lower = feather_alpha_edge(leg_l_lower, 'top')
+    leg_l_foot = feather_alpha_edge(leg_l_foot, 'top')
+    leg_r = feather_alpha_edge(leg_r, 'bottom')
+    leg_r_lower = feather_alpha_edge(leg_r_lower, 'top')
+    leg_r_foot = feather_alpha_edge(leg_r_foot, 'top')
 
     parts: dict[str, Image.Image] = {
         'head': head,
         'torso': torso,
+        'neck': neck,
         'arm-l-upper': arm_l_upper,
         'arm-l-lower': arm_l_lower,
         'arm-r-upper': arm_r_upper,
         'arm-r-lower': arm_r_lower,
         'leg-l': leg_l,
+        'leg-l-lower': leg_l_lower,
+        'leg-l-foot': leg_l_foot,
         'leg-r': leg_r,
+        'leg-r-lower': leg_r_lower,
+        'leg-r-foot': leg_r_foot,
     }
     pivots: dict[str, Point] = {
         'head': head_pivot,
         'torso': torso_pivot,
+        'neck': neck_pivot,
         'arm-l-upper': arm_l_upper_pivot,
         'arm-l-lower': arm_l_lower_pivot,
         'arm-r-upper': arm_r_upper_pivot,
         'arm-r-lower': arm_r_lower_pivot,
         'leg-l': leg_l_pivot,
+        'leg-l-lower': leg_l_lower_pivot,
+        'leg-l-foot': leg_l_foot_pivot,
         'leg-r': leg_r_pivot,
+        'leg-r-lower': leg_r_lower_pivot,
+        'leg-r-foot': leg_r_foot_pivot,
     }
 
     width, height = definition.canvas_size
@@ -1131,32 +1512,48 @@ def prepare_character(
     part_bones = {
         'head': 'head',
         'torso': 'body',
+        'neck': 'body',
         'arm-l-upper': 'arm-l-upper',
         'arm-l-lower': 'arm-l-lower',
         'arm-r-upper': 'arm-r-upper',
         'arm-r-lower': 'arm-r-lower',
         'leg-l': 'leg-l',
+        'leg-l-lower': 'leg-l-lower',
+        'leg-l-foot': 'leg-l-foot',
         'leg-r': 'leg-r',
+        'leg-r-lower': 'leg-r-lower',
+        'leg-r-foot': 'leg-r-foot',
     }
     part_z = {
         'head': 40,
         'torso': 20,
+        'neck': 35,
+        'arm-r-lower': 29,
         'arm-l-upper': 30,
         'arm-l-lower': 31,
         'arm-r-upper': 32,
-        'arm-r-lower': 29,
         'leg-l': 10,
-        'leg-r': 11,
+        'leg-l-lower': 11,
+        'leg-l-foot': 12,
+        'leg-r': 13,
+        'leg-r-lower': 14,
+        'leg-r-foot': 15,
     }
     bone_pivots = {
         'body': body_bone.pivot,
         'head': head_bone.pivot,
         'arm-l-upper': definition.arm_l_upper.pivot,
         'arm-l-lower': definition.arm_l_lower.pivot,
+        'arm-l-hand': definition.arm_l_wrist,
         'arm-r-upper': definition.arm_r_upper.pivot,
         'arm-r-lower': definition.arm_r_lower.pivot,
+        'arm-r-hand': definition.arm_r_wrist,
         'leg-l': definition.leg_l.pivot,
+        'leg-l-lower': definition.leg_l_knee,
+        'leg-l-foot': definition.leg_l_ankle,
         'leg-r': definition.leg_r.pivot,
+        'leg-r-lower': definition.leg_r_knee,
+        'leg-r-foot': definition.leg_r_ankle,
     }
 
     saved: list[dict[str, object]] = []
@@ -1168,12 +1565,17 @@ def prepare_character(
         source_pivot = {
             'head': definition.head.pivot,
             'torso': definition.torso.pivot,
+            'neck': definition.neck.pivot,
             'arm-l-upper': definition.arm_l_upper.pivot,
             'arm-l-lower': definition.arm_l_lower.pivot,
             'arm-r-upper': definition.arm_r_upper.pivot,
             'arm-r-lower': definition.arm_r_lower.pivot,
             'leg-l': definition.leg_l.pivot,
+            'leg-l-lower': definition.leg_l_knee,
+            'leg-l-foot': definition.leg_l_ankle,
             'leg-r': definition.leg_r.pivot,
+            'leg-r-lower': definition.leg_r_knee,
+            'leg-r-foot': definition.leg_r_ankle,
         }[key]
         saved.append({
             'id': key,
@@ -1193,12 +1595,23 @@ def prepare_character(
 
     overlays: list[dict[str, object]] = []
     overlay_z_indexes = {
+        'blink-stage-1': 50,
+        'blink-stage-2': 50,
+        'blink-stage-3': 50,
         'blink': 50,
         'expression-happy': 51,
         'eyebrow-question': 52,
         'mouth-open': 53,
     }
-    for mode in ('blink', 'mouth-open', 'expression-happy', 'eyebrow-question'):
+    for mode in (
+        'blink-stage-1',
+        'blink-stage-2',
+        'blink-stage-3',
+        'blink',
+        'mouth-open',
+        'expression-happy',
+        'eyebrow-question',
+    ):
         overlay = make_face_patch(source, segmented, definition, mode, head_bbox)
         path = parts_root / f'{definition.key}-{mode}.png'
         overlay.save(path)
@@ -1255,8 +1668,16 @@ def prepare_character(
             'head': 'head',
             'arm_l': 'arm-l-upper',
             'arm_l_forearm': 'arm-l-lower',
+            'arm_l_hand': 'arm-l-hand',
             'arm_r': 'arm-r-upper',
             'arm_r_forearm': 'arm-r-lower',
+            'arm_r_hand': 'arm-r-hand',
+            'leg_l': 'leg-l',
+            'leg_l_lower': 'leg-l-lower',
+            'leg_l_foot': 'leg-l-foot',
+            'leg_r': 'leg-r',
+            'leg_r_lower': 'leg-r-lower',
+            'leg_r_foot': 'leg-r-foot',
         },
         'faceLandmarks': {
             'eyes': [list(eye) for eye in definition.eyes],

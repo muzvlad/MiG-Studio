@@ -120,6 +120,33 @@ test('TC-23-16: поворот родителя поворачивает сдв�
   assertClose(arm.y, 0.7, 'pivot руки по Y');
 });
 
+test('неквадратный холст поворачивает смещение кости в пикселях', () => {
+  const document = createDocument();
+  document.canvas = { width: 330, height: 750 };
+  document.bones[0].offsetX = 0.5;
+  document.bones[0].offsetY = 0.52;
+  document.bones[0].rotation = 10;
+  document.bones[1].offsetX = 11 / 330;
+  document.bones[1].offsetY = -216 / 750;
+
+  const state = shared.computeRigState(document, null);
+  const arm = state.bones.get('arm');
+  const radians = (10 * Math.PI) / 180;
+  const pixelX = (11 / 330) * 330;
+  const pixelY = (-216 / 750) * 750;
+
+  assertClose(
+    arm.x,
+    0.5 + (pixelX * Math.cos(radians) - pixelY * Math.sin(radians)) / 330,
+    'pivot руки по X',
+  );
+  assertClose(
+    arm.y,
+    0.52 + (pixelX * Math.sin(radians) + pixelY * Math.cos(radians)) / 750,
+    'pivot руки по Y',
+  );
+});
+
 test('TC-23-16: часть наследует состояние кости', () => {
   const document = createDocument();
   document.bones[1].rotation = 30;

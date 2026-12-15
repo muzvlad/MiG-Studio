@@ -35,6 +35,8 @@ tmp/
 temp/
 .cache/
 .cache-loader/
+__pycache__/
+*.pyc
 
 # Logs
 logs/

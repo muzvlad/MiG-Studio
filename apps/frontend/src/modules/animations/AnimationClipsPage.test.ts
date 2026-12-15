@@ -72,7 +72,9 @@ function clip(
 }
 
 /** Профиль персонажа с одной частью и ролью кости. */
-function profile(): CharacterProductionProfileResponse {
+function profile(
+  canvas: { width: number; height: number } = { width: 1024, height: 1024 },
+): CharacterProductionProfileResponse {
   return {
     id: 'profile-1',
     projectId: PROJECT_ID,
@@ -87,7 +89,7 @@ function profile(): CharacterProductionProfileResponse {
         status: 'approved',
         document: {
           version: 1,
-          canvas: { width: 1024, height: 1024 },
+          canvas,
           bones: [
             {
               id: 'root',
@@ -131,7 +133,10 @@ function profile(): CharacterProductionProfileResponse {
 }
 
 /** API-заглушка страницы: клипы, персонажи и профиль. */
-function apiStub(clips: AnimationClipResponse[] = [clip()]) {
+function apiStub(
+  clips: AnimationClipResponse[] = [clip()],
+  productionProfile: CharacterProductionProfileResponse = profile(),
+) {
   return {
     listAnimationClips: vi.fn(async (_projectId: string, _signal?: AbortSignal) => clips),
     listCharacters: vi.fn(async (_projectId: string, _signal?: AbortSignal) => [
@@ -152,7 +157,7 @@ function apiStub(clips: AnimationClipResponse[] = [clip()]) {
       },
     ]),
     getCharacterProductionProfile: vi.fn(
-      async (_characterId: string, _signal?: AbortSignal) => profile(),
+      async (_characterId: string, _signal?: AbortSignal) => productionProfile,
     ),
     createAnimationClip: vi.fn(
       async (_projectId: string, _input: AnimationClipCreateRequest) =>
@@ -214,6 +219,30 @@ describe('библиотека анимационных клипов', () => {
     expect(wrapper.find('canvas[data-testid="animation-canvas"]').exists()).toBe(true);
   });
 
+  it('сохраняет пропорции неквадратного холста в предпросмотре', async () => {
+    const wrapper = await mountWithApi(AnimationClipsPage, {
+      props: { projectId: PROJECT_ID },
+      api: apiStub([clip()], profile({ width: 330, height: 750 })),
+    });
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('дыхание');
+    });
+
+    const characterSelect = wrapper
+      .findAll('select')
+      .find((select) => select.findAll('option').some((option) => option.text() === 'Мирон'));
+    await characterSelect?.setValue(CHARACTER_ID);
+
+    await vi.waitFor(() => {
+      const element = wrapper.find('canvas').element as HTMLCanvasElement;
+      expect(element.width).toBe(211);
+      expect(element.height).toBe(480);
+    });
+
+    wrapper.unmount();
+  });
+
   it('заводит новый клип по имени и категории', async () => {
     const api = apiStub();
     const wrapper = await mountWithApi(AnimationClipsPage, {
@@ -265,6 +294,7 @@ describe('библиотека анимационных клипов', () => {
       restore: vi.fn(),
       translate: vi.fn(),
       rotate: vi.fn(),
+      scale: vi.fn(),
       drawImage: vi.fn(),
       fillStyle: '',
       globalAlpha: 1,
@@ -288,8 +318,8 @@ describe('библиотека анимационных клипов', () => {
     // Изображение части загружается один раз: первый вызов кэширует файл,
     // второй рисует его. Поэтому предпросмотр перерисовывается движением по
     // времени клипа.
-    const slider = wrapper.find('input[type="range"]');
-    await slider.setValue('1000');
+    const timelineSlider = wrapper.find('[data-testid="preview-timeline"]');
+    await timelineSlider.setValue(1000);
 
     await vi.waitFor(() => {
       expect(context.drawImage).toHaveBeenCalled();
@@ -348,6 +378,7 @@ describe('библиотека анимационных клипов', () => {
       restore: vi.fn(),
       translate: vi.fn(),
       rotate: vi.fn(),
+      scale: vi.fn(),
       drawImage: vi.fn(),
       fillStyle: '',
       globalAlpha: 1,
@@ -365,8 +396,8 @@ describe('библиотека анимационных клипов', () => {
 
     // Изображение части загружается лениво: первый расчёт кэширует файл,
     // а движение по времени клипа вызывает следующий расчёт и отрисовку.
-    const slider = wrapper.find('input[type="range"]');
-    await slider.setValue('1000');
+    const timelineSlider = wrapper.find('[data-testid="preview-timeline"]');
+    await timelineSlider.setValue(1000);
 
     await vi.waitFor(() => {
       expect(context.drawImage).toHaveBeenCalled();

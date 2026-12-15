@@ -203,13 +203,34 @@ export function computeRigState(
     byId.set(bone.id, bone);
   }
 
+  const canvasWidth = Math.max(1, document.canvas.width);
+  const canvasHeight = Math.max(1, document.canvas.height);
+
   for (const bone of document.bones) {
-    bones.set(bone.id, computeBoneState(bone, byId, poseTransforms, new Set()));
+    bones.set(
+      bone.id,
+      computeBoneState(
+        bone,
+        byId,
+        poseTransforms,
+        new Set(),
+        canvasWidth,
+        canvasHeight,
+      ),
+    );
   }
 
   const parts = new Map<string, CharacterProfilePartState>();
   for (const part of document.parts) {
-    parts.set(part.id, computePartState(part, bones.get(part.boneId ?? '') ?? null));
+    parts.set(
+      part.id,
+      computePartState(
+        part,
+        bones.get(part.boneId ?? '') ?? null,
+        canvasWidth,
+        canvasHeight,
+      ),
+    );
   }
 
   return { bones, parts };
@@ -226,6 +247,8 @@ function computeBoneState(
   byId: ReadonlyMap<string, CharacterProfileBone>,
   poseTransforms: ReadonlyMap<string, CharacterProfilePoseTransform>,
   visited: ReadonlySet<string>,
+  canvasWidth: number,
+  canvasHeight: number,
 ): CharacterProfileBoneState {
   if (visited.has(bone.id)) {
     throw new Error(`Цикл в дереве костей: ${bone.id}`);
@@ -244,15 +267,28 @@ function computeBoneState(
 
   const nextVisited = new Set(visited);
   nextVisited.add(bone.id);
-  const parentState = computeBoneState(parent, byId, poseTransforms, nextVisited);
+  const parentState = computeBoneState(
+    parent,
+    byId,
+    poseTransforms,
+    nextVisited,
+    canvasWidth,
+    canvasHeight,
+  );
   const radians = degreesToRadians(parentState.angle);
   const cos = Math.cos(radians);
   const sin = Math.sin(radians);
 
+  // Смещения нормализованы отдельно по ширине и высоте холста. Поворот
+  // выполняется в пикселях: иначе у вытянутого персонажа голова и конечности
+  // уходили бы в сторону при малом наклоне корпуса.
+  const pixelOffsetX = offsetX * canvasWidth * parentState.scale;
+  const pixelOffsetY = offsetY * canvasHeight * parentState.scale;
+
   return {
     id: bone.id,
-    x: parentState.x + (offsetX * parentState.scale * cos - offsetY * parentState.scale * sin),
-    y: parentState.y + (offsetX * parentState.scale * sin + offsetY * parentState.scale * cos),
+    x: parentState.x + (pixelOffsetX * cos - pixelOffsetY * sin) / canvasWidth,
+    y: parentState.y + (pixelOffsetX * sin + pixelOffsetY * cos) / canvasHeight,
     angle: parentState.angle + rotation,
     scale: parentState.scale * scale,
   };
@@ -262,6 +298,8 @@ function computeBoneState(
 function computePartState(
   part: CharacterProfilePart,
   boneState: CharacterProfileBoneState | null,
+  canvasWidth: number,
+  canvasHeight: number,
 ): CharacterProfilePartState {
   if (boneState === null) {
     return {
@@ -280,13 +318,13 @@ function computePartState(
   const radians = degreesToRadians(boneState.angle);
   const cos = Math.cos(radians);
   const sin = Math.sin(radians);
-  const offsetX = part.offsetX * boneState.scale;
-  const offsetY = part.offsetY * boneState.scale;
+  const pixelOffsetX = part.offsetX * canvasWidth * boneState.scale;
+  const pixelOffsetY = part.offsetY * canvasHeight * boneState.scale;
 
   return {
     id: part.id,
-    x: boneState.x + (offsetX * cos - offsetY * sin),
-    y: boneState.y + (offsetX * sin + offsetY * cos),
+    x: boneState.x + (pixelOffsetX * cos - pixelOffsetY * sin) / canvasWidth,
+    y: boneState.y + (pixelOffsetX * sin + pixelOffsetY * cos) / canvasHeight,
     angle: boneState.angle + part.rotation,
     scale: boneState.scale * part.scale,
     opacity: part.opacity ?? 1,

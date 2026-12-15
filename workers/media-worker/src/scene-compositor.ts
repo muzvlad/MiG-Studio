@@ -192,7 +192,11 @@ function drawCharacter(
   const state = evaluateCharacterState(character.segments, timeMs);
   const pose = buildAnimationPose(document, state);
   const rigState = applyPartAnimationOpacity(
-    applyCharacterTransform(computeRigState(document, pose), state.character),
+    applyCharacterTransform(
+      computeRigState(document, pose),
+      state.character,
+      document.canvas,
+    ),
     state.parts,
   );
 

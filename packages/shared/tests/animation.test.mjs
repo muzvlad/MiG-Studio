@@ -178,6 +178,28 @@ test('TC-24-05: кость, которой клип не касается, со�
   assertClose(rig.bones.get('root').angle, 10, 'угол корня не изменился');
 });
 
+test('поворот всего персонала учитывает пропорции холста', () => {
+  const document = createDocument();
+  document.canvas = { width: 330, height: 750 };
+  document.bones[0].offsetX = 0.5;
+  document.bones[0].offsetY = 0.52;
+  document.bones[0].rotation = 0;
+
+  const rig = shared.computeRigState(document, null);
+  const transformed = shared.applyCharacterTransform(
+    rig,
+    { rotation: 10, offsetX: 0, offsetY: 0, scale: 1 },
+    document.canvas,
+  );
+  const root = transformed.bones.get('root');
+  const radians = (10 * Math.PI) / 180;
+  const pixelY = (0.52 - 0.5) * 750;
+
+  assertClose(root.x, 0.5 + (-pixelY * Math.sin(radians)) / 330, 'корень по X');
+  assertClose(root.y, 0.5 + (pixelY * Math.cos(radians)) / 750, 'корень по Y');
+  assertClose(root.angle, 10, 'угол корня');
+});
+
 test('TC-24-05: кроссфейд смешивает состояния двух клипов', () => {
   const from = shared.evaluateAnimationClip(
     createClip({ tracks: [{ target: 'character', keyframes: [keyframe(0, { rotation: 0 })] }] }),

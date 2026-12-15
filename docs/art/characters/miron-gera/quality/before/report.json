@@ -1,0 +1,135 @@
+{
+  "label": "before",
+  "characters": [
+    {
+      "character": "miron",
+      "displayName": "Мирон",
+      "label": "before",
+      "width": 540,
+      "height": 810,
+      "fps": 24,
+      "files": [
+        {
+          "name": "01-face-open.png",
+          "sizeBytes": 406446,
+          "sha256": "d9107c409ee6b8990a8d4d6c6d001002d9b17a5f39b4743b047ec731e9b4cac1"
+        },
+        {
+          "name": "01b-face-happy.png",
+          "sizeBytes": 406446,
+          "sha256": "d9107c409ee6b8990a8d4d6c6d001002d9b17a5f39b4743b047ec731e9b4cac1"
+        },
+        {
+          "name": "02-blink-cycle.jpg",
+          "sizeBytes": 190791,
+          "sha256": "64ff9f0edd4bda33d8997a141a12121eec863f8358fbfd2ad5af8a8d687683c2"
+        },
+        {
+          "name": "02-blink-cycle.mp4",
+          "sizeBytes": 58709,
+          "sha256": "d8070e615d511a8da96f01087c7f7e9e85e83bc87f043bb0b459a7be3589fa54"
+        },
+        {
+          "name": "03-joints-neutral.jpg",
+          "sizeBytes": 68390,
+          "sha256": "ecb851bcdfd5d5df4bfbad99f115135fbf3cf48a530d7430c3dc5679d28b03e8"
+        },
+        {
+          "name": "04-joints-flex.jpg",
+          "sizeBytes": 72697,
+          "sha256": "1f228bfd6744aeed44770bf632dea0dab438ad8932add643e04ed1ddc84bd82d"
+        },
+        {
+          "name": "05-arm-raise.mp4",
+          "sizeBytes": 66173,
+          "sha256": "211546c73c1c3d26a5e7445f4ea7cc4f69058404009f43cdd7df5925f3622913"
+        },
+        {
+          "name": "06-wave.mp4",
+          "sizeBytes": 82532,
+          "sha256": "6cf9fbc22c952993148924702d5ce69722c5c3c4bf5857060ddf13c82f3f70b8"
+        },
+        {
+          "name": "07-legs.mp4",
+          "sizeBytes": 84779,
+          "sha256": "4a6eff6bb069cf0e72d5784829e684ae966434c6769d2a4ab174d12b35d56ae9"
+        },
+        {
+          "name": "08-sequence-sheet.jpg",
+          "sizeBytes": 112811,
+          "sha256": "e09b47c40763a8ed814c2fe0fa0054f5415c2f9dba334a7d79b7adc508852f79"
+        },
+        {
+          "name": "09-sequence.mp4",
+          "sizeBytes": 290434,
+          "sha256": "1e00227bcc601b2e608e96097cbf0626a4af4124fc7e61db0ae16e055f1245ae"
+        }
+      ]
+    },
+    {
+      "character": "gera",
+      "displayName": "Гера",
+      "label": "before",
+      "width": 540,
+      "height": 810,
+      "fps": 24,
+      "files": [
+        {
+          "name": "01-face-open.png",
+          "sizeBytes": 469609,
+          "sha256": "ce0ac82be81ffb03b1d00a4261f7337297de992608f2fdb5848ed1302e9f5539"
+        },
+        {
+          "name": "01b-face-happy.png",
+          "sizeBytes": 469609,
+          "sha256": "ce0ac82be81ffb03b1d00a4261f7337297de992608f2fdb5848ed1302e9f5539"
+        },
+        {
+          "name": "02-blink-cycle.jpg",
+          "sizeBytes": 221871,
+          "sha256": "a937bd08ad1c1e985173cfc5a0d6658bcfcda6bc0e22d2892bb20dd0c81763ac"
+        },
+        {
+          "name": "02-blink-cycle.mp4",
+          "sizeBytes": 67499,
+          "sha256": "74323579e08e980ef81d49639dfba024090d21201b52dd9894b1494483dabd86"
+        },
+        {
+          "name": "03-joints-neutral.jpg",
+          "sizeBytes": 86663,
+          "sha256": "94d777a988e311692a25539b5d72ebf36d43066080349b8e1a5bee037eca6e85"
+        },
+        {
+          "name": "04-joints-flex.jpg",
+          "sizeBytes": 83529,
+          "sha256": "06ffe1e6780b60efc0c08b95401c455fcfdce0c7b6d80207bdb60d4b6d80e3bd"
+        },
+        {
+          "name": "05-arm-raise.mp4",
+          "sizeBytes": 66740,
+          "sha256": "9317c79250f576050155ad7fa4e29b8c8b74caf16ffd43beaca5e14d826a3aed"
+        },
+        {
+          "name": "06-wave.mp4",
+          "sizeBytes": 78798,
+          "sha256": "48f44de0c2ec1c14e7364f8f4030005e1f232aeee8f0281ce98a7ab0c86ccd5f"
+        },
+        {
+          "name": "07-legs.mp4",
+          "sizeBytes": 68321,
+          "sha256": "fd1216906d3392bede80c41e9d4c3e2d77da3acc23364e42a8ba25426da38815"
+        },
+        {
+          "name": "08-sequence-sheet.jpg",
+          "sizeBytes": 122898,
+          "sha256": "9a4c28c97e4e52826a37f934c6ea97b6d2488380aaa2af1ebb3aab1ed31fd181"
+        },
+        {
+          "name": "09-sequence.mp4",
+          "sizeBytes": 282296,
+          "sha256": "208a85b2dea34210e0af23daecce7cacb34716db942c4b95674708c799065d9c"
+        }
+      ]
+    }
+  ]
+}

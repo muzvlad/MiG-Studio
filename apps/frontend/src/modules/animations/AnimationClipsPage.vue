@@ -11,7 +11,7 @@
  * (`packages/shared/src/animation.ts`): движение на экране и в готовом ролике
  * совпадает по построению.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import type {
   AnimationClipDocument,
@@ -42,8 +42,17 @@ const props = defineProps<{
 
 const api = useStudioApi();
 
-/** Ширина холста предпросмотра, пиксели. */
-const PREVIEW_WIDTH = 480;
+/** Высота холста предпросмотра, пиксели. */
+const PREVIEW_HEIGHT = 480;
+
+/** Ширина квадратного холста до загрузки профиля, пиксели. */
+const PREVIEW_FALLBACK_WIDTH = 480;
+
+/** Частота кадров предпросмотра. */
+const PREVIEW_FPS = 24;
+
+/** Длительность одного кадра предпросмотра, миллисекунды. */
+const FRAME_STEP_MS = 1000 / PREVIEW_FPS;
 
 /** Ширина части персонажа в предпросмотре, доля холста. */
 const PREVIEW_PART_WIDTH = 0.42;
@@ -67,8 +76,10 @@ const newCategory = ref<(typeof CATEGORIES)[number]>('gesture');
 const characters = ref<CharacterResponse[]>([]);
 const previewCharacterId = ref<string>('');
 const previewProfile = ref<CharacterProfileDocument | null>(null);
-const previewTimeMs = ref<number>(0);
-const playing = ref<boolean>(false);
+const previewTimeMs = shallowRef<number>(0);
+const previewFocus = shallowRef<string>('body');
+const previewZoom = shallowRef<number>(1);
+const playing = shallowRef<boolean>(false);
 const canvas = ref<HTMLCanvasElement | null>(null);
 
 const selectedClip = computed<AnimationClipResponse | null>(
@@ -81,6 +92,60 @@ const previewRoles = computed<string[]>(() => {
     return [];
   }
   return Object.keys(document.boneRoles ?? {}).sort();
+});
+
+/** Размер холста повторяет пропорции производственного профиля. */
+const previewCanvasWidth = computed<number>(() => {
+  const document = previewProfile.value;
+  if (document === null) {
+    return PREVIEW_FALLBACK_WIDTH;
+  }
+  return Math.max(
+    1,
+    Math.round((PREVIEW_HEIGHT * document.canvas.width) / document.canvas.height),
+  );
+});
+
+/** Доступные точки фокуса: тело, лицо и контрольные суставы. */
+const previewFocusOptions = computed<readonly { value: string; label: string }[]>(() => {
+  const roles = new Set(previewRoles.value);
+  return [
+    { value: 'body', label: 'Всё тело' },
+    { value: 'head', label: 'Лицо' },
+    { value: 'arm_l', label: 'Левое плечо' },
+    { value: 'arm_l_forearm', label: 'Левый локоть' },
+    { value: 'arm_l_hand', label: 'Левое запястье' },
+    { value: 'arm_r', label: 'Правое плечо' },
+    { value: 'arm_r_forearm', label: 'Правый локоть' },
+    { value: 'leg_l', label: 'Левое бедро' },
+    { value: 'leg_l_lower', label: 'Левое колено' },
+    { value: 'leg_l_foot', label: 'Левый голеностоп' },
+    { value: 'leg_r', label: 'Правое бедро' },
+    { value: 'leg_r_lower', label: 'Правое колено' },
+    { value: 'leg_r_foot', label: 'Правый голеностоп' },
+  ].filter((option) => option.value === 'body' || roles.has(option.value));
+});
+
+/** Высота холста предпросмотра, пиксели. */
+const previewCanvasHeight = PREVIEW_HEIGHT;
+
+/** Текущая точка фокуса в нормализованных координатах холста. */
+const previewFocusPoint = computed<{ x: number; y: number }>(() => {
+  const document = previewProfile.value;
+  if (document === null || previewFocus.value === 'body') {
+    return { x: 0.5, y: 0.5 };
+  }
+
+  const clip = draft.value;
+  const rig = clip === null
+    ? computeRigState(document, null)
+    : computeRigState(
+      document,
+      buildAnimationPose(document, evaluateAnimationClip(clip, previewTimeMs.value)),
+    );
+  const boneId = document.boneRoles?.[previewFocus.value];
+  const state = boneId === undefined ? undefined : rig.bones.get(boneId);
+  return { x: state?.x ?? 0.5, y: state?.y ?? 0.5 };
 });
 
 /** Загружает библиотеку клипов. */
@@ -410,10 +475,20 @@ function drawPreview(): void {
   const animation = evaluateAnimationClip(clip, previewTimeMs.value);
   const pose = buildAnimationPose(document, animation);
   const state = applyPartAnimationOpacity(
-    applyCharacterTransform(computeRigState(document, pose), animation.character),
+    applyCharacterTransform(
+      computeRigState(document, pose),
+      animation.character,
+      document.canvas,
+    ),
     animation.parts,
   );
   const partsById = new Map(document.parts.map((part) => [part.id, part]));
+  const focus = previewFocusPoint.value;
+
+  context.save();
+  context.translate(width / 2, height / 2);
+  context.scale(previewZoom.value, previewZoom.value);
+  context.translate(-focus.x * width, -focus.y * height);
 
   for (const partState of orderPartsByLayer(document, state.parts)) {
     const part = partsById.get(partState.id);
@@ -442,6 +517,8 @@ function drawPreview(): void {
     );
     context.restore();
   }
+
+  context.restore();
 }
 
 /** Загружает утверждённый профиль выбранного персонажа. */
@@ -476,7 +553,16 @@ function tick(timestamp: number): void {
   if (lastTimestamp !== null) {
     previewTimeMs.value = Math.min(clip.durationMs, previewTimeMs.value + (timestamp - lastTimestamp));
     if (previewTimeMs.value >= clip.durationMs) {
-      previewTimeMs.value = clip.loop ? 0 : clip.durationMs;
+      if (clip.loop) {
+        previewTimeMs.value = 0;
+      } else {
+        previewTimeMs.value = clip.durationMs;
+        playing.value = false;
+        lastTimestamp = null;
+        drawPreview();
+        animationFrame = null;
+        return;
+      }
     }
   }
   lastTimestamp = timestamp;
@@ -484,26 +570,60 @@ function tick(timestamp: number): void {
   animationFrame = requestAnimationFrame(tick);
 }
 
-/** Переключает воспроизведение предпросмотра. */
-function togglePlaying(): void {
-  playing.value = !playing.value;
+/** Останавливает воспроизведение на выбранном кадре. */
+function pausePreview(): void {
+  playing.value = false;
   lastTimestamp = null;
-
-  if (playing.value) {
-    animationFrame = requestAnimationFrame(tick);
-    return;
-  }
-
   if (animationFrame !== null) {
     cancelAnimationFrame(animationFrame);
     animationFrame = null;
   }
 }
 
+/** Переключает воспроизведение предпросмотра. */
+function togglePlaying(): void {
+  if (playing.value) {
+    pausePreview();
+    return;
+  }
+
+  playing.value = true;
+  lastTimestamp = null;
+  animationFrame = requestAnimationFrame(tick);
+}
+
+/** Переходит на соседний кадр клипа. */
+function stepPreviewFrame(direction: -1 | 1): void {
+  const clip = draft.value;
+  if (clip === null) {
+    return;
+  }
+
+  pausePreview();
+  const frame = Math.round(previewTimeMs.value / FRAME_STEP_MS) + direction;
+  previewTimeMs.value = Math.min(
+    clip.durationMs,
+    Math.max(0, frame * FRAME_STEP_MS),
+  );
+}
+
+/** Возвращает камеру к полному телу. */
+function resetPreviewCamera(): void {
+  previewFocus.value = 'body';
+  previewZoom.value = 1;
+}
+
 watch(() => props.projectId, () => void loadClips());
 watch(() => previewCharacterId.value, () => void loadPreviewProfile());
 watch(
-  () => [draft.value, previewProfile.value, previewTimeMs.value] as const,
+  () =>
+    [
+      draft.value,
+      previewProfile.value,
+      previewTimeMs.value,
+      previewFocus.value,
+      previewZoom.value,
+    ] as const,
   () => drawPreview(),
   { deep: true },
 );
@@ -861,25 +981,75 @@ onBeforeUnmount(() => {
           <p v-if="previewProfile === null" class="studio-muted">
             Выберите персонажа с утверждённым профилем, чтобы увидеть движение.
           </p>
+          <div class="clips__preview-controls">
+            <label class="studio-field">
+              <span class="studio-field__label">Фокус</span>
+              <select v-model="previewFocus" class="studio-input">
+                <option
+                  v-for="option in previewFocusOptions"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </option>
+              </select>
+            </label>
+            <label class="studio-field">
+              <span class="studio-field__label">
+                Приближение: {{ previewZoom.toFixed(1) }}×
+              </span>
+              <input
+                v-model.number="previewZoom"
+                type="range"
+                min="1"
+                max="5"
+                step="0.1"
+                data-testid="preview-zoom"
+              />
+            </label>
+            <button class="studio-button" type="button" @click="resetPreviewCamera">
+              Всё тело
+            </button>
+          </div>
           <canvas
             ref="canvas"
             class="clips__canvas"
             data-testid="animation-canvas"
-            :width="PREVIEW_WIDTH"
-            :height="PREVIEW_WIDTH"
+            :width="previewCanvasWidth"
+            :height="previewCanvasHeight"
           />
-          <label class="studio-field">
-            <span class="studio-field__label">
-              Время клипа: {{ Math.round(previewTimeMs) }} мс
-            </span>
-            <input
-              v-model.number="previewTimeMs"
-              type="range"
-              min="0"
-              :max="draft?.durationMs ?? 2000"
-              step="20"
-            />
-          </label>
+          <div class="clips__frame-controls">
+            <button
+              class="studio-button"
+              type="button"
+              aria-label="Предыдущий кадр"
+              @click="stepPreviewFrame(-1)"
+            >
+              Назад
+            </button>
+            <label class="studio-field clips__timeline">
+              <span class="studio-field__label">
+                Время клипа: {{ Math.round(previewTimeMs) }} мс
+              </span>
+              <input
+                v-model.number="previewTimeMs"
+                type="range"
+                min="0"
+                :max="draft?.durationMs ?? 2000"
+                :step="FRAME_STEP_MS"
+                @input="pausePreview"
+                data-testid="preview-timeline"
+              />
+            </label>
+            <button
+              class="studio-button"
+              type="button"
+              aria-label="Следующий кадр"
+              @click="stepPreviewFrame(1)"
+            >
+              Вперёд
+            </button>
+          </div>
           <datalist id="clip-roles">
             <option v-for="role in previewRoles" :key="role" :value="role" />
           </datalist>
@@ -993,9 +1163,29 @@ onBeforeUnmount(() => {
   min-width: 12rem;
 }
 
+.clips__preview-controls {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.clips__frame-controls {
+  display: grid;
+  grid-template-columns: auto minmax(12rem, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.clips__timeline {
+  min-width: 0;
+}
+
 .clips__canvas {
-  width: 100%;
-  max-width: 480px;
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 640px;
   height: auto;
   background: var(--color-ink);
   border: 1px solid var(--color-line);
@@ -1016,6 +1206,8 @@ onBeforeUnmount(() => {
   .clips__create,
   .clips__params,
   .clips__track-header,
+  .clips__preview-controls,
+  .clips__frame-controls,
   .clips__keyframe {
     grid-template-columns: minmax(0, 1fr);
   }

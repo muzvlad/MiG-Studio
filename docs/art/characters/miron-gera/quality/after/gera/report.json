@@ -1,0 +1,65 @@
+{
+  "character": "gera",
+  "displayName": "Гера",
+  "label": "after",
+  "width": 540,
+  "height": 810,
+  "fps": 24,
+  "files": [
+    {
+      "name": "01-face-open.png",
+      "sizeBytes": 477088,
+      "sha256": "c98d745dadbeb3de0f78e7cd2d655f8edcc9fe3d7e5b6e5a2e3a03dd8fb48bd8"
+    },
+    {
+      "name": "01b-face-happy.png",
+      "sizeBytes": 478508,
+      "sha256": "c21f57ff0dace95252d3a911a10aee70e3c82985084b682891bc29148c3c78d2"
+    },
+    {
+      "name": "02-blink-cycle.jpg",
+      "sizeBytes": 219530,
+      "sha256": "1b1bcebcec4638a73b9d6fd5f4491e31d74d350ea7ae08effeaf3fcc2ba2e5f4"
+    },
+    {
+      "name": "02-blink-cycle.mp4",
+      "sizeBytes": 75839,
+      "sha256": "7ec6b81b45b99dd54c947aedadadd144b82e9af9f45bbc71fd8e7f18b21a0249"
+    },
+    {
+      "name": "03-joints-neutral.jpg",
+      "sizeBytes": 132377,
+      "sha256": "c1a4c3019cbf1b00807495a03703c7303d4cba668daed9d217358110b95f3c25"
+    },
+    {
+      "name": "04-joints-flex.jpg",
+      "sizeBytes": 127291,
+      "sha256": "320e4359823aa1e6eab8ab8d5ff639ae8ff25ed81a8861c67215fe5d246772b0"
+    },
+    {
+      "name": "05-arm-raise.mp4",
+      "sizeBytes": 65845,
+      "sha256": "5455c4308ae32e0f1eaf05b98c3975490d267d458952c828e4ba22f558fe2ad0"
+    },
+    {
+      "name": "06-wave.mp4",
+      "sizeBytes": 75302,
+      "sha256": "a3607900d98281a7ff385875f0c9fe74f674d91c1c8dc30e9ed2c0c8b175f641"
+    },
+    {
+      "name": "07-legs.mp4",
+      "sizeBytes": 75726,
+      "sha256": "956c990f0223261a4837d6617f2442d8c9e8b474ebbaa528974587d29e090c95"
+    },
+    {
+      "name": "08-sequence-sheet.jpg",
+      "sizeBytes": 127365,
+      "sha256": "9618226e29ff72630dfef8b1146e775d1027bff97a9b922d57b617873dd135e1"
+    },
+    {
+      "name": "09-sequence.mp4",
+      "sizeBytes": 291685,
+      "sha256": "492dad0628f83d49bcea462f58eef86b6667e2959767ab15c72c73515d513061"
+    }
+  ]
+}
