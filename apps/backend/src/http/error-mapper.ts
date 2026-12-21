@@ -143,6 +143,29 @@ const SAFE_MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
   GENERATION_FAILED: 'Локальная генерация изображения завершилась ошибкой.',
   GENERATION_ASSET_REGISTRATION_FAILED:
     'Не удалось зарегистрировать результат генерации в каталоге материалов.',
+  SCENE_NOT_FOUND: 'Сцена не найдена.',
+  VIDEO_ENDPOINT_NOT_LOCAL: 'Адрес локального видеодвижка должен быть loopback.',
+  VIDEO_ENDPOINT_UNAVAILABLE: 'Локальный видеодвижок недоступен.',
+  VIDEO_WORKFLOW_UNAVAILABLE: 'Установленный ComfyUI не поддерживает нужный workflow.',
+  VIDEO_MODEL_NOT_FOUND: 'Видеомодель не найдена в реестре.',
+  VIDEO_MODEL_NOT_APPROVED: 'Видеомодель не утверждена.',
+  VIDEO_MODEL_LICENSE_RESTRICTED: 'Лицензия видеомодели не разрешает использование.',
+  VIDEO_MODEL_FILES_INVALID: 'Файлы видеомодели не прошли проверку.',
+  VIDEO_MODEL_ROOT_NOT_CONFIGURED: 'Каталог установки ComfyUI не задан.',
+  VIDEO_KEYFRAME_MISSING: 'Ключевой кадр для генерации не найден.',
+  VIDEO_KEYFRAME_MISMATCH: 'Ключевой кадр должен совпадать с фоном композиции сцены.',
+  VIDEO_KEYFRAME_ARCHIVED: 'Фон композиции сцены архивирован.',
+  VIDEO_KEYFRAME_NOT_IMAGE: 'Ключевым кадром может быть только изображение.',
+  VIDEO_VARIANT_NOT_FOUND: 'Вариант видео не найден.',
+  VIDEO_FAILED: 'Локальная генерация видео завершилась ошибкой.',
+  VIDEO_ASSET_REGISTRATION_FAILED:
+    'Не удалось зарегистрировать результат генерации видео в каталоге материалов.',
+  MODEL_UNAVAILABLE: 'Нейросетевая модель недоступна на целевом оборудовании.',
+  BACKGROUND_REMOVAL_FAILED: 'Не удалось удалить фон с изображения.',
+  SEGMENTATION_FAILED: 'Не удалось выполнить сегментацию объектов.',
+  EDGE_REFINEMENT_FAILED: 'Не удалось обработать контуры изображения.',
+  ASSET_EXPORT_FAILED: 'Не удалось экспортировать обработанный ассет.',
+  RECONSTRUCTION_FAILED: 'Не удалось восстановить скрытую область изображения.',
 };
 
 /**

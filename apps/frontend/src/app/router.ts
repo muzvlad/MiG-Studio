@@ -81,9 +81,21 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    path: '/projects/:projectId/animation-core-test',
+    name: 'animation-core-test',
+    component: () => import('../modules/animation-core-test/AnimationCoreTestPage.vue'),
+    props: true,
+  },
+  {
     path: '/projects/:projectId/assets',
     name: 'assets',
     component: () => import('../modules/assets/AssetsPage.vue'),
+    props: true,
+  },
+  {
+    path: '/projects/:projectId/asset-pipeline',
+    name: 'asset-pipeline',
+    component: () => import('../modules/asset-pipeline/AssetPipelinePage.vue'),
     props: true,
   },
   {
