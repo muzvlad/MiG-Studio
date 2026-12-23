@@ -22,6 +22,10 @@ import {
   type AnimationClipService,
 } from '../modules/animations/index.js';
 import {
+  DefaultAssetProcessingService,
+  type AssetProcessingService,
+} from '../modules/asset-processing/asset-processing-service.js';
+import {
   createAssemblyService,
   createEpisodeAudioTrackRepository,
   createEpisodeTransitionRepository,
@@ -104,6 +108,18 @@ import {
   type GenerationService,
 } from '../modules/generation/index.js';
 import {
+  createVideoGenerationMaterializer,
+  createVideoGenerationService,
+  createVideoModelRepository,
+  createVideoVariantRepository,
+  type VideoAssetImporter,
+  type VideoGenerationService,
+} from '../modules/video-generation/index.js';
+import {
+  AssetPipelineService,
+} from '../modules/asset-pipeline/index.js';
+import {
+  createCompositeMaterializer,
   createJobAttemptRepository,
   createJobDependencyRepository,
   createJobLayout,
@@ -216,6 +232,13 @@ export interface BackendCompositionOptions {
    * чтобы сценарий не зависел от установленного ComfyUI.
    */
   readonly generationServerProbe?: (endpoint: string) => Promise<ComfyUiProbeResult>;
+  /**
+   * Подменяемое чтение списка узлов ComfyUI: используется в тестах.
+   *
+   * Проверка совместимости workflow идёт по `GET /object_info`; в тестах она
+   * подменяется, чтобы сценарий не зависел от установленного ComfyUI.
+   */
+  readonly videoObjectInfoReader?: (endpoint: string) => Promise<Record<string, unknown> | null>;
   /** Дедлайн проверки интеграций; по умолчанию — 15 секунд. */
   readonly integrationRefreshDeadlineMs?: number;
 }
@@ -237,6 +260,8 @@ export interface BackendComposition {
   readonly characterProfiles: CharacterProductionService;
   /** Библиотека анимационных клипов: переиспользуемые движения персонажа. */
   readonly animationClips: AnimationClipService;
+  /** Сервис обработки анимационных клипов: валидация движения (SPEC-058). */
+  readonly assetProcessingService: AssetProcessingService;
   /** Каталог локаций проекта: переиспользуемые места действия. */
   readonly locations: LocationService;
   /** Сценарий эпизода, строки сценария и лист кадров раскадровки. */
@@ -269,10 +294,14 @@ export interface BackendComposition {
   readonly voices: VoiceModelService;
   /** Локальная генерация изображений: модели, сервер, постановка задач. */
   readonly generation: GenerationService;
+  /** Локальная генерация видео: модели, варианты, постановка задач. */
+  readonly videoGeneration: VideoGenerationService;
   /** Сводка студии: проект, эпизоды, задачи, инструменты. */
   readonly dashboard: DashboardService;
   /** Производственный конвейер сцены: композиция, голос, рендер. */
   readonly production: ProductionService;
+  /** Конвейер обработки графических ассетов: импорт, анализ, сегментация, экспорт. */
+  readonly assetPipelineService: AssetPipelineService;
   /** Собирает диагностику master-профилей для стартового отчёта. */
   collectOutputProfileDiagnostics(): OutputProfileDiagnostic[];
 }
@@ -316,6 +345,8 @@ export function createBackendComposition(
   const jobLayout = createJobLayout(options.storageRoot);
   const workers = options.workers ?? createDefaultWorkerRegistry();
   const generationModelRepository = createGenerationModelRepository();
+  const videoModelRepository = createVideoModelRepository();
+  const videoVariantRepository = createVideoVariantRepository();
 
   const assetRepository = createAssetRepository();
   const assetSceneLinkRepository = createAssetSceneLinkRepository();
@@ -489,6 +520,76 @@ export function createBackendComposition(
   };
   const generationMaterializer = createGenerationMaterializer({ importer: generationImporter });
 
+  // Локальная генерация видео (SPEC-012). Снимок генерации собирает backend,
+  // поэтому клиент не может подменить workflow, файлы модели, промпт, seed,
+  // разрешение и адрес локального сервера.
+  const videoGeneration = createVideoGenerationService({
+    client: options.client,
+    models: videoModelRepository,
+    variants: videoVariantRepository,
+    scenes: sceneRepository,
+    assets: assetRepository,
+    compositions: compositionRepository,
+    projects: projectRepository,
+    settings: appSettingsRepository,
+    jobs: {
+      enqueueVideoGeneration: (input) => jobService.enqueueVideoGeneration(input),
+      cancelVideoGeneration: (jobId) => {
+        jobService.requestCancel(jobId);
+      },
+    },
+    jobReader: {
+      findById: (executor, jobId) => jobRepository.findById(executor, jobId),
+    },
+    audit,
+    clock: options.clock,
+    ...(options.generationServerProbe === undefined
+      ? {}
+      : { serverProbe: options.generationServerProbe }),
+    ...(options.videoObjectInfoReader === undefined
+      ? {}
+      : { objectInfoReader: options.videoObjectInfoReader }),
+  });
+
+  // Регистрация результата генерации видео в каталоге материалов: MP4 из
+  // `storage/renders/<job-id>/` становится обычным материалом студии, а
+  // вариант сцены получает ссылку на него.
+  const videoImporter: VideoAssetImporter = {
+    async importVideo(input) {
+      const response = await assetImporter.importFiles(
+        input.projectId,
+        (async function* streamFiles() {
+          yield { filename: input.fileName, stream: createReadStream(input.filePath) };
+        })(),
+        {
+          category: 'animations',
+          description: input.description,
+          displayName: input.displayName,
+          metadata: input.metadata,
+        },
+      );
+      const first = response.items[0];
+      if (first === undefined) {
+        throw new Error('материал не зарегистрирован');
+      }
+      return { id: first.asset.id, duplicate: first.duplicate };
+    },
+  };
+  const videoGenerationMaterializer = createVideoGenerationMaterializer({
+    importer: videoImporter,
+    linkVariantToAsset: (jobId, assetId) => {
+      withTransaction(options.client, (tx) => {
+        const variant = videoVariantRepository.findByJobId(tx, jobId);
+        if (variant !== null) {
+          videoVariantRepository.update(tx, variant.id, {
+            assetId,
+            updatedAt: options.clock.now(),
+          });
+        }
+      });
+    },
+  });
+
   const jobManager = createJobManager({
     client: options.client,
     jobs: jobRepository,
@@ -500,7 +601,10 @@ export function createBackendComposition(
     audit,
     workers,
     service: jobService,
-    materializer: generationMaterializer,
+    materializer: createCompositeMaterializer([
+      generationMaterializer,
+      videoGenerationMaterializer,
+    ]),
     ...(options.jobTimeouts === undefined ? {} : { timeouts: options.jobTimeouts }),
     ...(options.resourceGuard === undefined ? {} : { resourceGuard: options.resourceGuard }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
@@ -693,6 +797,7 @@ export function createBackendComposition(
     integrations,
     voices,
     generation,
+    videoGeneration,
     dashboard,
     production,
     assembly,
@@ -818,6 +923,10 @@ export function createBackendComposition(
       projects: projectRepository,
       audit,
       clock: options.clock,
+    }),
+    assetProcessingService: new DefaultAssetProcessingService(),
+    assetPipelineService: new AssetPipelineService({
+      storageRoot: options.storageRoot,
     }),
     collectOutputProfileDiagnostics(): OutputProfileDiagnostic[] {
       return collectOutputProfileDiagnostics(

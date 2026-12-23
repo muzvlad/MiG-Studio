@@ -28,8 +28,11 @@ import {
 } from '../modules/episodes/index.js';
 import { registerJobRoutes } from '../modules/jobs/index.js';
 import { registerGenerationRoutes } from '../modules/generation/index.js';
+import { registerVideoGenerationRoutes } from '../modules/video-generation/index.js';
 import { registerIntegrationRoutes, registerVoiceRoutes } from '../modules/integrations/index.js';
 import { registerProductionRoutes } from '../modules/production/index.js';
+import { registerAssetProcessingRoutes } from '../modules/asset-processing/asset-processing-routes.js';
+import { registerAssetPipelineRoutes } from '../modules/asset-pipeline/index.js';
 import { registerProjectRoutes } from '../modules/projects/index.js';
 import { registerScriptRoutes } from '../modules/script/index.js';
 import { registerAssemblyRoutes } from '../modules/assembly/index.js';
@@ -154,6 +157,12 @@ export function buildApp(options: BuildAppOptions): BackendApp {
     layout: composition.jobLayout,
   });
   registerProductionRoutes(app, { production: composition.production });
+  registerAssetProcessingRoutes(app, {
+    assetProcessingService: composition.assetProcessingService,
+  });
+  registerAssetPipelineRoutes(app, {
+    assetPipelineService: composition.assetPipelineService,
+  });
   registerScriptRoutes(app, {
     locations: composition.locations,
     storyboard: composition.storyboard,
@@ -163,6 +172,7 @@ export function buildApp(options: BuildAppOptions): BackendApp {
   registerIntegrationRoutes(app, { integrations: composition.integrations });
   registerVoiceRoutes(app, { voices: composition.voices });
   registerGenerationRoutes(app, { generation: composition.generation });
+  registerVideoGenerationRoutes(app, { video: composition.videoGeneration });
   registerDashboardRoutes(app, { dashboard: composition.dashboard });
 
   // Production-сборка студии: один сервер отдаёт API, собранный frontend и

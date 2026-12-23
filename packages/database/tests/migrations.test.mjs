@@ -37,13 +37,13 @@ test('миграции: применяются к чистой базе и со�
     database.runMigrations(temporary.connection.client);
 
     const applied = database.listAppliedMigrations(temporary.connection.sqlite);
-    assert.equal(applied.length, 6, `применена ${applied.length} миграций`);
+    assert.equal(applied.length, 8, `применена ${applied.length} миграций`);
 
     const tables = temporary.connection.sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all()
       .map((row) => row.name);
-    assert.equal(tables.length, 33, '32 таблицы схемы и metadata-таблица миграций');
+    assert.equal(tables.length, 35, '34 таблицы схемы и metadata-таблица миграций');
     assert.ok(tables.includes('projects'));
     assert.ok(tables.includes('deletion_manifest_entries'));
     assert.ok(tables.includes('character_production_profiles'));
@@ -93,7 +93,7 @@ test('миграции: версия схемы отслеживается', () 
   try {
     assert.equal(
       database.resolveAppliedSchemaVersion(temporary.connection.sqlite),
-      '0005_generation_models',
+      '0007_video_generation',
       'после миграции известна версия схемы',
     );
     assert.deepEqual(
@@ -105,8 +105,10 @@ test('миграции: версия схемы отслеживается', () 
         '0003_script_storyboard',
         '0004_episode_assembly',
         '0005_generation_models',
+        '0006_composition_version',
+        '0007_video_generation',
       ],
-      'журнал миграций содержит шесть записей с ожидаемыми тегами',
+      'журнал миграций содержит восемь записей с ожидаемыми тегами',
     );
   } finally {
     temporary.cleanup();
@@ -127,7 +129,7 @@ test('миграции: повторное открытие уже мигрир�
 
     const second = database.openStorageConnection({ storageRoot });
     const applied = database.listAppliedMigrations(second.sqlite);
-    assert.equal(applied.length, 6, 'после перезапуска миграции остаются применёнными');
+    assert.equal(applied.length, 8, 'после перезапуска миграции остаются применёнными');
 
     const project = second.sqlite.prepare('SELECT name FROM projects WHERE id = ?').get('p-restart');
     assert.equal(project.name, 'Мирон и Гера', 'данные сохранены после рестарта');
@@ -176,7 +178,7 @@ test('миграции: ошибка миграции обрабатываетс
 
     database.runMigrations(connection.client);
     const applied = database.listAppliedMigrations(connection.sqlite);
-    assert.equal(applied.length, 6, 'после устранения ошибки миграции применяются');
+    assert.equal(applied.length, 8, 'после устранения ошибки миграции применяются');
     connection.close();
   } finally {
     removeTemporaryDirectory(storageRoot);
@@ -192,13 +194,15 @@ test('миграции: каталог миграций существует и 
   const journal = JSON.parse(
     readFileSync(join(migrationsFolder, 'meta', '_journal.json'), 'utf8'),
   );
-  assert.equal(journal.entries.length, 6, 'в журнале шесть записей');
+  assert.equal(journal.entries.length, 8, 'в журнале восемь записей');
   assert.equal(journal.entries[0].tag, '0000_foundation');
   assert.equal(journal.entries[1].tag, '0001_character_production_profile');
   assert.equal(journal.entries[2].tag, '0002_animation_clips');
   assert.equal(journal.entries[3].tag, '0003_script_storyboard');
   assert.equal(journal.entries[4].tag, '0004_episode_assembly');
   assert.equal(journal.entries[5].tag, '0005_generation_models');
+  assert.equal(journal.entries[6].tag, '0006_composition_version');
+  assert.equal(journal.entries[7].tag, '0007_video_generation');
 });
 
 test('миграции: миграция содержит DDL триггеров, которые Drizzle ORM не выражает', () => {

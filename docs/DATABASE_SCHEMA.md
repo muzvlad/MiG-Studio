@@ -70,7 +70,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 `Null = no` **не означает** «поле необязательное в домене». Доменная необязательность выражается пустым значением (`''`, `{}`, `0`) там, где поле не может быть `NULL`. Обратное тоже верно: текстовое правило «nullable» в поле с `Null = no` — это противоречие, а не описание «пустого значения по соглашению». Противоречие устраняется в пользу одного канонического значения, а не добавлением оговорок.
 
-Правила, обязательные для всех 32 таблиц:
+Правила, обязательные для всех 34 таблиц:
 
 1. У каждой колонки ровно одно каноническое значение nullability, и оно совпадает с текстовым правилом в той же строке таблицы.
 2. Nullable-колонка всегда объясняет, что означает `NULL` и почему `NULL` нельзя заменить пустым значением.
@@ -81,7 +81,7 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 
 #### 2.5.1. Реестр nullable-полей
 
-Полный список колонок, допускающих `NULL`: 54 колонки из 336. Остальные 282 колонок 32 таблиц объявлены `NOT NULL`.
+Полный список колонок, допускающих `NULL`: 56 колонок из 379. Остальные 323 колонок 34 таблиц объявлены `NOT NULL`.
 
 | Таблица | Колонка | Что означает `NULL` | Почему нельзя заменить пустым значением |
 |---|---|---|---|
@@ -119,6 +119,8 @@ projects/11111111-1111-4111-8111-111111111111/canonical/22222222-2222-4222-8222-
 | `audit_logs` | `entity_id` | действие относится к глобальной сущности без идентификатора | полиморфный FK отсутствует, поэтому `entity_id` не может быть пустой строкой-заглушкой |
 | `voice_models` | `project_id` | глобальная модель, scope приложения | именно `NULL` разделяет global и project scope в двух partial unique index (ADR-036) |
 | `generation_models` | `project_id` | глобальная модель генерации, scope приложения | ровно тот же смысл, что у `voice_models.project_id`: `NULL` разделяет global и project scope в двух partial unique index (ADR-065) |
+| `video_models` | `project_id` | глобальная видеомодель, scope приложения | ровно тот же смысл, что у `generation_models.project_id`: `NULL` разделяет global и project scope в двух partial unique index (SPEC-012) |
+| `video_variants` | `asset_id` | вариант ещё не зарегистрирован в каталоге материалов | материал появляется после публикации результата задачи; пустая строка означала бы «материал есть, но неизвестно какой», а это неоднозначно |
 | `deletion_operations` | `restore_payload_json` | снимок удалённых строк ещё не создан: операция не дошла до фазы `metadata_deleted` | снимок появляется только после удаления metadata; пустой JSON означал бы «восстановить нечего», что неоднозначно. Невосстановимость операции выражается её состоянием и `error_code`, а не этим полем |
 | `deletion_operations` | `error_code` | ошибка recovery не возникала | ошибка — событие |
 | `job_attempts` | `worker_id` | попытка ещё не назначена worker'у | до назначения worker'а не существует |
@@ -186,6 +188,12 @@ erDiagram
     projects ||--o{ voice_models : selects
     assets ||--o| voice_models : documents
     projects ||--o{ generation_models : selects
+    projects ||--o{ video_models : selects
+    projects ||--o{ video_variants : owns
+    scenes ||--o{ video_variants : produces
+    jobs ||--o| video_variants : produces
+    video_models ||--o{ video_variants : builds
+    assets ||--o| video_variants : materializes
     assets ||--o{ deletion_operations : quarantined
     deletion_operations ||--o{ deletion_manifest_entries : manifests
     jobs ||--o{ job_attempts : attempts
@@ -236,9 +244,11 @@ erDiagram
 29. `script_lines`;
 30. `episode_transitions`;
 31. `episode_audio_tracks`;
-32. `generation_models`.
+32. `generation_models`;
+33. `video_models`;
+34. `video_variants`.
 
-Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Таблица `animation_clips` хранит библиотеку переиспользуемых движений персонажа: документ клипа с дорожками по семантическим ролям костей и lifecycle утверждения (ADR-061). Таблица `locations` хранит переиспользуемые места действия проекта с фоном из каталога материалов, `episode_scripts` — ревизии сценария эпизода, а `script_lines` — реплики и действия сценария внутри сцены (ADR-062). Таблицы `episode_transitions` и `episode_audio_tracks` хранят то, чего нет в сцене: переход между кадрами и аудиодорожку эпизода (ADR-063). Они не меняют требование хранения файлов вне БД. Таблица `generation_models` фиксирует лицензионную цепочку моделей локальной генерации изображений: у фона или предмета должен быть тот же вопрос «можно ли это использовать», что и у голоса (ADR-065).
+Дополнительные таблицы `canonical_asset_versions`, `scene_characters`, `scene_assets` и `scene_canonical_references` добавлены для явной истории, нормализованных связей и детерминированной фиксации canonical version в сцене. Таблица `production_settings` вынесена из `project_bible` как самостоятельная техническая сущность проекта (ADR-022), `voice_models` фиксирует лицензионную цепочку TTS-моделей (ADR-026), `output_profiles` описывает производственные форматы выдачи (ADR-032), `deletion_operations` обеспечивает восстанавливаемое удаление файлов (ADR-037), `job_attempts` фиксирует попытки выполнения job'а для fencing-модели (ADR-043), `deletion_manifest_entries` хранит построчный учёт удаляемого содержимого (ADR-042). Таблицы `character_production_profiles`, `character_production_profile_versions` и `scene_character_profile_references` описывают производственный профиль персонажа: части тела, кости рига, позы и голос, версионирование документа и привязку утверждённой версии к сцене (ADR-060). Таблица `animation_clips` хранит библиотеку переиспользуемых движений персонажа: документ клипа с дорожками по семантическим ролям костей и lifecycle утверждения (ADR-061). Таблица `locations` хранит переиспользуемые места действия проекта с фоном из каталога материалов, `episode_scripts` — ревизии сценария эпизода, а `script_lines` — реплики и действия сценария внутри сцены (ADR-062). Таблицы `episode_transitions` и `episode_audio_tracks` хранят то, чего нет в сцене: переход между кадрами и аудиодорожку эпизода (ADR-063). Они не меняют требование хранения файлов вне БД. Таблица `generation_models` фиксирует лицензионную цепочку моделей локальной генерации изображений: у фона или предмета должен быть тот же вопрос «можно ли это использовать», что и у голоса (ADR-065). Таблицы `video_models` и `video_variants` описывают локальный видеодвижок: набор файлов модели с проверкой целостности и клипы, полученные одной попыткой генерации, с решением пользователя (SPEC-012).
 
 ## 4. Таблицы
 
@@ -691,6 +701,7 @@ Composite FK на `episodes` запрещает связать asset с эпиз
 | `camera_movement` | TEXT | yes | NULL = движение камеры не определено; иначе `static`, `pan`, `tilt`, `dolly`, `zoom`, `handheld`, `crane` |
 | `created_at` | INTEGER | no | UTC ms |
 | `updated_at` | INTEGER | no | UTC ms |
+| `composition_version` | INTEGER | no | версия композиции сцены; `>= 1`; используется для оптимистичной блокировки при параллельном сохранении |
 
 Индексы:
 
@@ -833,6 +844,7 @@ CHECK (scene_id IS NULL OR project_id IS NOT NULL)
 
 ```text
 generate_image
+generate_video
 generate_audio
 prepare_animation
 render_scene
@@ -1571,6 +1583,88 @@ PK: (`scene_id`, `character_id`).
 
 Таблица не хранит результаты генерации: результат — обычный ассет категории `backgrounds` или `props` в `assets`, а его происхождение (модель, промпт, seed, лицензия) лежит в `assets.metadata_json`. Канонические материалы персонажа через эту таблицу не создаются: для них остаётся Canonical Workflow (§4.4, §4.5).
 
+### 4.33. `video_models`
+
+Реестр наборов файлов локального видеодвижка Wan 2.2 TI2V-5B (SPEC-012). Устройство повторяет `generation_models` (§4.32), но с одним существенным отличием: набор состоит из трёх файлов, и у каждого зафиксированы размер и SHA-256.
+
+Причина в проверке целостности: ComfyUI видит файл в каталоге модели сразу после начала записи, принимает его в очередь и падает уже на середине генерации. Списки ComfyUI не являются доказательством готовности, поэтому готовность считает сама студия — сверкой размера и хеша.
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK, UUID |
+| `project_id` | TEXT | yes | NULL = глобальная видеомодель (scope приложения); иначе FK → `projects.id`, `ON DELETE SET NULL` |
+| `name` | TEXT | no | 1–120 символов; приводится к lowercase при записи |
+| `provider` | TEXT | no | `comfyui` — единственный локальный провайдер |
+| `version` | TEXT | no | версия набора, 1–60 символов |
+| `diffusion_model_file_name` | TEXT | no | имя файла модели диффузии без пути; ищется в `models/diffusion_models` |
+| `diffusion_model_size_bytes` | INTEGER | no | ожидаемый размер файла, байты; `> 0` |
+| `diffusion_model_sha256` | TEXT | no | ожидаемый SHA-256 файла; 64 hex-символа |
+| `text_encoder_file_name` | TEXT | no | имя файла текстового энкодера без пути; ищется в `models/text_encoders` |
+| `text_encoder_size_bytes` | INTEGER | no | ожидаемый размер файла, байты; `> 0` |
+| `text_encoder_sha256` | TEXT | no | ожидаемый SHA-256 файла; 64 hex-символа |
+| `vae_file_name` | TEXT | no | имя файла VAE без пути; ищется в `models/vae` |
+| `vae_size_bytes` | INTEGER | no | ожидаемый размер файла, байты; `> 0` |
+| `vae_sha256` | TEXT | no | ожидаемый SHA-256 файла; 64 hex-символа |
+| `license_id` | TEXT | no | идентификатор лицензии, например `apache-2.0` |
+| `license_summary` | TEXT | no | краткое содержание лицензии, понятное без внешнего источника |
+| `source_url` | TEXT | no | источник набора: страница карточки модели или репозиторий |
+| `commercial_use_status` | TEXT | no | `approved`, `review_required`, `not_allowed` |
+| `status` | TEXT | no | `draft`, `approved`, `archived` |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; `updated_at >= created_at` |
+
+Индексы:
+
+- unique `uq_video_models_global_identity` (`provider`, `name`, `version`) — `WHERE project_id IS NULL`;
+- unique `uq_video_models_project_identity` (`project_id`, `name`, `version`) — `WHERE project_id IS NOT NULL`;
+- `idx_video_models_status` (`status`);
+- `idx_video_models_commercial_use` (`commercial_use_status`).
+
+Два partial unique index устроены так же, как у `generation_models` (§4.32) и `voice_models` (§4.18): в SQLite unique index не запрещает несколько строк с `NULL` в `project_id`, а глобальные и проектные модели требуют разных правил уникальности (ADR-036).
+
+Лицензионный gate совпадает с остальными реестрами: генерация разрешена только при `status = 'approved'` и `commercial_use_status = 'approved'`, иначе `VIDEO_MODEL_NOT_APPROVED` или `VIDEO_MODEL_LICENSE_RESTRICTED` (HTTP 422). Лицензионная сводка копируется в метаданные каждого варианта.
+
+Абсолютные пути к весам и каталог установки ComfyUI в БД не хранятся: каталог задаётся пользователем в `app_settings.tool_paths` (`comfyui_root`), адрес сервера — в `comfyui_endpoint`. Обе настройки обязаны указывать на локальную машину.
+
+### 4.34. `video_variants`
+
+Клип, полученный одной попыткой генерации видео. Вариант помнит модель, режим, профиль, промпт, seed и решение пользователя, поэтому по нему можно понять, как именно получен конкретный клип, не читая журнал задачи.
+
+| Колонка | Тип | Null | Правило |
+|---|---|---:|---|
+| `id` | TEXT | no | PK, UUID |
+| `project_id` | TEXT | no | scope key; FK → `projects.id`, `ON DELETE NO ACTION` |
+| `scene_id` | TEXT | no | composite FK (`project_id`, `scene_id`) → `scenes(project_id, id)`, `ON DELETE NO ACTION` |
+| `job_id` | TEXT | no | FK → `jobs.id`, `ON DELETE NO ACTION`; один вариант на задачу |
+| `model_id` | TEXT | no | FK → `video_models.id`, `ON DELETE RESTRICT` |
+| `mode` | TEXT | no | `i2v` — по ключевому кадру, `t2v` — по текстовому описанию |
+| `profile` | TEXT | no | `draft`, `production`, `custom` — профиль параметров, зафиксированный в снимке задачи |
+| `prompt` | TEXT | no | текстовое описание, по которому построен клип |
+| `negative_prompt` | TEXT | no | текст, от которого клип отстраивается; может быть пустым |
+| `width` | INTEGER | no | ширина кадра, пиксели; `> 0` |
+| `height` | INTEGER | no | высота кадра, пиксели; `> 0` |
+| `length` | INTEGER | no | число кадров в клипе; `> 0` |
+| `fps` | INTEGER | no | кадров в секунду; `> 0` |
+| `duration_ms` | INTEGER | no | длительность клипа, мс; `> 0` |
+| `seed` | INTEGER | no | seed генерации; `>= 0` |
+| `steps` | INTEGER | no | шагов сэмплирования; `> 0` |
+| `cfg` | REAL | no | guidance scale; 0…30 |
+| `decision` | TEXT | no | `pending`, `accepted`, `rejected` — решение пользователя |
+| `asset_id` | TEXT | yes | NULL = материал ещё не зарегистрирован в каталоге; иначе FK → `assets.id`, `ON DELETE SET NULL` |
+| `created_at` | INTEGER | no | UTC ms |
+| `updated_at` | INTEGER | no | UTC ms; `updated_at >= created_at` |
+
+Индексы:
+
+- unique `uq_video_variants_job` (`job_id`) — один вариант на задачу: повторная попытка создаёт новую задачу и новый вариант;
+- `idx_video_variants_scene_created` (`scene_id`, `created_at`) — выборка вариантов сцены в порядке появления;
+- `idx_video_variants_decision` (`decision`);
+- `idx_video_variants_model` (`model_id`).
+
+Вариант создаётся вместе с задачей и переживает её: неудачный прогон — тоже результат, о котором нужно помнить, поэтому удаление задачи не удаляет вариант, а блокируется (`ON DELETE NO ACTION`). Решение (`accepted`/`rejected`) принадлежит пользователю: автоматическая приёмка означалала бы, что студия сама решает, годится ли кадр.
+
+Материал варианта — обычный ассет категории `animations` в `assets`; его появление означает, что файл опубликован и проверен. Пока публикация не завершена, `asset_id` остаётся `NULL`, и вариант виден как неготовый.
+
 ## 5. Политика удаления
 
 | Удаляемая сущность | Связанные записи | Поведение |
@@ -1586,6 +1680,8 @@ PK: (`scene_id`, `character_id`).
 | Canonical Version | assets projection | `RESTRICT`; trigger дополнительно запрещает delete |
 | Character Production Profile | versions | cascade вместе с персонажем; версии удаляются каскадом из профиля |
 | Character Production Profile Version | scene references | `RESTRICT`, пока версия привязана к сцене: сначала снимается привязка |
+| Video Model | video variants | `RESTRICT`: вариант помнит, какой моделью построен, поэтому модель удаляется только вместе со всеми вариантами; сам файл модели лежит вне студии и удалением проекта не затрагивается |
+| Video Variant | task, scene, material | `NO ACTION`: вариант помнит модель, промпт, seed и решение пользователя, поэтому удаление задачи или сцены блокируется, пока вариант жив |
 | Job | logs | cascade |
 | Voice Model | MODEL_CARD asset | `RESTRICT` на asset с MODEL_CARD; удаление заменяется архивированием |
 | Generation Model | материалы, созданные по модели | удаление заменяется архивированием: лицензионная цепочка переживает результат |
@@ -1990,6 +2086,10 @@ WHERE id = ? AND state = 'metadata_deleted';
 
 Шестая миграция `0005_generation_models` добавляет таблицу реестра моделей локальной генерации изображений (§4.32) и пересобирает `audit_logs`, чтобы журнал принимал `entity_type = 'generation_model'`. Пересборка таблицы внутри миграции — единственный способ изменить CHECK-ограничение типа `entity_type` в SQLite: ALTER-конструкции для CHECK в SQLite не существует. Данные журнала при пересборке сохраняются, а ранее применённые миграции не редактируются: их хеш фиксируется в `__drizzle_migrations`.
 
+Седьмая миграция `0006_composition_version` добавляет в `scenes` колонку `composition_version` для оптимистичной блокировки композиции: параллельное сохранение двух редакций сцены иначе приводит к lost-update. Значение по умолчанию `1` переносится на существующие строки.
+
+Восьмая миграция `0007_video_generation` добавляет таблицы реестра видеомоделей (§4.33) и вариантов видео (§4.34) и пересобирает `audit_logs` ради новых `entity_type = 'video_model' | 'video_variant'`. Таблица `assets` не пересобирается: категория результата генерации — существующая `animations` (SPEC-012, §11), а пересборка `assets` переносила таблицу в конец схемы и меняла порядок каскадного удаления — `assets` удалялся раньше `scene_assets`, и ограничение `RESTRICT` на связи сцены с материалом отменяло удаление проекта.
+
 Проверка логики схемы выполняется до создания миграций: порядок операций в approval, поведение composite foreign keys при попытке связать сущности разных проектов и правила уникальности `voice_models`/`output_profiles` проверяются исполняемой проверкой в in-memory SQLite (без установки пакетов и без создания файлов проекта).
 Seed не является миграцией. Он выполняется idempotent bootstrap-командой после миграций:
 
@@ -2011,7 +2111,7 @@ Seed на пустой базе создаёт только проект «Ми�
 - сохранность данных при upgrade с предыдущей schema version;
 - seed идемпотентен;
 - состав таблиц, индексов и триггеров совпадает с разделом 4 этого документа;
-- nullability каждой колонки совпадает с колонкой `Null` и с текстовым правилом (раздел 2.5); число nullable-колонок равно 54, все они перечислены в реестре 2.5.1; каждый пункт реестра выражает ровно один смысл `NULL`;
+- nullability каждой колонки совпадает с колонкой `Null` и с текстовым правилом (раздел 2.5); число nullable-колонок равно 56, все они перечислены в реестре 2.5.1; каждый пункт реестра выражает ровно один смысл `NULL`;
 - `job_attempts.seq` монотонно возрастает и не переиспользуется после удаления строки;
 - манифест операции удаления содержит ровно одну запись при `scope = 'file'` и непустой набор при `scope = 'tree'`;
 - composite foreign keys отклоняют связи между сущностями разных проектов (negative matrix из `docs/TEST_SPECIFICATION.md`, TC-05-01…TC-05-11);

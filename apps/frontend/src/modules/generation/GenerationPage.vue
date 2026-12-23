@@ -29,6 +29,8 @@ import { ApiError, toApiError } from '../../shared/api/errors';
 import { useStudioStore } from '../../shared/state/studio';
 import StateMessage from '../../shared/ui/StateMessage.vue';
 import StatusBadge from '../../shared/ui/StatusBadge.vue';
+import VideoEnginePanel from '../video/VideoEnginePanel.vue';
+import VideoGenerationForm from '../video/VideoGenerationForm.vue';
 
 const props = defineProps<{
   /** Идентификатор проекта из маршрута. */
@@ -317,7 +319,7 @@ watch(() => props.projectId, reload);
   <section class="generation">
     <header class="generation__header">
       <p class="generation__context">
-        <RouterLink class="generation__link" :to="`/projects/${projectId}`">
+        <RouterLink class="generation__link" to="/projects">
           {{ projectName }}
         </RouterLink>
       </p>
@@ -710,6 +712,10 @@ watch(() => props.projectId, reload);
         <p v-if="actionNotice !== ''" class="generation__notice">{{ actionNotice }}</p>
       </div>
     </div>
+
+    <VideoEnginePanel :project-id="projectId" />
+
+    <VideoGenerationForm :project-id="projectId" title="Новая видеогенерация" />
   </section>
 </template>
 

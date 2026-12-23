@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import {
+  canonicalizeManifestPath,
   copyFileEnsured,
   ensureEmptyDirectory,
   isSameOrInside,
@@ -94,17 +95,27 @@ for (const entry of manifest.files) {
   if (!entry || typeof entry.path !== 'string' || typeof entry.sha256 !== 'string') {
     throw new Error('Манифест повреждён: некорректная запись файла');
   }
-  const source = join(backupRoot, ...entry.path.split('/'));
+  // Канонизируем путь из манифеста: защита от path traversal
+  const canonicalPath = canonicalizeManifestPath(entry.path);
+  const source = join(backupRoot, ...canonicalPath.split('/'));
+  // Источник обязан лежать внутри каталога backup
+  if (!isSameOrInside(backupRoot, source)) {
+    throw new Error(`Путь из манифеста выходит за пределы каталога backup: ${entry.path}`);
+  }
   if (!existsSync(source)) {
     throw new Error(`Файл из манифеста отсутствует: ${entry.path}`);
   }
-  const actual = sha256File(source);
+  const actual = await sha256File(source);
   if (actual !== entry.sha256) {
     throw new Error(`Checksum не совпал: ${entry.path}`);
   }
-  const targetPath = join(targetRoot, ...entry.path.split('/'));
+  const targetPath = join(targetRoot, ...canonicalPath.split('/'));
+  // Цель обязана лежать внутри каталога назначения
+  if (!isSameOrInside(targetRoot, targetPath)) {
+    throw new Error(`Путь назначения выходит за пределы каталога restore: ${entry.path}`);
+  }
   copyFileEnsured(source, targetPath);
-  const restoredHash = sha256File(targetPath);
+  const restoredHash = await sha256File(targetPath);
   if (restoredHash !== entry.sha256) {
     throw new Error(`Checksum после restore не совпал: ${entry.path}`);
   }

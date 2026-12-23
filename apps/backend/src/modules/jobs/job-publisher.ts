@@ -449,9 +449,13 @@ async function captureAndMove(
       : {}),
   });
 
-  withTransaction(options.client, (tx) => {
+  const txResult = withTransaction(options.client, (tx) => {
     const finishedAt = options.clock.now();
-    options.jobs.complete(tx, job.id, { outputJson, finishedAt });
+    const completeResult = options.jobs.complete(tx, job.id, { outputJson, finishedAt });
+    if (completeResult === 0) {
+      // Задача отменена — не публикуем результат, перевод в cancelled уже сделан.
+      return { kind: 'cancelled' as const };
+    }
     options.attempts.markFinished(tx, attempt.id, {
       status: 'succeeded',
       finishedAt,
@@ -477,9 +481,10 @@ async function captureAndMove(
       },
       tx,
     );
+    return { kind: 'published' as const, outputJson };
   });
 
-  return { kind: 'published', outputJson };
+  return txResult;
 }
 
 /**

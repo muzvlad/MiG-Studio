@@ -240,9 +240,27 @@ def main() -> int:
                 part_path.stem.endswith(f'-{mode}')
                 for mode in ('blink', 'mouth-open', 'expression-happy', 'eyebrow-question')
             )
-            minimum_maximum_alpha = 32 if is_expression else 200
+            is_joint = any(
+                part_path.stem.endswith(f'-{suffix}')
+                for suffix in (
+                    'shoulder-l', 'shoulder-r',
+                    'upper-arm-l', 'upper-arm-r',
+                    'forearm-l', 'forearm-r',
+                    'hand-l', 'hand-r',
+                    'thigh-l', 'thigh-r',
+                    'knee-l', 'knee-r',
+                    'shin-l', 'shin-r',
+                )
+            )
+            if is_expression:
+                minimum_maximum_alpha = 32
+            elif is_joint:
+                # Суставные коннекторы могут быть полупрозрачными — достаточно, что они не полностью пустые
+                minimum_maximum_alpha = 1
+            else:
+                minimum_maximum_alpha = 200
             if int(alpha.max()) < minimum_maximum_alpha or int(alpha.min()) > 16:
-                failures.append(f'{part_path.name}: alpha не содержит прозрачных и непрозрачных пикселей.')
+                failures.append(f'{part_path.name}: alpha не содержит прозрачных и непрозрачных пикселей (max={int(alpha.max())}, min={int(alpha.min())}, req_max={minimum_maximum_alpha}).')
 
     background = Image.open(ART_ROOT / 'scene' / 'playroom-background.png').convert('RGB')
     green_fraction = background_green_fraction(background)

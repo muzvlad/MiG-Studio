@@ -179,7 +179,7 @@ watch(() => props.projectId, reload);
   <section class="locations">
     <header class="locations__header">
       <p class="locations__context">
-        <RouterLink class="locations__link" :to="`/projects/${projectId}`">
+        <RouterLink class="locations__link" to="/projects">
           {{ projectName }}
         </RouterLink>
       </p>

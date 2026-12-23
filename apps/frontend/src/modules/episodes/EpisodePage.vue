@@ -29,6 +29,8 @@ import StatusBadge from '../../shared/ui/StatusBadge.vue';
 import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue';
 import SceneComposer from './SceneComposer.vue';
 import SceneEditor from './SceneEditor.vue';
+import VideoGenerationForm from '../video/VideoGenerationForm.vue';
+import VideoVariantPanel from '../video/VideoVariantPanel.vue';
 
 const props = defineProps<{
   /** Идентификатор проекта из маршрута. */
@@ -71,6 +73,9 @@ const selectedScene = computed<SceneResponse | null>(() => {
 const newSceneTitle = ref<string>('');
 const creatingScene = ref<boolean>(false);
 const createError = ref<ApiError | null>(null);
+const planningDuration = ref<boolean>(false);
+const planMessage = ref<string>('');
+const planError = ref<ApiError | null>(null);
 
 // --- Удаление сцены (Stage 10) ---
 const pendingSceneDeletion = ref<SceneResponse | null>(null);
@@ -419,6 +424,38 @@ function onSceneRendered(rendered: SceneRenderResponse): void {
   startPolling();
 }
 
+async function distributeDuration(): Promise<void> {
+  const episode = workspaceData.value?.episode;
+  const scenes = workspaceData.value?.scenes ?? [];
+  planMessage.value = '';
+  planError.value = null;
+  if (episode === undefined || scenes.length === 0) {
+    planError.value = new ApiError({ code: 'VALIDATION_FAILED', message: 'Сначала создайте сцены эпизода.', status: 400 });
+    return;
+  }
+  const total = episode.targetDurationSeconds;
+  if (!Number.isFinite(total) || total <= 0) {
+    planError.value = new ApiError({ code: 'VALIDATION_FAILED', message: 'Задайте длительность эпизода больше 0 секунд.', status: 400 });
+    return;
+  }
+  planningDuration.value = true;
+  try {
+    const base = Math.floor(total / scenes.length);
+    let remainder = total - base * scenes.length;
+    for (const scene of scenes) {
+      const extra = remainder > 0 ? 1 : 0;
+      remainder -= extra;
+      await api.updateScene(scene.id, { durationSeconds: base + extra });
+    }
+    planMessage.value = `Распределено ${total} с на ${scenes.length} сцен(ы).`;
+    await workspace.reload();
+  } catch (error: unknown) {
+    planError.value = toApiError(error);
+  } finally {
+    planningDuration.value = false;
+  }
+}
+
 function reload(): void {
   void workspace.reload();
   void references.reload();
@@ -484,19 +521,28 @@ onBeforeUnmount(stopPolling);
             class="studio-button"
             :to="`/projects/${projectId}/episodes/${episodeId}/storyboard`"
           >
-            Сценарий и раскадровка
+            Раскадровка
           </RouterLink>
           <RouterLink
             class="studio-button"
             :to="`/projects/${projectId}/episodes/${episodeId}/assembly`"
           >
-            Монтаж эпизода
+            Сборка эпизода
           </RouterLink>
+          <button class="studio-button" type="button" :disabled="planningDuration" @click="distributeDuration">
+            {{ planningDuration ? 'Считаю…' : 'Распределить хронометраж' }}
+          </button>
           <button class="studio-button" type="button" @click="reload">Обновить</button>
         </div>
       </div>
 
+
       <div class="studio-panel__body">
+        <p v-if="planMessage !== ''" class="studio-muted">{{ planMessage }}</p>
+        <p v-if="planError !== null" class="studio-error">
+          {{ planError.message }}
+          <span class="studio-error__code">{{ planError.code }}</span>
+        </p>
         <StateMessage
           v-if="workspaceState === 'loading'"
           state="loading"
@@ -606,6 +652,7 @@ onBeforeUnmount(stopPolling);
         </button>
       </div>
 
+
       <div class="studio-panel__body">
         <SceneEditor :scene="selectedScene" @saved="onSceneSaved" />
       </div>
@@ -616,6 +663,7 @@ onBeforeUnmount(stopPolling);
         <h2 class="studio-panel__title">Канонические версии сцены</h2>
         <button class="studio-button" type="button" @click="references.reload()">Обновить</button>
       </div>
+
 
       <div class="studio-panel__body">
         <p class="episode__lead">
@@ -779,6 +827,7 @@ onBeforeUnmount(stopPolling);
         </span>
       </div>
 
+
       <div class="studio-panel__body">
         <SceneComposer
           :project-id="projectId"
@@ -790,6 +839,19 @@ onBeforeUnmount(stopPolling);
       </div>
     </div>
 
+    <VideoGenerationForm
+      v-if="selectedScene !== null"
+      :project-id="projectId"
+      :scene-id="selectedScene.id"
+      title="Генерация видео сцены"
+    />
+
+    <VideoVariantPanel
+      v-if="selectedScene !== null"
+      :project-id="projectId"
+      :scene-id="selectedScene.id"
+    />
+
     <div v-if="job !== null || jobError !== null" class="studio-panel">
       <div class="studio-panel__header">
         <h2 class="studio-panel__title">Задача</h2>
@@ -797,6 +859,7 @@ onBeforeUnmount(stopPolling);
           Открыть задачу
         </RouterLink>
       </div>
+
 
       <div class="studio-panel__body">
         <p v-if="jobError !== null" class="studio-error">

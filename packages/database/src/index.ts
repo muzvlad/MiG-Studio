@@ -104,5 +104,7 @@ export {
   sceneCharacters,
   scenes,
   scriptLines,
+  videoModels,
+  videoVariants,
   voiceModels,
 } from './schema/index.js';

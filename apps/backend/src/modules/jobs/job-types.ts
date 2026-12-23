@@ -31,6 +31,7 @@ export const JOB_TYPE_DEFINITIONS: Readonly<Record<JobType, JobTypeDefinition>> 
   assemble_episode: { type: 'assemble_episode', heavy: true, profileRole: 'master' },
   export_video: { type: 'export_video', heavy: true, profileRole: 'master' },
   generate_image: { type: 'generate_image', heavy: true, profileRole: null },
+  generate_video: { type: 'generate_video', heavy: true, profileRole: null },
   generate_audio: { type: 'generate_audio', heavy: true, profileRole: null },
   prepare_animation: { type: 'prepare_animation', heavy: true, profileRole: null },
   quality_check: { type: 'quality_check', heavy: false, profileRole: null },

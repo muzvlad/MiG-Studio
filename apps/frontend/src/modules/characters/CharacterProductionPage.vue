@@ -25,6 +25,7 @@ import type {
 } from '@mig-studio/contracts';
 import { computeRigState, degreesToRadians, orderPartsByLayer } from '@mig-studio/shared';
 
+import { buildImportedProfileDocument, readManifestCharacter } from './character-manifest-import';
 import { useStudioApi } from '../../shared/api/use-api';
 import { useResource } from '../../shared/api/use-resource';
 import { toApiError, type ApiError } from '../../shared/api/errors';
@@ -51,6 +52,7 @@ const profileState = ref<'loading' | 'ready' | 'empty' | 'error' | 'offline'>('l
 const profileError = ref<ApiError | null>(null);
 const actionError = ref<ApiError | null>(null);
 const actionNotice = ref<string>('');
+const manifestError = ref<string>('');
 const busy = ref<boolean>(false);
 
 const selectedVersionId = ref<string>('');
@@ -89,6 +91,11 @@ const isDraft = computed<boolean>(() => selectedVersion.value?.status === 'draft
 
 const imageAssets = computed<AssetResponse[]>(() =>
   (assets.data.value ?? []).filter((asset) => asset.mimeType.startsWith('image/')),
+);
+
+/** Пары «роль → кость» для редактора. */
+const boneRoleEntries = computed<readonly { role: string; boneId: string }[]>(() =>
+  Object.entries(draft.value?.boneRoles ?? {}).map(([role, boneId]) => ({ role, boneId })),
 );
 
 const appliedPose = computed(() => {
@@ -153,6 +160,43 @@ async function createDraft(): Promise<void> {
       selectVersion(created.id);
     }
   });
+}
+
+/** Импортирует манифест в новый черновик профиля. */
+/** Импортирует манифест в новый черновик. */
+async function importManifest(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file === undefined) {
+    return;
+  }
+
+  manifestError.value = '';
+  let createdId: string | null = null;
+  try {
+    const value: unknown = JSON.parse(await file.text());
+    const character = readManifestCharacter(value, props.characterId);
+    const document = buildImportedProfileDocument(character, imageAssets.value);
+    const response = await api.createCharacterProfileVersion(props.characterId, { copyApproved: false });
+    profile.value = response;
+    const created = response.versions[0];
+    if (created === undefined) {
+      throw new Error('Сервер не вернул созданную версию профиля.');
+    }
+    createdId = created.id;
+    await api.updateCharacterProfileVersion(props.characterId, created.id, document);
+    await loadProfile();
+    selectVersion(created.id);
+  } catch (error: unknown) {
+    if (createdId !== null) {
+      // ponytail: невалидный импорт не должен плодить пустые черновики.
+      await api.archiveCharacterProfileVersion(props.characterId, createdId).catch(() => undefined);
+      await loadProfile().catch(() => undefined);
+    }
+    manifestError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    input.value = '';
+  }
 }
 
 /** Сохраняет документ черновика. */
@@ -363,6 +407,65 @@ function removePose(poseId: string): void {
 /** Применяет позу к предпросмотру. */
 function applyPose(poseId: string): void {
   appliedPoseId.value = appliedPoseId.value === poseId ? '' : poseId;
+}
+
+/** Заменяет карту ролей костей в черновике. */
+function setBoneRoles(roles: CharacterProfileDocument['boneRoles']): void {
+  const document = draft.value;
+  if (document === null) {
+    return;
+  }
+  draft.value = { ...document, boneRoles: roles };
+}
+
+/** Добавляет роль для первой кости. */
+function addBoneRole(): void {
+  const document = draft.value;
+  const firstBone = document?.bones[0];
+  if (document === undefined || document === null || firstBone === undefined) {
+    return;
+  }
+  const role = `role-${Object.keys(document.boneRoles ?? {}).length + 1}`;
+  setBoneRoles({ ...(document.boneRoles ?? {}), [role]: firstBone.id });
+}
+
+/** Переименовывает роль. */
+function renameBoneRole(role: string, nextRole: string): void {
+  const document = draft.value;
+  if (document === null) {
+    return;
+  }
+  const roles = { ...(document.boneRoles ?? {}) };
+  const boneId = roles[role];
+  if (boneId === undefined) {
+    return;
+  }
+  delete roles[role];
+  const trimmed = nextRole.trim();
+  if (trimmed !== '') {
+    roles[trimmed] = boneId;
+  }
+  setBoneRoles(roles);
+}
+
+/** Изменяет кость, адресуемую ролью. */
+function updateBoneRole(role: string, boneId: string): void {
+  const document = draft.value;
+  if (document === null) {
+    return;
+  }
+  setBoneRoles({ ...(document.boneRoles ?? {}), [role]: boneId });
+}
+
+/** Удаляет роль. */
+function removeBoneRole(role: string): void {
+  const document = draft.value;
+  if (document === null) {
+    return;
+  }
+  const roles = { ...(document.boneRoles ?? {}) };
+  delete roles[role];
+  setBoneRoles(roles);
 }
 
 /** Меняет голосовую модель профиля. */
@@ -584,6 +687,16 @@ onMounted(() => {
       <div class="studio-panel">
         <div class="studio-panel__header">
           <h2 class="studio-panel__title">Версии профиля</h2>
+          <label class="studio-field">
+            <span class="studio-field__label">Импорт манифеста</span>
+            <input
+              class="studio-field__control"
+              type="file"
+              accept=".json,application/json"
+              :disabled="busy"
+              @change="importManifest"
+            />
+          </label>
           <button
             class="studio-button studio-button--primary"
             type="button"
@@ -600,6 +713,7 @@ onMounted(() => {
             <span class="studio-error__code">{{ actionError.code }}</span>
           </p>
           <p v-if="actionNotice !== ''" class="studio-notice">{{ actionNotice }}</p>
+          <p v-if="manifestError !== ''" class="studio-error">{{ manifestError }}</p>
 
           <StateMessage
             v-if="profileState === 'empty'"
@@ -1023,6 +1137,67 @@ onMounted(() => {
                   type="button"
                   :disabled="!isDraft"
                   @click="removeBone(bone.id)"
+                >
+                  Удалить
+                </button>
+              </li>
+            </ul>
+          </section>
+
+          <section class="profile__section">
+            <header class="profile__section-header">
+              <h3 class="profile__section-title">Роли костей</h3>
+              <button
+                class="studio-button"
+                type="button"
+                :disabled="!isDraft"
+                @click="addBoneRole"
+              >
+                Добавить роль
+              </button>
+            </header>
+
+            <p class="profile__hint">
+              Анимационные клипы адресуют кость по роли, поэтому один клип работает
+              с разными персонажами.
+            </p>
+
+            <ul class="profile__items">
+              <li v-for="entry in boneRoleEntries" :key="entry.role" class="profile__item">
+                <label class="studio-field">
+                  <span class="studio-field__label">Роль</span>
+                  <input
+                    class="studio-field__control"
+                    type="text"
+                    :value="entry.role"
+                    :disabled="!isDraft"
+                    @change="renameBoneRole(entry.role, ($event.target as HTMLInputElement).value)"
+                  />
+                </label>
+
+                <label class="studio-field">
+                  <span class="studio-field__label">Кость</span>
+                  <select
+                    class="studio-field__control"
+                    :value="entry.boneId"
+                    :disabled="!isDraft"
+                    @change="updateBoneRole(entry.role, ($event.target as HTMLSelectElement).value)"
+                  >
+                    <option
+                      v-for="bone in draft?.bones ?? []"
+                      :key="bone.id"
+                      :value="bone.id"
+                    >
+                      {{ bone.name }}
+                    </option>
+                  </select>
+                </label>
+
+                <button
+                  class="studio-button"
+                  type="button"
+                  :disabled="!isDraft"
+                  @click="removeBoneRole(entry.role)"
                 >
                   Удалить
                 </button>

@@ -112,9 +112,57 @@ export {
   assertLoopbackEndpoint,
   listComfyUiCheckpoints,
   probeComfyUi,
+  readComfyUiObjectInfo,
   readComfyUiVersion,
   resolveCheckpointPath,
   resolveComfyUiEndpoint,
   resolveComfyUiRoot,
   type ComfyUiProbeResult,
 } from './comfy-ui.js';
+
+export {
+  COMFYUI_DIFFUSION_MODELS_DIRECTORY,
+  COMFYUI_TEXT_ENCODERS_DIRECTORY,
+  COMFYUI_VAE_DIRECTORY,
+  WAN_CLIP_TYPE,
+  WAN_DIFFUSION_MODEL_FILE_NAME,
+  WAN_MODEL_SAMPLING_SHIFT,
+  WAN_REQUIRED_NODE_CLASSES,
+  WAN_SAMPLER_NAME,
+  WAN_SCHEDULER,
+  WAN_TEXT_ENCODER_FILE_NAME,
+  WAN_VAE_FILE_NAME,
+  WAN_WORKFLOW_NAME,
+  WAN_WORKFLOW_VERSION,
+  alignDimensionToMultipleOfThirtyTwo,
+  alignLengthToWanFrames,
+  buildWanVideoWorkflow,
+  checkWanWorkflowCompatibility,
+  resolveVideoModelPaths,
+  verifyVideoModelFile,
+  type VideoModelComponentFiles,
+  type VideoModelComponentState,
+  type WanVideoWorkflowInput,
+  type WanWorkflowCompatibility,
+} from './wan-workflow.js';
+
+export {
+  InvalidVideoError,
+  MP4_FTYP_MARKER,
+  MP4_FTYP_OFFSET,
+  MP4_MINIMUM_LENGTH,
+  assertMp4Container,
+  assertVideoStreamMatches,
+  parseFfprobeReport,
+  type VideoStreamProbe,
+} from './video-probe.js';
+
+export {
+  detectMimeTypeByMagicBytes,
+  hasPngAlpha,
+  isValidPng,
+  determineColorModel,
+  type ImageAnalysis,
+  type ModelAvailability,
+  type ObjectCountHint,
+} from './image-processing.js';

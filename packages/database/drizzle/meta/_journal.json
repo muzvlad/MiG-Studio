@@ -43,6 +43,20 @@
       "when": 1797097881155,
       "tag": "0005_generation_models",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797212400000,
+      "tag": "0006_composition_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797379200000,
+      "tag": "0007_video_generation",
+      "breakpoints": true
     }
   ]
 }

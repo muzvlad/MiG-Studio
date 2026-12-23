@@ -20,6 +20,7 @@ import {
 
 import { episodeAssemblySnapshotSchema } from './assembly.js';
 import { imageGenerationSnapshotSchema } from './generation.js';
+import { videoGenerationSnapshotSchema } from './video-generation.js';
 
 /** Снимок профиля выдачи, зафиксированный в задаче (ADR-032, §6.8). */
 export const outputProfileSnapshotSchema = z.object({
@@ -176,6 +177,15 @@ export const episodeAssemblyPayloadSchema = episodeAssemblySnapshotSchema;
 export const imageGenerationPayloadSchema = imageGenerationSnapshotSchema;
 
 /**
+ * Полезная нагрузка задачи генерации видео.
+ *
+ * Снимок генерации собирает backend: клиент не может подменить workflow,
+ * файлы модели, промпт, seed, разрешение и адрес локального сервера
+ * (SPEC-012).
+ */
+export const videoGenerationPayloadSchema = videoGenerationSnapshotSchema;
+
+/**
  * Схемы полезной нагрузки по типам задач.
  *
  * Типы без собственной схемы принимают произвольный объект: их исполнители
@@ -187,6 +197,7 @@ export const jobPayloadSchemas = {
   render_scene: renderScenePayloadSchema,
   assemble_episode: episodeAssemblyPayloadSchema,
   generate_image: imageGenerationPayloadSchema,
+  generate_video: videoGenerationPayloadSchema,
   generate_audio: z.record(z.string(), z.unknown()),
   prepare_animation: z.record(z.string(), z.unknown()),
   export_video: z.record(z.string(), z.unknown()),

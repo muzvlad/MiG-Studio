@@ -21,7 +21,7 @@
  * 12. при ошибке temp-файл и созданный файл удаляются.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
+import { createWriteStream, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
@@ -282,17 +282,31 @@ export function createAssetImportService(
       );
 
       if (duplicate !== null) {
-        return {
-          result: {
-            asset: toAssetResponse(
-              duplicate,
-              [],
-              parseAssetMetadata(duplicate.metadataJson),
-            ),
-            duplicate: true,
-          },
-          sizeBytes: duplicate.sizeBytes,
-        };
+        // Verify the file actually exists in storage for the duplicate.
+        // If the file is missing (e.g., was deleted or never saved), proceed with import.
+        const duplicatePath = resolveStoragePath(options.storageRoot, duplicate.storedPath);
+        if (existsSync(duplicatePath)) {
+          return {
+            result: {
+              asset: toAssetResponse(
+                duplicate,
+                [],
+                parseAssetMetadata(duplicate.metadataJson),
+              ),
+              duplicate: true,
+            },
+            sizeBytes: duplicate.sizeBytes,
+          };
+        }
+        // File missing for duplicate - remove stale record and proceed with import.
+        withTransaction(options.client, (tx) => {
+          options.assets.delete(tx, duplicate.id);
+        });
+        // Also remove the orphaned asset directory if it exists.
+        const orphanDir = resolveStoragePath(options.storageRoot, `assets/${projectId}/${duplicate.id}`);
+        if (existsSync(orphanDir)) {
+          rmSync(orphanDir, { recursive: true, force: true });
+        }
       }
 
       // Длительность аудио измеряется один раз, вне транзакции: внешний

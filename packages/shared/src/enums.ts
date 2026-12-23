@@ -240,6 +240,7 @@ export const PREFLIGHT_FINDING_CODES = [
   'PREFLIGHT_CANONICAL_INVALID',
   'PREFLIGHT_CHARACTER_PROFILE_INVALID',
   'PREFLIGHT_CLIP_INVALID',
+  'PREFLIGHT_CLIP_STATIC',
   'PREFLIGHT_AUDIO_MISSING',
   'PREFLIGHT_AUDIO_EMPTY',
   'PREFLIGHT_DIALOGUE_OVERFLOW',
@@ -284,6 +285,7 @@ export type JobLogLevel = (typeof JOB_LOG_LEVEL_VALUES)[number];
  */
 export const JOB_TYPE_VALUES = [
   'generate_image',
+  'generate_video',
   'generate_audio',
   'prepare_animation',
   'render_scene',
@@ -345,6 +347,8 @@ export const AUDIT_ENTITY_TYPE_VALUES = [
   'output_profile',
   'voice_model',
   'generation_model',
+  'video_model',
+  'video_variant',
   'animation_clip',
   'location',
   'episode_script',
@@ -371,6 +375,45 @@ export type GenerationModelProvider = (typeof GENERATION_MODEL_PROVIDER_VALUES)[
 /** Статус записи реестра моделей генерации: `generation_models.status` (§4.19). */
 export const GENERATION_MODEL_STATUS_VALUES = ['draft', 'approved', 'archived'] as const;
 export type GenerationModelStatus = (typeof GENERATION_MODEL_STATUS_VALUES)[number];
+
+/**
+ * Провайдер модели локальной генерации видео: `video_models.provider` (§4.28).
+ *
+ * В реестре только локальный ComfyUI: студия не обращается к облачным сервисам.
+ */
+export const VIDEO_MODEL_PROVIDER_VALUES = ['comfyui'] as const;
+export type VideoModelProvider = (typeof VIDEO_MODEL_PROVIDER_VALUES)[number];
+
+/** Статус записи реестра видеомоделей: `video_models.status` (§4.28). */
+export const VIDEO_MODEL_STATUS_VALUES = ['draft', 'approved', 'archived'] as const;
+export type VideoModelStatus = (typeof VIDEO_MODEL_STATUS_VALUES)[number];
+
+/**
+ * Решение по варианту видео: `video_variants.decision` (§4.29).
+ *
+ * `pending` — вариант создан, но ещё не принят; решение пользователя фиксирует
+ * пригодность клипа, и только принятый вариант считается пригодным материалом.
+ */
+export const VIDEO_VARIANT_DECISION_VALUES = ['pending', 'accepted', 'rejected'] as const;
+export type VideoVariantDecision = (typeof VIDEO_VARIANT_DECISION_VALUES)[number];
+
+/**
+ * Профиль локальной генерации видео: `video_generation_profiles`.
+ *
+ * Профили подбираются экспериментально: `draft` — быстрый предпросмотр,
+ * `production` — официальный параметр Wan 2.2 TI2V-5B, `custom` — заданные
+ * пользователем значения. Значения профилей фиксируются в снимке задачи.
+ */
+export const VIDEO_GENERATION_PROFILE_VALUES = ['draft', 'production', 'custom'] as const;
+export type VideoGenerationProfile = (typeof VIDEO_GENERATION_PROFILE_VALUES)[number];
+
+/**
+ * Режим локальной генерации видео: `video_generation_modes`.
+ *
+ * `i2v` — генерация по ключевому кадру, `t2v` — по текстовому описанию.
+ */
+export const VIDEO_GENERATION_MODE_VALUES = ['i2v', 't2v'] as const;
+export type VideoGenerationMode = (typeof VIDEO_GENERATION_MODE_VALUES)[number];
 
 /** Тип удаляемой сущности: `deletion_operations.entity_type` (§4.20). */
 export const DELETION_ENTITY_TYPE_VALUES = ['asset', 'scene', 'episode'] as const;

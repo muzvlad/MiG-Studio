@@ -162,3 +162,130 @@ describe('клиент API', () => {
     expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/v1/jobs/job-1/logs?limit=200&before=42');
   });
 });
+
+describe('клиент API: локальная генерация видео', () => {
+  it('состояние видеодвижка читается с корневого маршрута', async () => {
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      jsonResponse({
+        available: true,
+        endpoint: 'http://127.0.0.1:8188',
+        version: '0.49.0',
+        reason: null,
+        rootConfigured: true,
+        workflowSupported: true,
+        missingNodes: [],
+        workflowVersion: 1,
+        checkedAt: '2026-12-16T00:00:00.000Z',
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'http://studio.test', fetchImpl });
+
+    const status = await client.readVideoStatus();
+
+    expect(status.workflowSupported).toBe(true);
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/v1/video/status');
+  });
+
+  it('реестр видеомоделей читается вместе с глобальными', async () => {
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      jsonResponse({ items: [] }),
+    );
+    const client = createApiClient({ baseUrl: 'http://studio.test', fetchImpl });
+
+    await client.listVideoModels('project-1');
+
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain(
+      '/api/v1/projects/project-1/video/models?includeGlobal=true',
+    );
+  });
+
+  it('постановка генерации видео уходит в маршрут проекта', async () => {
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      jsonResponse({
+        jobId: 'job-1',
+        status: 'queued',
+        variantId: 'variant-1',
+        width: 1280,
+        height: 704,
+        length: 121,
+        fps: 24,
+        durationSeconds: 5.04,
+        seed: 4242,
+        profile: 'production',
+        mode: 'i2v',
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'http://studio.test', fetchImpl });
+
+    const response = await client.generateVideo('project-1', {
+      modelId: 'video-model-1',
+      sceneId: 'scene-1',
+      mode: 'i2v',
+      keyframeAssetId: null,
+      prompt: 'Мирон и Гера идут по лесу',
+      negativePrompt: '',
+      profile: 'production',
+      seed: null,
+    });
+
+    expect(response.variantId).toBe('variant-1');
+    const url = String(fetchImpl.mock.calls[0]?.[0]);
+    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+    expect(url).toContain('/api/v1/projects/project-1/video/generations');
+    expect(init.method).toBe('POST');
+    expect(String(init.body)).toContain('"profile":"production"');
+  });
+
+  it('варианты читаются по сцене', async () => {
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      jsonResponse({ items: [] }),
+    );
+    const client = createApiClient({ baseUrl: 'http://studio.test', fetchImpl });
+
+    await client.listVideoVariants('project-1', 'scene-1');
+
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain(
+      '/api/v1/projects/project-1/video/variants?sceneId=scene-1',
+    );
+  });
+
+  it('решение по варианту уходит отдельным маршрутом', async () => {
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      jsonResponse({
+        id: 'variant-1',
+        projectId: 'project-1',
+        sceneId: 'scene-1',
+        jobId: 'job-1',
+        modelId: 'video-model-1',
+        modelName: 'wan 2.2 ti2v 5b',
+        mode: 'i2v',
+        profile: 'production',
+        prompt: 'Мирон и Гера идут по лесу',
+        negativePrompt: '',
+        width: 1280,
+        height: 704,
+        length: 121,
+        fps: 24,
+        durationSeconds: 5.04,
+        seed: 4242,
+        steps: 20,
+        cfg: 5,
+        decision: 'accepted',
+        assetId: 'asset-1',
+        jobStatus: 'completed',
+        errorCode: null,
+        errorMessage: null,
+        createdAt: '2026-12-16T00:00:00.000Z',
+        updatedAt: '2026-12-16T00:05:00.000Z',
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'http://studio.test', fetchImpl });
+
+    const updated = await client.decideVideoVariant('project-1', 'variant-1', 'accepted');
+
+    expect(updated.decision).toBe('accepted');
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain(
+      '/api/v1/projects/project-1/video/variants/variant-1/decision',
+    );
+  });
+});

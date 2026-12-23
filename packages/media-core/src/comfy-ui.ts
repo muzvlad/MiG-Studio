@@ -172,6 +172,40 @@ export async function probeComfyUi(
 }
 
 /**
+ * Читает описание узлов локального сервера (`GET /object_info`).
+ *
+ * Ответ — словарь «класс узла → описание входов». Он нужен, чтобы проверить
+ * совместимость workflow до постановки задачи: отсутствующий узел означает,
+ * что установленная версия ComfyUI не умеет этот workflow, и пользователь
+ * должен узнать об этом до ожидания результата.
+ *
+ * `null` — сервер не ответил или ответил нечитаемым объектом: совместимость
+ * при этом неизвестна, а не «поддерживается».
+ */
+export async function readComfyUiObjectInfo(
+  endpoint: string,
+  timeoutMs: number = COMFYUI_PROBE_TIMEOUT_MS,
+): Promise<Record<string, unknown> | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${endpoint}/object_info`, { signal: controller.signal });
+    if (!response.ok) {
+      return null;
+    }
+    const payload = (await response.json()) as unknown;
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+      return null;
+    }
+    return payload as Record<string, unknown>;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Проверяет адрес и возвращает его либо отказ.
  *
  * Отдельная функция нужна вызывающему коду, который хочет отличить «адрес

@@ -77,6 +77,13 @@ import {
   storyboardResponseSchema,
   timelineAudioTrackSchema,
   versionResponseSchema,
+  videoEngineStatusResponseSchema,
+  videoGenerationResponseSchema,
+  videoModelActionResponseSchema,
+  videoModelListResponseSchema,
+  videoModelResponseSchema,
+  videoVariantListResponseSchema,
+  videoVariantResponseSchema,
   integrationListResponseSchema,
   voiceModelListResponseSchema,
   voiceModelResponseSchema,
@@ -169,6 +176,14 @@ import {
   type TimelineTransitionRequest,
   type VersionResponse,
   type IntegrationStatusResponse,
+  type VideoEngineStatusResponse,
+  type VideoGenerationRequest,
+  type VideoGenerationResponse,
+  type VideoModelActionResponse,
+  type VideoModelCreateRequest,
+  type VideoModelResponse,
+  type VideoVariantDecisionRequest,
+  type VideoVariantResponse,
   type VoiceModelResponse,
   type VoiceModelCreateRequest,
   type VoiceModelUpdateRequest,
@@ -636,6 +651,33 @@ export interface ApiClient {
   listGenerationImages(projectId: string, signal?: AbortSignal): Promise<GenerationImageResponse[]>;
   /** Ставит генерацию изображения в очередь. */
   generateImage(projectId: string, input: ImageGenerationRequest): Promise<ImageGenerationResponse>;
+
+  /** Состояние локального видеодвижка. */
+  readVideoStatus(signal?: AbortSignal): Promise<VideoEngineStatusResponse>;
+  /** Реестр видеомоделей проекта вместе с глобальными. */
+  listVideoModels(projectId: string, signal?: AbortSignal): Promise<VideoModelResponse[]>;
+  /** Регистрирует видеомодель в каталоге студии. */
+  createVideoModel(input: VideoModelCreateRequest): Promise<VideoModelResponse>;
+  /** Утверждает карточку видеомодели. */
+  approveVideoModel(modelId: string): Promise<VideoModelActionResponse>;
+  /** Архивирует карточку видеомодели. */
+  archiveVideoModel(modelId: string): Promise<VideoModelActionResponse>;
+  /** Рендер анимационного ядра (Animation Core Test). */
+  renderAnimationCoreTest(projectId: string): Promise<unknown>;
+  /** Ставит генерацию видео в очередь. */
+  generateVideo(projectId: string, input: VideoGenerationRequest): Promise<VideoGenerationResponse>;
+  /** Варианты видео сцены. */
+  listVideoVariants(
+    projectId: string,
+    sceneId: string,
+    signal?: AbortSignal,
+  ): Promise<VideoVariantResponse[]>;
+  /** Принимает или отклоняет вариант видео. */
+  decideVideoVariant(
+    projectId: string,
+    variantId: string,
+    decision: VideoVariantDecisionRequest['decision'],
+  ): Promise<VideoVariantResponse>;
 }
 
 /** Создаёт клиент API. */
@@ -1195,6 +1237,13 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       ),
     renderScene: (sceneId, input) =>
       request('POST', `/api/v1/scenes/${encodeURIComponent(sceneId)}/render`, sceneRenderResponseSchema, input),
+    /** Рендер анимационного ядра (Animation Core Test). */
+    renderAnimationCoreTest: (projectId) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/animation-core-test/render`,
+        z.unknown(),
+      ),
     getProductionEngines: (signal) =>
       request('GET', '/api/v1/production/engines', productionEnginesResponseSchema, undefined, signal),
     refreshProductionEngines: (signal) =>
@@ -1544,6 +1593,52 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     generateImage: (projectId, input) =>
       request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/generation/images`, imageGenerationResponseSchema, input),
+
+    readVideoStatus: (signal) =>
+      request('GET', '/api/v1/video/status', videoEngineStatusResponseSchema, undefined, signal),
+    listVideoModels: async (projectId, signal) => {
+      const params = new URLSearchParams();
+      params.set('includeGlobal', 'true');
+      const envelope = await request(
+        'GET',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/video/models?${params.toString()}`,
+        videoModelListResponseSchema,
+        undefined,
+        signal,
+      );
+      return envelope.items;
+    },
+    createVideoModel: (input) => request('POST', '/api/v1/video/models', videoModelResponseSchema, input),
+    approveVideoModel: (modelId) =>
+      request('POST', `/api/v1/video/models/${encodeURIComponent(modelId)}/approve`, videoModelActionResponseSchema, {}),
+    archiveVideoModel: (modelId) =>
+      request('POST', `/api/v1/video/models/${encodeURIComponent(modelId)}/archive`, videoModelActionResponseSchema, {}),
+    generateVideo: (projectId, input) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/video/generations`,
+        videoGenerationResponseSchema,
+        input,
+      ),
+    listVideoVariants: async (projectId, sceneId, signal) => {
+      const params = new URLSearchParams();
+      params.set('sceneId', sceneId);
+      const envelope = await request(
+        'GET',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/video/variants?${params.toString()}`,
+        videoVariantListResponseSchema,
+        undefined,
+        signal,
+      );
+      return envelope.items;
+    },
+    decideVideoVariant: (projectId, variantId, decision) =>
+      request(
+        'POST',
+        `/api/v1/projects/${encodeURIComponent(projectId)}/video/variants/${encodeURIComponent(variantId)}/decision`,
+        videoVariantResponseSchema,
+        { decision },
+      ),
   };
 }
 

@@ -14,6 +14,7 @@ import {
 
 import type { BackendApp } from '../../backend-app.js';
 import { parseDomainBody, parseIdParam } from '../../http/domain-input.js';
+import { join } from 'node:path';
 import type { ProductionService } from './production-service.js';
 
 /** Зависимости маршрутов производства. */
@@ -55,5 +56,47 @@ export function registerProductionRoutes(app: BackendApp, options: ProductionRou
 
   app.post('/api/v1/production/engines/refresh', async () => {
     return options.production.refreshEngines();
+  });
+
+  /** Скачать готовый MP4 анимационного ядра (legacy Miron/Gera demo). */
+  app.get('/api/v1/projects/:projectId/animation-core-test/download', async (_request, reply) => {
+    const { createReadStream, existsSync, statSync } = await import('node:fs');
+    const filePath = join(process.cwd(), 'docs', 'art', 'characters', 'miron-gera', 'deliverables', 'miron-core-test.mp4');
+    if (!existsSync(filePath)) {
+      return reply.status(404).send({ error: 'NOT_FOUND' });
+    }
+    const stats = statSync(filePath);
+    return reply
+      .header('Content-Type', 'video/mp4')
+      .header('Content-Length', String(stats.size))
+      .send(createReadStream(filePath));
+  });
+
+  /** Рендер анимационного ядра (legacy Miron/Gera demo, Animation Core Test). */
+  app.post('/api/v1/projects/:projectId/animation-core-test/render', async (request) => {
+    const projectId = parseIdParam(request.params, 'projectId');
+    const { spawn } = await import('node:child_process');
+    const { join } = await import('node:path');
+
+    const scriptPath = join(process.cwd(), 'scripts', 'animation-core-test.mjs');
+    const child = spawn('node', [scriptPath], {
+      cwd: process.cwd(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (data) => { stdout += data.toString(); });
+    child.stderr.on('data', (data) => { stderr += data.toString(); });
+
+    child.on('close', (code) => {
+      if (code === 0) {
+        console.log('Animation core test completed:', stdout);
+      } else {
+        console.error('Animation core test failed:', stderr);
+      }
+    });
+
+    return { jobId: `animation-core-test-${projectId}`, status: 'rendering' };
   });
 }

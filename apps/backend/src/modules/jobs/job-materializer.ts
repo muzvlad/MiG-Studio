@@ -50,3 +50,26 @@ export interface JobMaterializer {
    */
   materialize(request: JobMaterializationRequest): Promise<JobMaterializationOutcome>;
 }
+
+/**
+ * Собирает материализатор из нескольких.
+ *
+ * Материализаторы перебираются по порядку, и первый, который не ответил
+ * `skipped`, определяет исход. Это позволяет регистрировать результаты разных
+ * типов задач, не раздувая материализатор каждого типа знанием о чужих.
+ */
+export function createCompositeMaterializer(
+  materializers: readonly JobMaterializer[],
+): JobMaterializer {
+  return {
+    async materialize(request: JobMaterializationRequest): Promise<JobMaterializationOutcome> {
+      for (const materializer of materializers) {
+        const outcome = await materializer.materialize(request);
+        if (outcome.kind !== 'skipped') {
+          return outcome;
+        }
+      }
+      return { kind: 'skipped' };
+    },
+  };
+}

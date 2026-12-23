@@ -7,7 +7,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { readJson, sha256File } from './lib/backup-utils.mjs';
+import { canonicalizeManifestPath, isSameOrInside, readJson, sha256File } from './lib/backup-utils.mjs';
 
 function parseArgs(argv) {
   const args = { backup: undefined };
@@ -46,7 +46,12 @@ if (manifest.format !== 'mig-studio-backup-v1') {
 
 let ok = 0;
 for (const entry of manifest.files ?? []) {
-  const source = join(backupRoot, ...entry.path.split('/'));
+  const canonicalPath = canonicalizeManifestPath(entry.path);
+  const source = join(backupRoot, ...canonicalPath.split('/'));
+  // Файл обязан лежать внутри каталога backup
+  if (!isSameOrInside(backupRoot, source)) {
+    throw new Error(`Путь из манифеста выходит за пределы каталога backup: ${entry.path}`);
+  }
   if (!existsSync(source)) {
     throw new Error(`Отсутствует файл: ${entry.path}`);
   }
@@ -54,7 +59,7 @@ for (const entry of manifest.files ?? []) {
   if (size !== entry.sizeBytes) {
     throw new Error(`Размер не совпал: ${entry.path}`);
   }
-  const actual = sha256File(source);
+  const actual = await sha256File(source);
   if (actual !== entry.sha256) {
     throw new Error(`Checksum не совпал: ${entry.path}`);
   }

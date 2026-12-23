@@ -10,6 +10,8 @@
  * Глобальных singleton и скрытых импортов нет.
  */
 import type pino from 'pino';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   openStorageConnection,
   runMigrations,
@@ -47,21 +49,56 @@ export interface BackendRuntime {
 export async function bootstrap(options: BootstrapOptions = {}): Promise<BackendRuntime> {
   const config = loadBackendConfig(options.env ?? process.env, options.cwd ?? process.cwd());
 
+  // Создаём logger مبكراً для использования в lock.
+  const clock = createClock();
+  const loggerOptions =
+    options.loggerDestination === undefined
+      ? { level: config.logLevel }
+      : { level: config.logLevel, destination: options.loggerDestination };
+  const logger = createLogger(loggerOptions);
+
   const connection = openStorageConnection({ storageRoot: config.storageRoot });
+  
+  // Single-instance lock: создаём lock-файл с PID в storage root.
+  // Если lock занят живым процессом — отказываемся стартовать.
+  const lockPath = join(config.storageRoot, 'backend.lock');
+  const myPid = process.pid.toString();
+  let existingPid = '';
+  if (existsSync(lockPath)) {
+    try {
+      existingPid = readFileSync(lockPath, 'utf8').trim();
+      // Проверяем, жив ли процесс с этим PID.
+      process.kill(Number(existingPid), 0);
+      // Если kill не бросил исключение — процесс жив.
+      connection.close();
+      throw new Error(`Backend уже запущен (PID ${existingPid}), lock: ${lockPath}`);
+    } catch (e: unknown) {
+      const err = e as NodeJS.ErrnoException;
+      if (err.code === 'ESRCH' || err.code === 'EPERM') {
+        // Процесса нет или нет прав — lock устарел, перезаписываем.
+        logger.warn({ event: 'backend.lock_stale', stalePid: existingPid }, 'устаревший lock, перезаписываем');
+      } else if (e instanceof Error && e.message.includes('Backend уже запущен')) {
+        throw e;
+      }
+    }
+  }
+  writeFileSync(lockPath, myPid, 'utf8');
+
   try {
     runMigrations(connection.client);
   } catch (error: unknown) {
+    try {
+      if (existsSync(lockPath)) {
+        unlinkSync(lockPath);
+      }
+    } catch {
+      // Lock-файл мог быть уже удалён.
+    }
     connection.close();
     throw error;
   }
 
   try {
-    const clock = createClock();
-    const loggerOptions =
-      options.loggerDestination === undefined
-        ? { level: config.logLevel }
-        : { level: config.logLevel, destination: options.loggerDestination };
-    const logger = createLogger(loggerOptions);
     const appVersion = readApplicationVersion();
     const startedAt = clock.now();
 
@@ -105,6 +142,13 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
         await app.close();
       } finally {
         connection.close();
+        try {
+          if (existsSync(lockPath)) {
+            unlinkSync(lockPath);
+          }
+        } catch {
+          // Lock-файл мог быть уже удалён.
+        }
         logger.flush();
       }
     };
@@ -122,6 +166,13 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Backend
 
     return { app, config, logger, clock, connection, audit, shutdown };
   } catch (error: unknown) {
+    try {
+      if (existsSync(lockPath)) {
+        unlinkSync(lockPath);
+      }
+    } catch {
+      // Lock-файл мог быть уже удалён.
+    }
     connection.close();
     throw error;
   }

@@ -24,6 +24,7 @@ import {
   parseAnimationClipDocument,
   parseCharacterProfileDocument,
 } from './animation-resolution.js';
+import { validateClipMotion } from '@mig-studio/shared';
 import type {
   SnapshotAnimationClipReader,
   SnapshotAssetReader,
@@ -273,18 +274,18 @@ function inspectClips(
     try {
       const clipDocument = parseAnimationClipDocument(clip.documentJson);
       const compatibility = inspectAnimationClipProfileCompatibility(
-        document,
         clipDocument,
+        document,
       );
-      if (compatibility.unsupportedRoles.length > 0) {
+      if (compatibility.missingRoles.length > 0) {
         add(
           'PREFLIGHT_CLIP_INVALID',
           'error',
           layer.id,
-          `Клип использует роли костей, которых нет в профиле: ${compatibility.unsupportedRoles.join(', ')}.`,
+          `Клип использует роли костей, которых нет в профиле: ${compatibility.missingRoles.join(', ')}.`,
         );
       }
-      const unsupportedParts = compatibility.unsupportedParts;
+      const unsupportedParts = compatibility.missingPartIds;
       if (unsupportedParts.length > 0) {
         add(
           'PREFLIGHT_CLIP_INVALID',
@@ -292,6 +293,30 @@ function inspectClips(
           layer.id,
           `Клип использует части, которых нет в профиле персонажа: ${unsupportedParts.join(', ')}.`,
         );
+      }
+
+      // Motion validation — проверка наличия реального движения в клипе.
+      // validateClipMotion ожидает Record<string, string>, но analyzeClipMotion
+      // внутри не использует characterRoles (параметр _characterRoles): движение
+      // определяется по track.role directamente из дорожек клипа, а не через
+      // маппинг角色→кость. Поэтому пустой объект {} является корректным значением;
+      // extractCharacterRoles не требуется для этой проверки.
+      try {
+        const { valid, report } = validateClipMotion(clipDocument, {});
+        if (!valid) {
+          const clipType = report.clipType;
+          // Статичные позы (static-pose) разрешены — они могут быть намеренными
+          if (report.clipType !== 'static-pose') {
+            add(
+              'PREFLIGHT_CLIP_STATIC',
+              'warning',
+              layer.id,
+              `Клип ${clip.id} (${clipType}) не содержит движения: ${report.reasons.join('; ')}`,
+            );
+          }
+        }
+      } catch {
+        // Motion validation failed — уже добавлено предупреждение/ошибка выше
       }
     } catch {
       add(

@@ -1,3 +1,21 @@
+#!/usr/bin/env node
+/**
+ * Каноническая сборка персонажа и контрольные материалы рига.
+ *
+ * Скрипт не содержит своей математики трансформаций:
+ *  - профиль персонажа строится из манифеста общим кодом `@mig-studio/shared`;
+ *  - состояние костей и частей считает канонический риг (`rig.ts`, `animation.ts`);
+ *  - кадр собирает production-композитор worker'а (`scene-compositor.ts`).
+ *
+ * Манифест читается только через общий адаптер, поэтому v1 и v2 собираются
+ * одинаково. Скрипт ничего не меняет: он читает манифест, собирает контрольные
+ * кадры и пишет отчёт о применённых трансформациях.
+ *
+ * Использование:
+ *   node scripts/render-miron-gera-animation-qc.mjs --label after --character miron
+ *   node scripts/render-miron-gera-animation-qc.mjs --label r1-canonical-v2 --character miron
+ *   node scripts/render-miron-gera-animation-qc.mjs --manifest путь/к/manifest.json
+ */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -10,89 +28,55 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  buildCharacterProfileDocument,
+  characterManifestPartPath,
+  collectCharacterManifestBoneRoles,
+  collectCharacterManifestIssues,
+  collectCharacterManifestNotices,
+} from '@mig-studio/shared';
 import { findFfmpeg, findFfprobe } from '@mig-studio/media-core';
-
-/**
- * Локальный контроль качества анимации Мирона и Геры.
- *
- * Кадры собираются тем же композитором, что и производственный ролик. Скрипт
- * не меняет профиль и ассеты: он только читает manifest и создаёт одинаковый
- * набор контрольных материалов для варианта `before` или `after`.
- */
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const artRoot = join(repoRoot, 'docs', 'art', 'characters', 'miron-gera');
-const manifestPath = join(artRoot, 'manifest.json');
+const defaultManifestPath = join(artRoot, 'manifest.json');
 const frameWidth = 540;
 const frameHeight = 810;
 const fps = 24;
 const backgroundColor = '#20242c';
 
-const { prepareSceneLayers, composeFrame } = await import(
-  new URL('../workers/media-worker/dist/scene-compositor.js', import.meta.url)
-);
+const { prepareSceneLayers, composeFrame, computeCharacterPlacement, computeCharacterRigState } =
+  await import(new URL('../workers/media-worker/dist/scene-compositor.js', import.meta.url));
 
-const FACE_FOCUS = {
-  miron: { x: 176 / 330, y: 174 / 750 },
-  gera: { x: 116 / 270, y: 202 / 660 },
-};
+/** Мимические накладки, видимые в нейтральной позе. */
+const DEFAULT_FACE_IDS = ['eyes-open', 'mouth-closed'];
 
-const JOINT_FOCUS = {
-  miron: [
-    { id: 'shoulder-l', x: 78 / 330, y: 205 / 750 },
-    { id: 'elbow-l', x: 96 / 330, y: 250 / 750 },
-    { id: 'wrist-l', x: 218 / 330, y: 246 / 750 },
-    { id: 'shoulder-r', x: 220 / 330, y: 205 / 750 },
-    { id: 'elbow-r', x: 241 / 330, y: 275 / 750 },
-    { id: 'wrist-r', x: 128 / 330, y: 286 / 750 },
-    { id: 'hip-l', x: 116 / 330, y: 520 / 750 },
-    { id: 'knee-l', x: 110 / 330, y: 607 / 750 },
-    { id: 'ankle-l', x: 91 / 330, y: 682 / 750 },
-    { id: 'hip-r', x: 195 / 330, y: 520 / 750 },
-    { id: 'knee-r', x: 202 / 330, y: 607 / 750 },
-    { id: 'ankle-r', x: 208 / 330, y: 682 / 750 },
-  ],
-  gera: [
-    { id: 'shoulder-l', x: 60 / 270, y: 225 / 660 },
-    { id: 'elbow-l', x: 76 / 270, y: 260 / 660 },
-    { id: 'wrist-l', x: 158 / 270, y: 260 / 660 },
-    { id: 'shoulder-r', x: 174 / 270, y: 222 / 660 },
-    { id: 'elbow-r', x: 168 / 270, y: 275 / 660 },
-    { id: 'wrist-r', x: 104 / 270, y: 296 / 660 },
-    { id: 'hip-l', x: 86 / 270, y: 510 / 660 },
-    { id: 'knee-l', x: 86 / 270, y: 584 / 660 },
-    { id: 'ankle-l', x: 82 / 270, y: 638 / 660 },
-    { id: 'hip-r', x: 150 / 270, y: 510 / 660 },
-    { id: 'knee-r', x: 160 / 270, y: 584 / 660 },
-    { id: 'ankle-r', x: 162 / 270, y: 638 / 660 },
-  ],
-};
-
-const BONE_ROLES = {
-  body: 'body',
-  head: 'head',
-  'arm-l-upper': 'arm_l',
-  'arm-l-lower': 'arm_l_forearm',
-  'arm-l-hand': 'arm_l_hand',
-  'arm-r-upper': 'arm_r',
-  'arm-r-lower': 'arm_r_forearm',
-  'arm-r-hand': 'arm_r_hand',
-  'leg-l': 'leg_l',
-  'leg-l-lower': 'leg_l_lower',
-  'leg-l-foot': 'leg_l_foot',
-  'leg-r': 'leg_r',
-  'leg-r-lower': 'leg_r_lower',
-  'leg-r-foot': 'leg_r_foot',
-};
+/** Суставы, которые показываются крупным планом: имя и роль кости. */
+const JOINT_ROLES = [
+  { id: 'shoulder-l', role: 'arm_l' },
+  { id: 'elbow-l', role: 'arm_l_forearm' },
+  { id: 'wrist-l', role: 'arm_l_hand' },
+  { id: 'shoulder-r', role: 'arm_r' },
+  { id: 'elbow-r', role: 'arm_r_forearm' },
+  { id: 'wrist-r', role: 'arm_r_hand' },
+  { id: 'hip-l', role: 'leg_l' },
+  { id: 'knee-l', role: 'leg_l_lower' },
+  { id: 'ankle-l', role: 'leg_l_foot' },
+  { id: 'hip-r', role: 'leg_r' },
+  { id: 'knee-r', role: 'leg_r_lower' },
+  { id: 'ankle-r', role: 'leg_r_foot' },
+];
 
 /** Разбирает аргументы командной строки. */
 function parseArgs() {
   const args = process.argv.slice(2);
   let label = 'after';
   let character = null;
+  let manifestPath = defaultManifestPath;
+  let neutralOnly = false;
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index];
     if (value === '--label') {
@@ -105,15 +89,26 @@ function parseArgs() {
       index += 1;
       continue;
     }
+    if (value === '--manifest') {
+      manifestPath = args[index + 1] ?? manifestPath;
+      index += 1;
+      continue;
+    }
+    if (value === '--neutral-only') {
+      neutralOnly = true;
+      continue;
+    }
     throw new Error(`Неизвестный аргумент: ${value}`);
   }
-  if (!['before', 'after'].includes(label)) {
-    throw new Error('Метка должна быть before или after.');
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(label)) {
+    throw new Error(
+      'Метка каталога должна состоять из строчных латинских букв, цифр и дефисов.',
+    );
   }
   if (character !== null && !['miron', 'gera'].includes(character)) {
     throw new Error('Персонаж должен быть miron или gera.');
   }
-  return { label, character };
+  return { label, character, manifestPath: resolve(manifestPath), neutralOnly };
 }
 
 /** Ключевой кадр анимации. */
@@ -156,35 +151,88 @@ function opacityTrack(partId, values) {
   };
 }
 
-/** Строит производственный профиль только для чтения из manifest. */
+/**
+ * Прозрачность мимических накладок.
+ *
+ * Накладки, которые не участвуют в клипе, скрываются; видимые получают
+ * прозрачность 1. В манифесте v2 накладки скрыты по умолчанию (opacity 0),
+ * поэтому видимость задаёт клип, а не профиль.
+ */
+function overlayTracks(character, visibleIds = DEFAULT_FACE_IDS) {
+  return (character.overlays ?? [])
+    .map((part) =>
+      opacityTrack(part.id, [[0, visibleIds.includes(part.id) ? 1 : 0]]),
+    );
+}
+
+/** Возвращает дорожки моргания для доступных накладок. */
+function blinkTracks(character) {
+  const overlays = character.overlays ?? [];
+  const stages = overlays
+    .filter((part) => part.id.startsWith('blink-stage-'))
+    .map((part) => part.id)
+    .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
+  const hasClosed = overlays.some((part) => part.id === 'blink');
+  const timing = character.characterId === 'miron'
+    ? { events: [320, 1120], step: 42, hold: 54 }
+    : { events: [480, 1320], step: 48, hold: 64 };
+  const tracks = [];
+
+  if (stages.length === 0) {
+    const values = [[0, 0]];
+    for (const start of timing.events) {
+      values.push([start, 1], [start + 130, 0]);
+    }
+    tracks.push(opacityTrack('blink', values));
+    return tracks;
+  }
+
+  for (const [index, stage] of stages.entries()) {
+    const values = [[0, 0]];
+    for (const start of timing.events) {
+      const closeStart = start + index * timing.step;
+      const closeEnd = closeStart + timing.step;
+      const closedStart = start + stages.length * timing.step;
+      const closedEnd = closedStart + timing.hold;
+      const openStart = closedEnd + (stages.length - 1 - index) * timing.step;
+      const openEnd = openStart + timing.step;
+      values.push(
+        [closeStart, 1],
+        [closeEnd, 0],
+        [openStart, 1],
+        [openEnd, 0],
+      );
+    }
+    tracks.push(opacityTrack(stage, values));
+  }
+
+  if (hasClosed) {
+    const values = [[0, 0]];
+    for (const start of timing.events) {
+      const closedStart = start + stages.length * timing.step;
+      const closedEnd = closedStart + timing.hold;
+      values.push([closedStart, 1], [closedEnd, 0]);
+    }
+    tracks.push(opacityTrack('blink', values));
+  }
+
+  return tracks;
+}
+
+/**
+ * Строит производственный профиль только для чтения из манифеста.
+ *
+ * Профиль собирается общим кодом: поля pivot, offset, scale, zIndex и
+ * прозрачность переносятся из манифеста без изменений, роли костей берутся из
+ * манифеста же (для v1 — из карты старых имён костей).
+ */
 function buildProfile(character) {
-  const parts = [...character.parts, ...character.overlays].map((part) => ({
-    id: part.id,
-    name: part.name,
-    assetId: part.path,
-    boneId: part.boneId,
-    pivotX: part.pivotX,
-    pivotY: part.pivotY,
-    offsetX: part.offsetX,
-    offsetY: part.offsetY,
-    rotation: 0,
-    scale: part.scale,
-    zIndex: part.zIndex,
-    opacity: 1,
-  }));
-  return {
-    version: 1,
-    canvas: character.canvas,
-    bones: character.bones.map((bone) => ({ ...bone })),
-    parts,
-    poses: [],
-    boneRoles: Object.fromEntries(
-      Object.entries(BONE_ROLES)
-        .filter(([boneId]) => character.bones.some((bone) => bone.id === boneId))
-        .map(([boneId, role]) => [role, boneId]),
-    ),
+  return buildCharacterProfileDocument(character, {
+    assetIdOf: (part) => characterManifestPartPath(part),
+    includeOverlays: true,
+    includeNeutralPose: false,
     voice: { voiceModelId: null, speed: 1, pitch: 0, pauseMs: 0 },
-  };
+  });
 }
 
 /** Создаёт снимок сцены для локального рендера. */
@@ -200,8 +248,8 @@ function buildSnapshot(character, profile) {
     width: frameWidth,
     height: frameHeight,
     fps,
-    durationMs: 1000,
-    plannedDurationMs: 1000,
+    durationMs: 6000,
+    plannedDurationMs: 6000,
     backgroundColor,
     layers: [
       {
@@ -244,8 +292,8 @@ function layerFor(baseLayer, camera, clips) {
   const segments = clips.map((clip, index) => ({
     clipId: `qc-${index}`,
     document: clip.document,
-    startMs: clip.startMs,
-    endMs: clip.endMs,
+    startMs: clip.startMs ?? 0,
+    endMs: clip.endMs ?? clip.document.durationMs,
     speed: 1,
     transitionMs: 0,
   }));
@@ -401,64 +449,223 @@ function buildTile(ffmpegPath, sourcePattern, outputPath, columns, rows) {
   }
 }
 
-/** Возвращает дорожки моргания для доступных накладок. */
-function blinkTracks(character) {
-  const stages = character.overlays
-    .filter((part) => part.id.startsWith('blink-stage-'))
-    .map((part) => part.id)
-    .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
-  const hasClosed = character.overlays.some((part) => part.id === 'blink');
-  const timing = character.characterId === 'miron'
-    ? { events: [320, 1120], step: 42, hold: 54 }
-    : { events: [480, 1320], step: 48, hold: 64 };
-  const tracks = [];
+/**
+ * Контрольные позы персонажа.
+ *
+ * Позы адресуют кости по семантическим ролям манифеста, поэтому одна и та же
+ * проверка работает и для манифеста v1, и для v2: роль, которой в манифесте
+ * нет, просто не используется.
+ */
+function buildPoses(character, roles) {
+  const has = (role) => Object.hasOwn(roles, role);
+  const poses = [];
 
-  if (stages.length === 0) {
-    const values = [[0, 0]];
-    for (const start of timing.events) {
-      values.push([start, 1], [start + 130, 0]);
-    }
-    tracks.push(opacityTrack('blink', values));
-    return tracks;
+  poses.push({
+    id: '01-neutral',
+    name: 'Нейтральная поза',
+    document: clipDocument(100, overlayTracks(character)),
+  });
+
+  const armsUp = [];
+  if (has('arm_l')) {
+    armsUp.push(boneTrack('arm_l', [[0, -72], [100, -72]]));
   }
-
-  for (const [index, stage] of stages.entries()) {
-    const values = [[0, 0]];
-    for (const start of timing.events) {
-      const closeStart = start + index * timing.step;
-      const closeEnd = closeStart + timing.step;
-      const closedStart = start + stages.length * timing.step;
-      const closedEnd = closedStart + timing.hold;
-      const openStart = closedEnd + (stages.length - 1 - index) * timing.step;
-      const openEnd = openStart + timing.step;
-      values.push(
-        [closeStart, 1],
-        [closeEnd, 0],
-        [openStart, 1],
-        [openEnd, 0],
-      );
-    }
-    tracks.push(opacityTrack(stage, values));
+  if (has('arm_l_upper')) {
+    armsUp.push(boneTrack('arm_l_upper', [[0, -8], [100, -8]]));
   }
-
-  if (hasClosed) {
-    const values = [[0, 0]];
-    for (const start of timing.events) {
-      const closedStart = start + stages.length * timing.step;
-      const closedEnd = closedStart + timing.hold;
-      values.push([closedStart, 1], [closedEnd, 0]);
-    }
-    tracks.push(opacityTrack('blink', values));
+  if (has('arm_l_forearm')) {
+    armsUp.push(boneTrack('arm_l_forearm', [[0, 14], [100, 14]]));
   }
+  if (has('arm_r')) {
+    armsUp.push(boneTrack('arm_r', [[0, 72], [100, 72]]));
+  }
+  if (has('arm_r_upper')) {
+    armsUp.push(boneTrack('arm_r_upper', [[0, 8], [100, 8]]));
+  }
+  if (has('arm_r_forearm')) {
+    armsUp.push(boneTrack('arm_r_forearm', [[0, -14], [100, -14]]));
+  }
+  poses.push({
+    id: '02-arms-up',
+    name: 'Обе руки подняты',
+    document: clipDocument(100, [...armsUp, ...overlayTracks(character)]),
+  });
 
-  return tracks;
+  const elbow = [];
+  if (has('arm_l')) {
+    elbow.push(boneTrack('arm_l', [[0, -30], [100, -30]]));
+  }
+  if (has('arm_l_upper')) {
+    elbow.push(boneTrack('arm_l_upper', [[0, 10], [100, 10]]));
+  }
+  if (has('arm_l_forearm')) {
+    elbow.push(boneTrack('arm_l_forearm', [[0, 62], [100, 62]]));
+  }
+  poses.push({
+    id: '03-elbow-bend',
+    name: 'Сгибание локтя',
+    document: clipDocument(100, [...elbow, ...overlayTracks(character)]),
+  });
+
+  poses.push({
+    id: '04-head-turn',
+    name: 'Поворот головы',
+    document: clipDocument(
+      100,
+      [
+        boneTrack('head', [[0, 11], [100, 11]]),
+        boneTrack('neck', [[0, 4], [100, 4]]),
+        ...overlayTracks(character),
+      ],
+    ),
+  });
+
+  const step = [];
+  if (has('leg_l')) {
+    step.push(boneTrack('leg_l', [[0, -16], [100, -16]]));
+  }
+  if (has('leg_l_lower')) {
+    step.push(boneTrack('leg_l_lower', [[0, 26], [100, 26]]));
+  }
+  if (has('leg_l_shin')) {
+    step.push(boneTrack('leg_l_shin', [[0, -18], [100, -18]]));
+  }
+  if (has('leg_l_foot')) {
+    step.push(boneTrack('leg_l_foot', [[0, -8], [100, -8]]));
+  }
+  if (has('leg_r')) {
+    step.push(boneTrack('leg_r', [[0, 8], [100, 8]]));
+  }
+  if (has('leg_r_lower')) {
+    step.push(boneTrack('leg_r_lower', [[0, -10], [100, -10]]));
+  }
+  poses.push({
+    id: '05-leg-step',
+    name: 'Шаг с согнутым коленом',
+    document: clipDocument(100, [...step, ...overlayTracks(character)]),
+  });
+
+  const wrist = [];
+  if (has('arm_l')) {
+    wrist.push(boneTrack('arm_l', [[0, -24], [100, -24]]));
+  }
+  if (has('arm_l_forearm')) {
+    wrist.push(boneTrack('arm_l_forearm', [[0, 26], [100, 26]]));
+  }
+  if (has('arm_l_hand')) {
+    wrist.push(boneTrack('arm_l_hand', [[0, 28], [100, 28]]));
+  }
+  poses.push({
+    id: '06-wrist',
+    name: 'Движение кисти',
+    document: clipDocument(100, [...wrist, ...overlayTracks(character)]),
+  });
+
+  return poses;
 }
 
-/** Скрывает мимические накладки, которые не участвуют в клипе. */
-function hiddenOverlayTracks(character, visibleIds = new Set()) {
-  return character.overlays
-    .filter((part) => !visibleIds.has(part.id))
-    .map((part) => opacityTrack(part.id, [[0, 0]]));
+/** Клип поднятия руки для видеопроверки. */
+function armRaiseClip(character, roles) {
+  const tracks = [];
+  if (Object.hasOwn(roles, 'arm_l')) {
+    tracks.push(
+      boneTrack('arm_l', [
+        [0, 0],
+        [420, -72],
+        [820, -66],
+        [1220, -72],
+        [1800, 0],
+      ]),
+    );
+  }
+  if (Object.hasOwn(roles, 'arm_l_forearm')) {
+    tracks.push(
+      boneTrack('arm_l_forearm', [
+        [0, 0],
+        [420, 18],
+        [820, 28],
+        [1220, 18],
+        [1800, 0],
+      ]),
+    );
+  }
+  tracks.push(...overlayTracks(character));
+  return clipDocument(1800, tracks);
+}
+
+/** Клип приветствия. */
+function waveClip(character, roles) {
+  const tracks = [];
+  if (Object.hasOwn(roles, 'arm_l')) {
+    tracks.push(
+      boneTrack('arm_l', [
+        [0, 0],
+        [360, -68],
+        [620, -48],
+        [880, -68],
+        [1140, -48],
+        [1400, -68],
+        [1800, 0],
+        [2400, 0],
+      ]),
+    );
+  }
+  if (Object.hasOwn(roles, 'arm_l_forearm')) {
+    tracks.push(
+      boneTrack('arm_l_forearm', [
+        [0, 0],
+        [360, 12],
+        [620, 32],
+        [880, 12],
+        [1140, 32],
+        [1400, 12],
+        [1800, 0],
+        [2400, 0],
+      ]),
+    );
+  }
+  tracks.push(...overlayTracks(character));
+  return clipDocument(2400, tracks);
+}
+
+/** Клип движения ног. */
+function legClip(character, roles) {
+  const tracks = [];
+  const add = (role, values) => {
+    if (Object.hasOwn(roles, role)) {
+      tracks.push(boneTrack(role, values));
+    }
+  };
+  add('leg_l', [[0, 0], [500, -18], [1000, 0], [1500, 12], [2000, 0]]);
+  add('leg_r', [[0, 0], [500, 12], [1000, 0], [1500, -14], [2000, 0]]);
+  add('leg_l_lower', [[0, 0], [500, 32], [1000, 4], [1500, 18], [2000, 0]]);
+  add('leg_r_lower', [[0, 0], [500, 8], [1000, 26], [1500, 4], [2000, 0]]);
+  add('leg_l_foot', [[0, 0], [500, -12], [1000, 4], [1500, -8], [2000, 0]]);
+  add('leg_r_foot', [[0, 0], [500, 8], [1000, -6], [1500, 10], [2000, 0]]);
+  tracks.push(...overlayTracks(character));
+  return clipDocument(2000, tracks);
+}
+
+/** Короткая последовательность движений. */
+function sequenceClip(character, roles) {
+  const tracks = [];
+  const add = (role, values) => {
+    if (Object.hasOwn(roles, role)) {
+      tracks.push(boneTrack(role, values));
+    }
+  };
+  add('body', [[0, 0], [1200, 0], [2400, 2], [3600, -1], [4800, 1], [6000, 0]]);
+  add('head', [[0, 0], [1200, -4], [2400, 3], [3600, -2], [4800, 4], [6000, 0]]);
+  add('arm_l', [[0, 0], [800, -68], [1400, -50], [2000, -68], [2600, 0], [6000, 0]]);
+  add('arm_l_forearm', [[0, 0], [800, 18], [1400, 28], [2000, 18], [2600, 0], [6000, 0]]);
+  tracks.push(...blinkTracks(character));
+  tracks.push(
+    ...overlayTracks(
+      character,
+      ['eyes-open', 'mouth-closed', 'blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink'],
+    ),
+  );
+  return clipDocument(6000, tracks);
 }
 
 /** Клип полного цикла моргания для крупного плана. */
@@ -467,179 +674,30 @@ function blinkClip(character) {
     1800,
     [
       ...blinkTracks(character),
-      ...hiddenOverlayTracks(
+      ...overlayTracks(
         character,
-        new Set([
-          'blink-stage-1',
-          'blink-stage-2',
-          'blink-stage-3',
-          'blink',
-        ]),
+        ['eyes-open', 'blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink'],
       ),
     ],
   );
 }
 
-/** Клип поднятия руки. */
-function armRaiseClip(character) {
-  return clipDocument(1800, [
-    boneTrack('arm_l', [
-      [0, 0],
-      [420, -72],
-      [820, -66],
-      [1220, -72],
-      [1800, 0],
-    ]),
-    boneTrack('arm_l_forearm', [
-      [0, 0],
-      [420, 18],
-      [820, 28],
-      [1220, 18],
-      [1800, 0],
-    ]),
-    ...hiddenOverlayTracks(character),
-  ]);
-}
-
-/** Клип приветствия. */
-function waveClip(character) {
-  return clipDocument(2400, [
-    boneTrack('arm_l', [
-      [0, 0],
-      [360, -68],
-      [620, -48],
-      [880, -68],
-      [1140, -48],
-      [1400, -68],
-      [1800, 0],
-      [2400, 0],
-    ]),
-    boneTrack('arm_l_forearm', [
-      [0, 0],
-      [360, 12],
-      [620, 32],
-      [880, 12],
-      [1140, 32],
-      [1400, 12],
-      [1800, 0],
-      [2400, 0],
-    ]),
-    ...hiddenOverlayTracks(character),
-  ]);
-}
-
-/** Клип движения ног. */
-function legClip(character) {
-  const tracks = [
-    boneTrack('leg_l', [
-      [0, 0],
-      [500, -18],
-      [1000, 0],
-      [1500, 12],
-      [2000, 0],
-    ]),
-    boneTrack('leg_r', [
-      [0, 0],
-      [500, 12],
-      [1000, 0],
-      [1500, -14],
-      [2000, 0],
-    ]),
-  ];
-  if (character.bones.some((bone) => bone.id === 'leg-l-lower')) {
-    tracks.push(
-      boneTrack('leg_l_lower', [
-        [0, 0],
-        [500, 32],
-        [1000, 4],
-        [1500, 18],
-        [2000, 0],
-      ]),
-    );
-  }
-  if (character.bones.some((bone) => bone.id === 'leg-r-lower')) {
-    tracks.push(
-      boneTrack('leg_r_lower', [
-        [0, 0],
-        [500, 8],
-        [1000, 26],
-        [1500, 4],
-        [2000, 0],
-      ]),
-    );
-  }
-  if (character.bones.some((bone) => bone.id === 'leg-l-foot')) {
-    tracks.push(
-      boneTrack('leg_l_foot', [
-        [0, 0],
-        [500, -12],
-        [1000, 4],
-        [1500, -8],
-        [2000, 0],
-      ]),
-    );
-  }
-  if (character.bones.some((bone) => bone.id === 'leg-r-foot')) {
-    tracks.push(
-      boneTrack('leg_r_foot', [
-        [0, 0],
-        [500, 8],
-        [1000, -6],
-        [1500, 10],
-        [2000, 0],
-      ]),
-    );
-  }
-  tracks.push(...hiddenOverlayTracks(character));
-  return clipDocument(2000, tracks);
-}
-
-/** Короткая последовательность движений. */
-function sequenceClip(character) {
-  return clipDocument(6000, [
-    boneTrack('body', [
-      [0, 0],
-      [1200, 0],
-      [2400, 2],
-      [3600, -1],
-      [4800, 1],
-      [6000, 0],
-    ]),
-    boneTrack('head', [
-      [0, 0],
-      [1200, -4],
-      [2400, 3],
-      [3600, -2],
-      [4800, 4],
-      [6000, 0],
-    ]),
-    boneTrack('arm_l', [
-      [0, 0],
-      [800, -68],
-      [1400, -50],
-      [2000, -68],
-      [2600, 0],
-      [6000, 0],
-    ]),
-    boneTrack('arm_l_forearm', [
-      [0, 0],
-      [800, 18],
-      [1400, 28],
-      [2000, 18],
-      [2600, 0],
-      [6000, 0],
-    ]),
-    ...blinkTracks(character),
-    ...hiddenOverlayTracks(
-      character,
-      new Set([
-        'blink-stage-1',
-        'blink-stage-2',
-        'blink-stage-3',
-        'blink',
-      ]),
-    ),
-  ]);
+/** Создаёт совместное сгибание рук и ног для проверки всех суставов. */
+function jointFlexClip(character, roles) {
+  const tracks = [];
+  const add = (role, values) => {
+    if (Object.hasOwn(roles, role)) {
+      tracks.push(boneTrack(role, values));
+    }
+  };
+  add('arm_l', [[0, 0], [520, -54], [1200, 0]]);
+  add('arm_l_forearm', [[0, 0], [520, 20], [1200, 0]]);
+  add('leg_l', [[0, 0], [520, -14], [1200, 0]]);
+  add('leg_r', [[0, 0], [520, 12], [1200, 0]]);
+  add('leg_l_lower', [[0, 0], [520, 24], [1200, 0]]);
+  add('leg_r_lower', [[0, 0], [520, 16], [1200, 0]]);
+  tracks.push(...overlayTracks(character));
+  return clipDocument(1200, tracks);
 }
 
 /** Рендерит видео из одного клипа. */
@@ -695,146 +753,231 @@ async function renderBlinkSheet(
   buildTile(ffmpegPath, `${prefix}-%02d.png`, join(outputDirectory, '02-blink-cycle.jpg'), 4, 3);
 }
 
-/** Создаёт совместное сгибание рук и ног для проверки всех суставов. */
-function jointFlexClip(character) {
-  return clipDocument(1200, [
-    boneTrack('arm_l', [
-      [0, 0],
-      [520, -54],
-      [1200, 0],
-    ]),
-    boneTrack('arm_l_forearm', [
-      [0, 0],
-      [520, 20],
-      [1200, 0],
-    ]),
-    boneTrack('leg_l', [
-      [0, 0],
-      [520, -14],
-      [1200, 0],
-    ]),
-    boneTrack('leg_r', [
-      [0, 0],
-      [520, 12],
-      [1200, 0],
-    ]),
-    boneTrack('leg_l_lower', [
-      [0, 0],
-      [520, 24],
-      [1200, 0],
-    ]),
-    boneTrack('leg_r_lower', [
-      [0, 0],
-      [520, 16],
-      [1200, 0],
-    ]),
-    ...hiddenOverlayTracks(character),
-  ]);
-}
-
-/** Создаёт крупные планы суставов в нейтральной и согнутой позе. */
-async function renderJointSheets(
-  ffmpegPath,
-  snapshot,
-  baseLayer,
-  character,
-  outputDirectory,
-  temporaryDirectory,
-) {
-  const flexClip = jointFlexClip(character);
-  const neutralClip = clipDocument(100, hiddenOverlayTracks(character));
-  const joints = JOINT_FOCUS[character.characterId];
-  for (const [setName, clip] of [
-    ['03-joints-neutral', neutralClip],
-    ['04-joints-flex', flexClip],
-  ]) {
-    for (let index = 0; index < joints.length; index += 1) {
-      const joint = joints[index];
-      const camera = cameraForFocus(joint, 4.6);
-      const frame = renderFrame(
-        snapshot,
-        baseLayer,
-        camera,
-        [{ document: clip, startMs: 0, endMs: clip.durationMs }],
-        clip === neutralClip ? 0 : Math.min(clip.durationMs, 520),
-      );
-      await writePng(
-        ffmpegPath,
-        frame,
-        join(temporaryDirectory, `${setName}-${String(index + 1).padStart(2, '0')}.png`),
-      );
-    }
-    buildTile(
-      ffmpegPath,
-      join(temporaryDirectory, `${setName}-%02d.png`),
-      join(outputDirectory, `${setName}.jpg`),
-      4,
-      3,
-    );
-  }
-}
-
-/** Создаёт общий лист ключевых кадров последовательности. */
-async function renderSequenceSheet(
-  ffmpegPath,
-  snapshot,
-  baseLayer,
-  camera,
-  character,
-  outputDirectory,
-  temporaryDirectory,
-) {
-  const clip = sequenceClip(character);
-  const times = [0, 800, 1400, 2000, 3000, 4200, 5200, 5990];
-  for (let index = 0; index < times.length; index += 1) {
-    const frame = renderFrame(
-      snapshot,
-      baseLayer,
-      camera,
-      [{ document: clip, startMs: 0, endMs: clip.durationMs }],
-      times[index],
-    );
-    await writePng(
-      ffmpegPath,
-      frame,
-      join(temporaryDirectory, `sequence-${String(index + 1).padStart(2, '0')}.png`),
-    );
-  }
-  buildTile(
-    ffmpegPath,
-    join(temporaryDirectory, 'sequence-%02d.png'),
-    join(outputDirectory, '08-sequence-sheet.jpg'),
-    4,
-    2,
-  );
-}
-
-/** Создаёт все материалы одного персонажа. */
-async function renderCharacter(ffmpegPath, ffprobePath, character, label) {
-  const profile = buildProfile(character);
-  const snapshot = buildSnapshot(character, profile);
-  const prepared = await prepareSceneLayers(snapshot, {
-    ffmpegPath,
-    ffprobePath,
+/**
+ * Габариты части в кадре для отчёта.
+ *
+ * Считаются только для отчёта: на сборку кадра не влияют, поэтому живут здесь,
+ * а не в композиторе.
+ */
+function reportBounds(part) {
+  const radians = (part.angle * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const corners = [
+    [0, 0],
+    [part.drawWidth, 0],
+    [part.drawWidth, part.drawHeight],
+    [0, part.drawHeight],
+  ].map(([x, y]) => {
+    const localX = x - part.pivotX;
+    const localY = y - part.pivotY;
+    return [
+      part.anchorX + localX * cos - localY * sin,
+      part.anchorY + localX * sin + localY * cos,
+    ];
   });
+  const xs = corners.map((corner) => corner[0]);
+  const ys = corners.map((corner) => corner[1]);
+  return {
+    left: Math.min(...xs),
+    top: Math.min(...ys),
+    right: Math.max(...xs),
+    bottom: Math.max(...ys),
+  };
+}
+
+/**
+ * Собирает отчёт о состоянии рига для позы.
+ *
+ * Состояние считает канонический риг, раскладку — композитор: отчёт и кадр
+ * описывают одну и ту же геометрию.
+ */
+function buildRigReport(profile, baseLayer, camera, clips, timeMs, label) {
+  const prepared = layerFor(baseLayer, camera, clips);
+  const rigState = computeCharacterRigState(
+    profile,
+    prepared.layer.character.segments,
+    timeMs,
+  );
+  const partSizes = new Map();
+  for (const [partId, decoded] of baseLayer.partImages) {
+    partSizes.set(partId, { width: decoded.image.width, height: decoded.image.height });
+  }
+  const placement = computeCharacterPlacement(profile, rigState, {
+    frameWidth,
+    frameHeight,
+    positionX: camera.positionX,
+    positionY: camera.positionY,
+    scale: camera.scale,
+    partSizes,
+  });
+
+  const bones = [...rigState.bones.values()].map((bone) => ({
+    id: bone.id,
+    x: Number(bone.x.toFixed(6)),
+    y: Number(bone.y.toFixed(6)),
+    angle: Number(bone.angle.toFixed(3)),
+    scale: Number(bone.scale.toFixed(6)),
+  }));
+  const parts = placement.parts.map((part) => {
+    const state = rigState.parts.get(part.partId);
+    const bounds = reportBounds(part);
+    return {
+      partId: part.partId,
+      canvasX: state === undefined ? null : Number(state.x.toFixed(6)),
+      canvasY: state === undefined ? null : Number(state.y.toFixed(6)),
+      angle: part.angle,
+      scale: state === undefined ? null : Number(state.scale.toFixed(6)),
+      opacity: part.opacity,
+      zIndex: part.zIndex,
+      pivotX: state === undefined ? null : state.pivotX,
+      pivotY: state === undefined ? null : state.pivotY,
+      drawWidth: part.drawWidth,
+      drawHeight: part.drawHeight,
+      anchorX: Number(part.anchorX.toFixed(2)),
+      anchorY: Number(part.anchorY.toFixed(2)),
+      bounds: {
+        left: Number(bounds.left.toFixed(2)),
+        top: Number(bounds.top.toFixed(2)),
+        right: Number(bounds.right.toFixed(2)),
+        bottom: Number(bounds.bottom.toFixed(2)),
+      },
+      outsideCanvas:
+        state !== undefined && (state.x < 0 || state.x > 1 || state.y < 0 || state.y > 1),
+      outsideFrame:
+        bounds.right < 0 ||
+        bounds.left > frameWidth ||
+        bounds.bottom < 0 ||
+        bounds.top > frameHeight,
+    };
+  });
+
+  return { label, camera, timeMs, bones, parts };
+}
+
+/** Готовит материалы сцены. */
+async function prepareLayers(snapshot, ffmpegPath, ffprobePath) {
+  return prepareSceneLayers(snapshot, { ffmpegPath, ffprobePath });
+}
+
+/** Собирает все материалы одного персонажа. */
+async function renderCharacter(
+  ffmpegPath,
+  ffprobePath,
+  character,
+  label,
+  manifestPath,
+  neutralOnly,
+) {
+  const profile = buildProfile(character);
+  const roles = collectCharacterManifestBoneRoles(character);
+  const snapshot = buildSnapshot(character, profile);
+  const prepared = await prepareLayers(snapshot, ffmpegPath, ffprobePath);
   const baseLayer = prepared[0];
   const outputDirectory = join(artRoot, 'quality', label, character.characterId);
   const temporaryRoot = join(process.env.LOCALAPPDATA ?? tmpdir(), 'Temp', 'opencode');
   mkdirSync(temporaryRoot, { recursive: true });
-  const temporaryDirectory = mkdtempSync(join(temporaryRoot, 'mig-qc-'));
+  const temporaryDirectory = mkdtempSync(join(temporaryRoot, 'mig-rig-'));
   const fullCamera = { positionX: 0.5, positionY: 0.5, scale: 1 };
-  const faceCamera = cameraForFocus(FACE_FOCUS[character.characterId], 4);
+  const reports = [];
 
   try {
-    const neutralClip = clipDocument(100, hiddenOverlayTracks(character));
+    // Нейтральная сборка целиком: канонический риг без клипов.
+    const neutralClip = clipDocument(100, overlayTracks(character));
     const neutralFrame = renderFrame(
       snapshot,
       baseLayer,
-      faceCamera,
-      [{ document: neutralClip, startMs: 0, endMs: neutralClip.durationMs }],
+      fullCamera,
+      [{ document: neutralClip }],
       0,
     );
-    await writePng(ffmpegPath, neutralFrame, join(outputDirectory, '01-face-open.png'));
+    await writePng(ffmpegPath, neutralFrame, join(outputDirectory, '00-neutral-full.png'));
+
+    // Профиль и отчёт о риге: применённые трансформации фиксируются явно.
+    const writeReports = (poses, states) => {
+      writeFileSync(
+        join(outputDirectory, 'profile-used.json'),
+        `${JSON.stringify(profile, null, 2)}\n`,
+        'utf8',
+      );
+      const rigReport = {
+        character: character.characterId,
+        displayName: character.displayName,
+        manifestPath: manifestPath.replaceAll('\\', '/'),
+        canvas: character.canvas,
+        boneRoles: roles,
+        poses: poses.map((pose) => ({
+          id: pose.id,
+          name: pose.name,
+          tracks: pose.document.tracks,
+        })),
+        states,
+      };
+      writeFileSync(
+        join(outputDirectory, 'rig-report.json'),
+        `${JSON.stringify(rigReport, null, 2)}\n`,
+        'utf8',
+      );
+
+      const files = readdirSync(outputDirectory).filter((name) => name !== 'report.json');
+      const report = {
+        character: character.characterId,
+        displayName: character.displayName,
+        label,
+        manifestPath: manifestPath.replaceAll('\\', '/'),
+        width: frameWidth,
+        height: frameHeight,
+        fps,
+        manifestIssues: collectCharacterManifestIssues(character),
+        manifestNotices: collectCharacterManifestNotices(character),
+        partsOutsideCanvas: states
+          .flatMap((state) => state.parts)
+          .filter((part) => part.outsideCanvas)
+          .map((part) => part.partId),
+        files: files.map((name) => {
+          const bytes = readFileSync(join(outputDirectory, name));
+          return {
+            name,
+            sizeBytes: bytes.length,
+            sha256: createHash('sha256').update(bytes).digest('hex'),
+          };
+        }),
+      };
+      writeFileSync(
+        join(outputDirectory, 'report.json'),
+        `${JSON.stringify(report, null, 2)}\n`,
+        'utf8',
+      );
+      return report;
+    };
+
+    // Диагностический режим: только нейтральная сборка и отчёт о геометрии.
+    if (neutralOnly) {
+      const neutralPose = { id: '01-neutral', name: 'Нейтральная поза', document: neutralClip };
+      const neutralState = buildRigReport(
+        profile,
+        baseLayer,
+        fullCamera,
+        [{ document: neutralClip }],
+        0,
+        neutralPose.id,
+      );
+      return writeReports([neutralPose], [neutralState]);
+    }
+
+    // Крупный план лица: глаза и закрытый рот.
+    const headBone = profile.bones.find((bone) => bone.id === 'head');
+    const faceCamera = headBone === undefined
+      ? fullCamera
+      : cameraForFocus({ x: 0.5, y: 0.2 }, 4);
+    const faceFrame = renderFrame(
+      snapshot,
+      baseLayer,
+      faceCamera,
+      [{ document: neutralClip }],
+      0,
+    );
+    await writePng(ffmpegPath, faceFrame, join(outputDirectory, '01-face-open.png'));
 
     const happyTrack = opacityTrack('expression-happy', [[0, 1]]);
     const happyFrame = renderFrame(
@@ -845,19 +988,100 @@ async function renderCharacter(ffmpegPath, ffprobePath, character, label) {
         {
           document: clipDocument(
             100,
-            [
-              happyTrack,
-              ...hiddenOverlayTracks(character, new Set(['expression-happy'])),
-            ],
+            [happyTrack, ...overlayTracks(character, ['expression-happy'])],
           ),
-          startMs: 0,
-          endMs: 100,
         },
       ],
       0,
     );
     await writePng(ffmpegPath, happyFrame, join(outputDirectory, '01b-face-happy.png'));
 
+    // Контрольные позы и контактный лист.
+    const poses = buildPoses(character, roles);
+    for (let index = 0; index < poses.length; index += 1) {
+      const pose = poses[index];
+      // Кадр берётся внутри сегмента клипа: на его границе сегмент уже не
+      // активен и поза не применилась бы.
+      const poseTimeMs = pose.document.durationMs - 1;
+      const frame = renderFrame(
+        snapshot,
+        baseLayer,
+        fullCamera,
+        [{ document: pose.document }],
+        poseTimeMs,
+      );
+      await writePng(
+        ffmpegPath,
+        frame,
+        join(temporaryDirectory, `pose-${String(index + 1).padStart(2, '0')}.png`),
+      );
+      reports.push(
+        buildRigReport(
+          profile,
+          baseLayer,
+          fullCamera,
+          [{ document: pose.document }],
+          poseTimeMs,
+          pose.id,
+        ),
+      );
+    }
+    buildTile(
+      ffmpegPath,
+      join(temporaryDirectory, 'pose-%02d.png'),
+      join(outputDirectory, '03-pose-sheet.jpg'),
+      3,
+      2,
+    );
+
+    // Крупные планы суставов: точки берутся из канонического рига.
+    const flexClip = jointFlexClip(character, roles);
+    for (const [setName, clip, timeMs] of [
+      ['04-joints-neutral', neutralClip, 0],
+      ['05-joints-flex', flexClip, Math.min(flexClip.durationMs, 520)],
+    ]) {
+      const jointState = computeCharacterRigState(
+        profile,
+        layerFor(baseLayer, fullCamera, [{ document: clip }]).layer.character.segments,
+        timeMs,
+      );
+      let index = 0;
+      for (const joint of JOINT_ROLES) {
+        const boneId = roles[joint.role];
+        if (boneId === undefined) {
+          continue;
+        }
+        const state = jointState.bones.get(boneId);
+        if (state === undefined) {
+          continue;
+        }
+        index += 1;
+        const camera = cameraForFocus({ x: state.x, y: state.y }, 4.6);
+        const frame = renderFrame(
+          snapshot,
+          baseLayer,
+          camera,
+          [{ document: clip }],
+          timeMs,
+        );
+        await writePng(
+          ffmpegPath,
+          frame,
+          join(temporaryDirectory, `${setName}-${String(index).padStart(2, '0')}.png`),
+        );
+      }
+      if (index > 0) {
+        buildTile(
+          ffmpegPath,
+          join(temporaryDirectory, `${setName}-%02d.png`),
+          join(outputDirectory, `${setName}.jpg`),
+          4,
+          3,
+        );
+      }
+    }
+
+    // Видеопроверки движения.
     await renderBlinkSheet(
       ffmpegPath,
       snapshot,
@@ -875,109 +1099,116 @@ async function renderCharacter(ffmpegPath, ffprobePath, character, label) {
       blinkClip(character),
       join(outputDirectory, '02-blink-cycle.mp4'),
     );
-    await renderJointSheets(
+    await renderVideo(
       ffmpegPath,
       snapshot,
       baseLayer,
-      character,
-      outputDirectory,
-      temporaryDirectory,
+      fullCamera,
+      armRaiseClip(character, roles),
+      join(outputDirectory, '06-arm-raise.mp4'),
     );
     await renderVideo(
       ffmpegPath,
       snapshot,
       baseLayer,
       fullCamera,
-      armRaiseClip(character),
-      join(outputDirectory, '05-arm-raise.mp4'),
+      waveClip(character, roles),
+      join(outputDirectory, '07-wave.mp4'),
     );
     await renderVideo(
       ffmpegPath,
       snapshot,
       baseLayer,
       fullCamera,
-      waveClip(character),
-      join(outputDirectory, '06-wave.mp4'),
+      legClip(character, roles),
+      join(outputDirectory, '08-legs.mp4'),
     );
     await renderVideo(
       ffmpegPath,
       snapshot,
       baseLayer,
       fullCamera,
-      legClip(character),
-      join(outputDirectory, '07-legs.mp4'),
-    );
-    await renderVideo(
-      ffmpegPath,
-      snapshot,
-      baseLayer,
-      fullCamera,
-      sequenceClip(character),
-      join(outputDirectory, '09-sequence.mp4'),
-    );
-    await renderSequenceSheet(
-      ffmpegPath,
-      snapshot,
-      baseLayer,
-      fullCamera,
-      character,
-      outputDirectory,
-      temporaryDirectory,
+      sequenceClip(character, roles),
+      join(outputDirectory, '10-sequence.mp4'),
     );
 
-    const files = readdirSync(outputDirectory).filter((name) => name !== 'report.json');
-    const report = {
-      character: character.characterId,
-      displayName: character.displayName,
-      label,
-      width: frameWidth,
-      height: frameHeight,
-      fps,
-      files: files.map((name) => {
-        const path = join(outputDirectory, name);
-        const bytes = readFileSync(path);
-        return {
-          name,
-          sizeBytes: bytes.length,
-          sha256: createHash('sha256').update(bytes).digest('hex'),
-        };
-      }),
-    };
-    writeFileSync(
-      join(outputDirectory, 'report.json'),
-      `${JSON.stringify(report, null, 2)}\n`,
-      'utf8',
+    // Общий лист ключевых кадров последовательности.
+    const sequence = sequenceClip(character, roles);
+    const sequenceTimes = [0, 800, 1400, 2000, 3000, 4200, 5200, 5990];
+    for (let index = 0; index < sequenceTimes.length; index += 1) {
+      const frame = renderFrame(
+        snapshot,
+        baseLayer,
+        fullCamera,
+        [{ document: sequence, startMs: 0, endMs: sequence.durationMs }],
+        sequenceTimes[index],
+      );
+      await writePng(
+        ffmpegPath,
+        frame,
+        join(temporaryDirectory, `sequence-${String(index + 1).padStart(2, '0')}.png`),
+      );
+    }
+    buildTile(
+      ffmpegPath,
+      join(temporaryDirectory, 'sequence-%02d.png'),
+      join(outputDirectory, '09-sequence-sheet.jpg'),
+      4,
+      2,
     );
-    return report;
+
+    // Профиль и отчёт о риге: применённые трансформации фиксируются явно.
+    return writeReports(poses, reports);
   } finally {
     rmSync(temporaryDirectory, { recursive: true, force: true });
   }
 }
 
 async function main() {
-  const { label, character: selectedCharacter } = parseArgs();
+  const { label, character: selectedCharacter, manifestPath, neutralOnly } = parseArgs();
   const ffmpeg = findFfmpeg(repoRoot);
   const ffprobe = findFfprobe(repoRoot);
   if (ffmpeg === null || ffprobe === null) {
     throw new Error('Для контрольного рендера нужны FFmpeg и FFprobe.');
   }
+  if (!existsSync(manifestPath)) {
+    throw new Error(`Манифест не найден: ${manifestPath}`);
+  }
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const characters = manifest.characters.filter(
     (character) => selectedCharacter === null || character.characterId === selectedCharacter,
   );
+  if (characters.length === 0) {
+    throw new Error('В манифесте нет подходящих персонажей.');
+  }
+
+  const outputRoot = join(artRoot, 'quality', label);
+  mkdirSync(outputRoot, { recursive: true });
+  writeFileSync(
+    join(outputRoot, 'manifest-used.json'),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+    'utf8',
+  );
+
   const reports = [];
   for (const character of characters) {
-    const outputDirectory = join(artRoot, 'quality', label, character.characterId);
+    const outputDirectory = join(outputRoot, character.characterId);
     mkdirSync(outputDirectory, { recursive: true });
     reports.push(
-      await renderCharacter(ffmpeg.path, ffprobe.path, character, label),
+      await renderCharacter(
+        ffmpeg.path,
+        ffprobe.path,
+        character,
+        label,
+        manifestPath,
+        neutralOnly,
+      ),
     );
   }
-  const reportPath = join(artRoot, 'quality', label, 'report.json');
-  mkdirSync(join(artRoot, 'quality', label), { recursive: true });
+  const reportPath = join(outputRoot, 'report.json');
   writeFileSync(
     reportPath,
-    `${JSON.stringify({ label, characters: reports }, null, 2)}\n`,
+    `${JSON.stringify({ label, manifestPath, characters: reports }, null, 2)}\n`,
     'utf8',
   );
   console.log(`Контрольные материалы «${label}» готовы: ${reportPath}`);

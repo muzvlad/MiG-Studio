@@ -70,7 +70,10 @@ export interface JobRepository {
   ): JobRecord[];
   /** Возвращает задачи в очереди указанных типов, самые старые — первыми. */
   listQueuedByTypes(executor: TransactionClient, types: readonly string[]): JobRecord[];
-  /** Переводит задачу в `running` и фиксирует назначенного worker'а. */
+  /** Переводит задачу в `running` и фиксирует назначенного worker'а.
+   *
+   * Перевод выполняется только если задача в `queued` и не отменена.
+   * Возвращает число изменённых строк (0 — задача уже не в `queued` или отменена). */
   markRunning(
     executor: TransactionClient,
     jobId: string,
@@ -80,7 +83,7 @@ export interface JobRepository {
       readonly startedAt: number;
       readonly heartbeatAt: number;
     },
-  ): void;
+  ): number;
   /** Обновляет прогресс задачи. */
   setProgress(executor: TransactionClient, jobId: string, progress: number): void;
   /** Фиксирует время последнего heartbeat. */
@@ -89,12 +92,15 @@ export interface JobRepository {
   incrementAttempts(executor: TransactionClient, jobId: string): void;
   /** Фиксирует запрос отмены. */
   requestCancel(executor: TransactionClient, jobId: string, cancelRequestedAt: number): void;
-  /** Фиксирует успешное завершение задачи. */
+  /** Фиксирует успешное завершение задачи.
+   *
+   * Перевод выполняется только если задача не отменена.
+   * Возвращает число изменённых строк (0 — задача отменена или уже терминальная). */
   complete(
     executor: TransactionClient,
     jobId: string,
     patch: { readonly outputJson: string; readonly finishedAt: number },
-  ): void;
+  ): number;
   /** Фиксирует отказ задачи с машинным кодом. */
   fail(
     executor: TransactionClient,

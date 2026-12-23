@@ -106,6 +106,17 @@ export interface AnimationSegment {
   readonly transitionMs: number;
 }
 
+/**
+ * Сегмент клипа вместе с документом клипа.
+ *
+ * Документ нужен, чтобы посчитать состояние персонажа: по одному описанию
+ * сегмента движение и мимику восстановить нельзя.
+ */
+export interface CharacterAnimationSegment extends AnimationSegment {
+  /** Документ клипа, воспроизводимого в сегменте. */
+  readonly document: AnimationClipDocument;
+}
+
 /** Нейтральное преобразование: движение отсутствует. */
 export const NEUTRAL_ANIMATION_TRANSFORM: AnimationTransform = {
   rotation: 0,
@@ -436,10 +447,13 @@ export function applyCharacterTransform(
 /**
  * Накладывает анимированную прозрачность частей на состояние рига.
  *
- * Эффективная прозрачность части — её прозрачность из профиля, умноженная на
- * анимированную: клип может затемнить часть, не меняя документа профиля.
- * Части без анимации оставляют прозрачность профиля. Один и тот же код работает
- * в предпросмотре браузера, сборке кадра worker'а и проверках backend'а.
+ * Профильная прозрачность `0` означает «скрыт по умолчанию»: часть появляется
+ * только тогда, когда это указывает клип, поэтому анимированное значение
+ * заменяет профильное. Профильная прозрачность больше нуля остаётся базой и
+ * умножается на анимированное значение: клип может затемнить часть, не меняя
+ * документа профиля. Части без анимации оставляют прозрачность профиля. Один и
+ * тот же код работает в предпросмотре браузера, сборке кадра worker'а и
+ * проверках backend'а.
  */
 export function applyPartAnimationOpacity(
   rigState: CharacterProfileRigState,
@@ -450,10 +464,27 @@ export function applyPartAnimationOpacity(
     const animated = partOpacity.get(id);
     parts.set(id, {
       ...part,
-      opacity: animated === undefined ? part.opacity : part.opacity * animated,
+      opacity: effectivePartOpacity(part.opacity, animated),
     });
   }
   return { bones: rigState.bones, parts };
+}
+
+/**
+ * Считает видимость части по профилю и анимации.
+ *
+ * @param profileOpacity прозрачность части в документе профиля
+ * @param animated анимированная прозрачность; `undefined` — анимации нет
+ * @returns итоговая прозрачность части
+ */
+function effectivePartOpacity(profileOpacity: number, animated: number | undefined): number {
+  if (animated === undefined) {
+    return profileOpacity;
+  }
+  if (profileOpacity === 0) {
+    return animated;
+  }
+  return profileOpacity * animated;
 }
 
 /**
@@ -477,6 +508,53 @@ export function findActiveSegment<T extends AnimationSegment>(
     }
   }
   return active;
+}
+
+/** Пустой клип: состояние без движения. */
+const EMPTY_CLIP: AnimationClipDocument = {
+  version: 1,
+  durationMs: 1,
+  loop: false,
+  tracks: [],
+};
+
+/**
+ * Считает состояние персонажа в момент времени по сегментам сцены.
+ *
+ * Вне сегментов персонаж находится в нейтральном состоянии: ни одна часть не
+ * анимирована, поэтому оверлеи мимики скрыты профилем, а части тела показаны.
+ * Кроссфейд между сегментами смешивает состояние конца предыдущего клипа с
+ * началом текущего.
+ *
+ * @param segments сегменты клипов персонажа в сцене
+ * @param timeMs момент времени сцены, миллисекунды
+ * @returns состояние персонажа в указанный момент
+ */
+export function evaluateCharacterState(
+  segments: readonly CharacterAnimationSegment[],
+  timeMs: number,
+): AnimationState {
+  const active = findActiveSegment(segments, timeMs);
+  if (active === null) {
+    return evaluateAnimationClip(EMPTY_CLIP, 0);
+  }
+
+  const clipTime = (timeMs - active.startMs) * active.speed;
+  const current = evaluateAnimationClip(active.document, clipTime);
+
+  if (active.transitionMs > 0 && timeMs < active.startMs + active.transitionMs) {
+    const previous = findPreviousSegment(segments, active);
+    if (previous !== null) {
+      const previousState = evaluateAnimationClip(
+        previous.document,
+        (previous.endMs - previous.startMs) * previous.speed,
+      );
+      const ratio = (timeMs - active.startMs) / active.transitionMs;
+      return blendAnimationStates(previousState, current, ratio);
+    }
+  }
+
+  return current;
 }
 
 /**

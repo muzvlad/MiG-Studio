@@ -17,6 +17,7 @@ import type {
   AnimationClipResponse,
   AssetResponse,
   CanonicalAssetResponse,
+  CharacterProfileVersionResponse,
   JobResponse,
   ProductionEnginesResponse,
   SceneCharacterResponse,
@@ -170,6 +171,17 @@ const approvedVersions = computed<readonly { id: string; label: string }[]>(() =
     );
 });
 
+/** Утверждённые версии производственного профиля выбранного персонажа. */
+const approvedProfileVersions = computed<readonly { id: string; label: string }[]>(() => {
+  const versions = profileVersions.value[newLayerCharacterId.value] ?? [];
+  return versions
+    .filter((version) => version.status === 'approved')
+    .map((version) => ({
+      id: version.id,
+      label: `Профиль · v${version.versionNumber}`,
+    }));
+});
+
 /** Голосовые модели, готовые к синтезу. */
 const availableVoices = computed<readonly VoiceModelResponse[]>(() =>
   (voices.data.value ?? []).filter(
@@ -201,6 +213,18 @@ async function load(): Promise<void> {
     engines.reload(),
     animationClips.reload(),
   ]);
+  // ponytail: профиль необязателен, поэтому отсутствие или ошибку считаем пустым списком
+  const loadedProfiles = await Promise.all(
+    props.sceneCharacters.map(async (character) => {
+      try {
+        const profile = await api.getCharacterProductionProfile(character.characterId);
+        return [character.characterId, profile.versions] as const;
+      } catch {
+        return [character.characterId, []] as const;
+      }
+    }),
+  );
+  profileVersions.value = Object.fromEntries(loadedProfiles);
   try {
     const response = await api.getSceneComposition(props.sceneId);
     composition.value = response;
@@ -251,33 +275,69 @@ const newLayerKind = ref<SceneLayerKind>('background');
 const newLayerMaterialId = ref<string>('');
 const newLayerCharacterId = ref<string>('');
 const newLayerVersionId = ref<string>('');
+const newLayerProfileVersionId = ref<string>('');
+const profileVersions = ref<Readonly<Record<string, readonly CharacterProfileVersionResponse[]>>>({});
 
 watch(newLayerKind, () => {
   newLayerMaterialId.value = '';
   newLayerCharacterId.value = '';
   newLayerVersionId.value = '';
+  newLayerProfileVersionId.value = '';
 });
 
 watch(newLayerCharacterId, () => {
   newLayerVersionId.value = '';
+  newLayerProfileVersionId.value = '';
+});
+
+watch(newLayerVersionId, (value) => {
+  if (value !== '') {
+    newLayerProfileVersionId.value = '';
+    newLayerMaterialId.value = '';
+  }
+});
+
+watch(newLayerProfileVersionId, (value) => {
+  if (value !== '') {
+    newLayerVersionId.value = '';
+    newLayerMaterialId.value = '';
+  }
 });
 
 /**
  * Готов ли выбранный источник слоя.
  *
- * Слой ссылается ровно на один источник: каноническую версию персонажа или
- * обычный ассет-спрайт. Без источника слой сохранить нельзя.
+ * Слой ссылается ровно на один источник: каноническую версию, производственный
+ * профиль или обычный ассет-спрайт. Без источника слой сохранить нельзя.
  */
 const layerSourceReady = computed<boolean>(() => {
   if (newLayerKind.value === 'character') {
     return newLayerCharacterId.value !== '' &&
-      (newLayerVersionId.value !== '' || newLayerMaterialId.value !== '');
+      (newLayerVersionId.value !== '' ||
+        newLayerProfileVersionId.value !== '' ||
+        newLayerMaterialId.value !== '');
   }
   return newLayerMaterialId.value !== '';
 });
 
+/** Очистить конфликтующие источники слоя персонажа. */
+function onCharacterSourceChange(source: 'canonical' | 'profile' | 'material'): void {
+  if (source === 'canonical') {
+    newLayerProfileVersionId.value = '';
+    newLayerMaterialId.value = '';
+    return;
+  }
+  if (source === 'profile') {
+    newLayerVersionId.value = '';
+    newLayerMaterialId.value = '';
+    return;
+  }
+  newLayerVersionId.value = '';
+  newLayerProfileVersionId.value = '';
+}
+
 /** Добавляет слой в постановку. */
-function addLayer(): void {
+async function addLayer(): Promise<void> {
   const kind = newLayerKind.value;
 
   if (kind === 'character') {
@@ -285,13 +345,15 @@ function addLayer(): void {
       return;
     }
     const hasVersion = newLayerVersionId.value !== '';
+    const profileVersionId = newLayerProfileVersionId.value;
+    const usesProfile = profileVersionId !== '';
     layers.value = [
       ...layers.value,
       {
         id: crypto.randomUUID(),
         kind,
         name: characterName(newLayerCharacterId.value),
-        assetId: hasVersion ? null : newLayerMaterialId.value,
+        assetId: hasVersion || usesProfile ? null : newLayerMaterialId.value,
         canonicalVersionId: hasVersion ? newLayerVersionId.value : null,
         characterId: newLayerCharacterId.value,
         positionX: 0.5,
@@ -305,8 +367,19 @@ function addLayer(): void {
       },
     ];
     newLayerVersionId.value = '';
+    newLayerProfileVersionId.value = '';
     newLayerMaterialId.value = '';
     savedNotice.value = false;
+
+    if (usesProfile) {
+      try {
+        await api.bindSceneCharacterProfile(props.sceneId, newLayerCharacterId.value, {
+          versionId: profileVersionId,
+        });
+      } catch (error: unknown) {
+        composerError.value = toApiError(error);
+      }
+    }
     return;
   }
 
@@ -768,9 +841,19 @@ onBeforeUnmount(stopPolling);
 
           <label v-if="newLayerKind === 'character'" class="studio-field">
             <span class="studio-field__label">Каноническая версия</span>
-            <select v-model="newLayerVersionId" class="studio-field__control">
+            <select v-model="newLayerVersionId" class="studio-field__control" @change="onCharacterSourceChange('canonical')">
               <option value="">Без версии — спрайт из материалов</option>
               <option v-for="version in approvedVersions" :key="version.id" :value="version.id">
+                {{ version.label }}
+              </option>
+            </select>
+          </label>
+
+          <label v-if="newLayerKind === 'character'" class="studio-field">
+            <span class="studio-field__label">Производственный профиль</span>
+            <select v-model="newLayerProfileVersionId" class="studio-field__control" @change="onCharacterSourceChange('profile')">
+              <option value="">Без профиля</option>
+              <option v-for="version in approvedProfileVersions" :key="version.id" :value="version.id">
                 {{ version.label }}
               </option>
             </select>
@@ -780,7 +863,7 @@ onBeforeUnmount(stopPolling);
             <span class="studio-field__label">
               {{ newLayerKind === 'character' ? 'Спрайт персонажа' : 'Материал' }}
             </span>
-            <select v-model="newLayerMaterialId" class="studio-field__control">
+            <select v-model="newLayerMaterialId" class="studio-field__control" @change="onCharacterSourceChange('material')">
               <option value="">Без спрайта</option>
               <option v-for="material in imageMaterials" :key="material.id" :value="material.id">
                 {{ material.name }}

@@ -108,12 +108,12 @@ test('startup: пустая БД, миграции, health, shutdown и повт
   assert.equal(health.status, 200);
   assert.equal(health.body.status, 'ok');
   assert.equal(health.body.database.status, 'ok');
-  assert.equal(health.body.database.schemaVersion, '0005_generation_models');
+  assert.equal(health.body.database.schemaVersion, '0007_video_generation');
 
   const version = await getJson(firstPort, '/api/v1/version');
   assert.equal(version.status, 200);
   assert.equal(version.body.version, '0.1.0');
-  assert.equal(version.body.schemaVersion, '0005_generation_models');
+  assert.equal(version.body.schemaVersion, '0007_video_generation');
 
   first.connection.sqlite
     .prepare(
@@ -145,7 +145,7 @@ test('startup: пустая БД, миграции, health, shutdown и повт
 
   const secondHealth = await getJson(secondPort, '/api/v1/health');
   assert.equal(secondHealth.body.status, 'ok');
-  assert.equal(secondHealth.body.database.schemaVersion, '0005_generation_models');
+  assert.equal(secondHealth.body.database.schemaVersion, '0007_video_generation');
 
   await second.shutdown();
   assert.equal(second.connection.isOpen, false);

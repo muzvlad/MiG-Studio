@@ -39,6 +39,17 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
   superseded: 'Заменена',
   // Персонажи.
   pending_approval: 'Ждёт утверждения',
+  // Видео: решения по варианту и готовность файлов модели.
+  pending: 'Ожидает решения',
+  accepted: 'Принят',
+  rejected: 'Отклонён',
+  verified: 'Проверен',
+  available: 'Файлы найдены',
+  missing: 'Файл отсутствует',
+  corrupt: 'Файл повреждён',
+  unknown: 'Проверка невозможна',
+  review_required: 'Требует проверки',
+  not_allowed: 'Запрещено',
 };
 
 const STATUS_TONES: Readonly<Record<string, StatusTone>> = {
@@ -64,6 +75,16 @@ const STATUS_TONES: Readonly<Record<string, StatusTone>> = {
   succeeded: 'success',
   superseded: 'neutral',
   pending_approval: 'warning',
+  pending: 'warning',
+  accepted: 'success',
+  rejected: 'neutral',
+  verified: 'success',
+  available: 'success',
+  missing: 'danger',
+  corrupt: 'danger',
+  unknown: 'warning',
+  review_required: 'warning',
+  not_allowed: 'danger',
 };
 
 /** Возвращает русскую подпись статуса. */

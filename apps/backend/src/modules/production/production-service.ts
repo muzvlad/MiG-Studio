@@ -32,7 +32,8 @@ import type {
   SceneRenderSnapshot,
   SceneRenderState,
 } from '@mig-studio/contracts';
-import { withTransaction, type DatabaseClient, type TransactionClient } from '@mig-studio/database';
+import { withTransaction, type DatabaseClient, type TransactionClient, scenes } from '@mig-studio/database';
+import { eq } from 'drizzle-orm';
 import {
   resolveStoragePath,
   resolveVoiceModelPath as resolveVoiceModelFilePath,
@@ -365,7 +366,7 @@ export function createProductionService(options: ProductionServiceOptions): Prod
       }
 
       const clipDocument = parseAnimationClipDocument(clip.documentJson);
-      assertAnimationClipFitsProfile(layer.id, profile.document, clipDocument, segment.clipId);
+      assertAnimationClipFitsProfile(profile.document, clipDocument, layer.id, segment.clipId);
     }
   }
 
@@ -698,7 +699,23 @@ export function createProductionService(options: ProductionServiceOptions): Prod
       return withTransaction(options.client, (tx) => {
         const scene = requireScene(tx, sceneId);
         assertCompositionIsValid(tx, scene, composition);
-        options.compositions.write(tx, sceneId, composition);
+
+        // Читаем текущую версию композиции для оптимистичной блокировки
+        const currentVersionRow = tx
+          .select({ compositionVersion: scenes.compositionVersion })
+          .from(scenes)
+          .where(eq(scenes.id, sceneId))
+          .get();
+
+        const expectedVersion = currentVersionRow?.compositionVersion ?? 1;
+
+        const writeResult = options.compositions.write(tx, sceneId, composition, expectedVersion);
+        if (writeResult === 0) {
+          throw new DomainError('VALIDATION_FAILED', {
+            message: 'Композиция изменена другим пользователем. Обновите страницу и повторите.',
+            details: { expectedVersion },
+          });
+        }
 
         options.audit.record(
           {
@@ -799,11 +816,24 @@ export function createProductionService(options: ProductionServiceOptions): Prod
               : line,
           );
 
-          options.compositions.write(tx, prepared.scene.id, {
+          const currentVersionRow = tx
+            .select({ compositionVersion: scenes.compositionVersion })
+            .from(scenes)
+            .where(eq(scenes.id, prepared.scene.id))
+            .get();
+          const expectedVersion = currentVersionRow?.compositionVersion ?? 1;
+
+          const writeResult = options.compositions.write(tx, prepared.scene.id, {
             version: 1,
             layers: composition.layers,
             dialogue,
-          });
+          }, expectedVersion);
+          if (writeResult === 0) {
+            throw new DomainError('VALIDATION_FAILED', {
+              message: 'Композиция изменена другим пользователем. Обновите страницу и повторите.',
+              details: { expectedVersion },
+            });
+          }
 
           options.audit.record(
             {

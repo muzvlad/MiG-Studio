@@ -1,0 +1,136 @@
+{
+  "checkedAt": "2026-12-16T23:56:04.088Z",
+  "studio": {
+    "health": {
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "service": "mig-studio-backend",
+        "uptimeSeconds": 51.998,
+        "database": {
+          "status": "ok",
+          "schemaVersion": "0007_video_generation"
+        }
+      }
+    },
+    "videoStatus": {
+      "status": 200,
+      "body": {
+        "available": true,
+        "endpoint": "http://127.0.0.1:8188",
+        "version": "0.49.0",
+        "reason": null,
+        "rootConfigured": true,
+        "workflowSupported": true,
+        "missingNodes": [],
+        "workflowVersion": 1,
+        "checkedAt": "2026-12-16T23:56:02.128Z"
+      }
+    },
+    "model": {
+      "id": "8e2f9725-85d5-4a48-b6ab-93605232ea00",
+      "name": "wan 2.2 ti2v 5b",
+      "provider": "comfyui",
+      "version": "1.0",
+      "status": "approved",
+      "availability": "available",
+      "commercialUseStatus": "approved",
+      "licenseId": "apache-2.0",
+      "diffusionModel": {
+        "fileName": "wan2.2_ti2v_5B_fp16.safetensors",
+        "sizeBytes": 9999658848,
+        "sha256": "456f901338bd9eadbded3828b819109a9b68e8a525ca5cf8d0049a69fcfeca1e",
+        "status": "verified"
+      },
+      "textEncoder": {
+        "fileName": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "sizeBytes": 6735906897,
+        "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68",
+        "status": "verified"
+      },
+      "vae": {
+        "fileName": "wan2.2_vae.safetensors",
+        "sizeBytes": 1409400960,
+        "sha256": "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156",
+        "status": "verified"
+      }
+    }
+  },
+  "comfyUi": {
+    "version": "0.49.0",
+    "requiredFrontendVersion": "1.61.21",
+    "pythonVersion": "3.13.14 (tags/v3.13.14:fd17997, Jun 10 2026, 13:03:48) [MSC v.1944 64 bit (AMD64)]",
+    "pytorchVersion": "2.14.1+cu130",
+    "devices": [
+      {
+        "name": "cuda:0 NVIDIA GeForce RTX 4060 Laptop GPU : cudaMallocAsync",
+        "type": "cuda",
+        "index": 0,
+        "vram_total": 8585216000,
+        "vram_free": 7451181056,
+        "torch_vram_total": 0,
+        "torch_vram_free": 0
+      }
+    ],
+    "queueRunning": 0,
+    "queuePending": 0,
+    "requiredNodeClasses": [
+      "UNETLoader",
+      "CLIPLoader",
+      "VAELoader",
+      "ModelSamplingSD3",
+      "KSampler",
+      "Wan22ImageToVideoLatent",
+      "VAEDecode",
+      "CreateVideo",
+      "SaveVideo"
+    ],
+    "missingNodeClasses": [],
+    "objectInfoNodeCount": 1138
+  },
+  "modelFiles": [
+    {
+      "component": "diffusionModel",
+      "path": "E:\\Projects\\MiG-Studio\\tools\\comfyui\\ComfyUI\\models/diffusion_models\\wan2.2_ti2v_5B_fp16.safetensors",
+      "sizeBytes": 9999658848,
+      "sizeMatchesRecord": true
+    },
+    {
+      "component": "textEncoder",
+      "path": "E:\\Projects\\MiG-Studio\\tools\\comfyui\\ComfyUI\\models/text_encoders\\umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "sizeBytes": 6735906897,
+      "sizeMatchesRecord": true
+    },
+    {
+      "component": "vae",
+      "path": "E:\\Projects\\MiG-Studio\\tools\\comfyui\\ComfyUI\\models/vae\\wan2.2_vae.safetensors",
+      "sizeBytes": 1409400960,
+      "sizeMatchesRecord": true
+    }
+  ],
+  "resources": {
+    "ram": {
+      "totalGiB": 15.29,
+      "freeGiB": 7.02
+    },
+    "gpu": [
+      "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "8188 MiB",
+      "83 MiB",
+      "7874 MiB",
+      "0 %",
+      "42.80",
+      "621.47"
+    ],
+    "diskE": {
+      "freeBytes": 368417280000,
+      "usedBytes": 630758203392
+    },
+    "pagefile": {
+      "Name": "D:\\pagefile.sys",
+      "AllocatedBaseSize": 23979,
+      "CurrentUsage": 3582
+    }
+  },
+  "activeJobs": []
+}

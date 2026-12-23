@@ -19,6 +19,7 @@ import type { FastifyReply } from 'fastify';
 
 import type { BackendApp } from '../backend-app.js';
 import { ApiError } from './error-mapper.js';
+import { assertNoFollow } from '@mig-studio/media-core';
 import { sendFileWithRange } from './file-response.js';
 
 /** Типы содержимого собранного frontend. */
@@ -78,6 +79,7 @@ export function registerStaticAssets(app: BackendApp, distDir: string | undefine
 
     const candidate = resolveWithinRoot(root, pathname);
     if (candidate !== null && isFile(candidate)) {
+      assertNoFollow(candidate);
       return sendFile(reply, candidate, pathname);
     }
 
@@ -85,6 +87,7 @@ export function registerStaticAssets(app: BackendApp, distDir: string | undefine
       throw new ApiError('NOT_FOUND');
     }
 
+    assertNoFollow(indexPath);
     return sendFile(reply, indexPath, '/index.html');
   });
 }
@@ -110,6 +113,8 @@ export function registerRenderAssets(app: BackendApp, storageRoot: string): void
     if (target === null || !isFile(target)) {
       throw new ApiError('NOT_FOUND');
     }
+
+    assertNoFollow(target);
 
     const contentType =
       RENDER_CONTENT_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream';

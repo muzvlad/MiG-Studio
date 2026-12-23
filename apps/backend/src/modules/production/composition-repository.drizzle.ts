@@ -4,8 +4,10 @@
  * Документ композиции хранится в `scenes.metadata_json` под ключом
  * `composition`. Пользовательские метаданные сцены занимают остальные ключи и
  * не затираются: композиция и произвольные заметки — независимые ветви JSON.
+ * Оптимистичная блокировка через `scenes.composition_version`: каждая запись
+ * инкрементирует версию, конфликт возвращает 0 изменённых строк.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { sceneCompositionSchema, type SceneComposition } from '@mig-studio/contracts';
 import { scenes, type TransactionClient } from '@mig-studio/database';
@@ -41,25 +43,38 @@ export function createCompositionRepository(): CompositionRepository {
       return parsed.data;
     },
 
-    write(executor: TransactionClient, sceneId: string, composition: SceneComposition): void {
+    write(executor: TransactionClient, sceneId: string, composition: SceneComposition, expectedVersion: number): number {
       const row = executor
-        .select({ metadataJson: scenes.metadataJson })
+        .select({ metadataJson: scenes.metadataJson, compositionVersion: scenes.compositionVersion })
         .from(scenes)
         .where(eq(scenes.id, sceneId))
         .get();
 
       if (row === undefined) {
-        return;
+        return 0;
+      }
+
+      if (row.compositionVersion !== expectedVersion) {
+        return 0;
       }
 
       const metadata = parseObject(row.metadataJson);
       metadata[COMPOSITION_METADATA_KEY] = composition;
 
-      executor
+      const result = executor
         .update(scenes)
-        .set({ metadataJson: JSON.stringify(metadata) })
-        .where(eq(scenes.id, sceneId))
+        .set({
+          metadataJson: JSON.stringify(metadata),
+          compositionVersion: row.compositionVersion + 1,
+        })
+        .where(
+          and(
+            eq(scenes.id, sceneId),
+            eq(scenes.compositionVersion, expectedVersion),
+          ),
+        )
         .run();
+      return result.changes ?? 0;
     },
   };
 }

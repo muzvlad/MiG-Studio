@@ -44,6 +44,20 @@ export {
 export { computeSceneRenderFingerprint } from './render-fingerprint.js';
 
 export {
+  parseCharacterProfileDocument,
+  parseAnimationClipDocument,
+  collectClipRoles,
+  collectClipPartIds,
+  findUnsupportedClipRoles,
+  findUnsupportedClipPartIds,
+  inspectAnimationClipProfileCompatibility,
+  assertAnimationClipFitsProfile,
+  assertClipHasMotion,
+  extractCharacterRoles,
+  type AnimationClipProfileCompatibility,
+} from './animation-resolution.js';
+
+export {
   createVoiceGenerationService,
   type TtsEngineStatus,
   type TtsProvider,

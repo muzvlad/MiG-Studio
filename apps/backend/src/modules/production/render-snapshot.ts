@@ -486,7 +486,7 @@ function resolveCharacterSegments(
       }
 
       const clipDocument = parseAnimationClipDocument(clip.documentJson);
-      assertAnimationClipFitsProfile(layer.id, document, clipDocument, segment.clipId);
+      assertAnimationClipFitsProfile(document, clipDocument, layer.id, segment.clipId);
 
       return {
         clipId: segment.clipId,
@@ -532,7 +532,7 @@ function resolveCharacterSegments(
         details: { layerId: layer.id, clipId: segment.clipId, reason: 'clip_not_found' },
       });
     }
-    assertAnimationClipFitsProfile(layer.id, document, clipDocument, segment.clipId);
+    assertAnimationClipFitsProfile(document, clipDocument, layer.id, segment.clipId);
 
     return {
       clipId: segment.clipId,

@@ -62,6 +62,9 @@ const projectName = computed<string>(() => studio.selectedProject?.name ?? 'Пр
         <RouterLink class="nav__link" :to="`/projects/${projectId}/generation`">Генерация</RouterLink>
       </li>
       <li>
+        <RouterLink class="nav__link" :to="`/projects/${projectId}/animation-core-test`">Ядро анимации</RouterLink>
+      </li>
+      <li>
         <RouterLink class="nav__link" :to="`/projects/${projectId}/assets`">Материалы</RouterLink>
       </li>
       <li>

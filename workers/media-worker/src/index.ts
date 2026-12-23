@@ -31,6 +31,7 @@ const CAPABILITIES = [
   'render_scene',
   'assemble_episode',
   'generate_image',
+  'generate_video',
 ];
 
 /** Интервал heartbeat: не реже одного раза в 15 секунд (§10.5.4). */

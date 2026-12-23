@@ -291,6 +291,8 @@ export const scenes = sqliteTable(
     cameraMovement: text('camera_movement', { enum: CAMERA_MOVEMENT_VALUES }),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
+    /** Версия композиции в metadata_json для оптимистичной блокировки. */
+    compositionVersion: integer('composition_version').notNull().default(1),
   },
   (table) => [
     uniqueIndex('uq_scenes_episode_order').on(table.episodeId, table.sortOrder),

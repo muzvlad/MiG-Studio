@@ -134,6 +134,9 @@ export async function createHarness(options = {}) {
     ...(options.generationServerProbe === undefined
       ? {}
       : { generationServerProbe: options.generationServerProbe }),
+    ...(options.videoObjectInfoReader === undefined
+      ? {}
+      : { videoObjectInfoReader: options.videoObjectInfoReader }),
   };
 
   let composition = modules.bootstrap.createBackendComposition(compositionOptions);

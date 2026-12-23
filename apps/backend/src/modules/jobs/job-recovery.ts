@@ -207,7 +207,11 @@ function completePublishedJob(
 
   withTransaction(options.client, (tx) => {
     if (!isTerminal(job.status)) {
-      options.jobs.complete(tx, job.id, { outputJson, finishedAt: now });
+      const completeResult = options.jobs.complete(tx, job.id, { outputJson, finishedAt: now });
+      if (completeResult === 0) {
+        // Задача отменена — не помечаем попытку как успешную.
+        return;
+      }
     }
     options.attempts.markFinished(tx, attempt.id, {
       status: 'succeeded',

@@ -385,3 +385,74 @@ test('часть без анимации сохраняет прозрачнос
 
   assert.equal(blended.parts.get('hand'), 0, 'часть без дорожки в следующем клипе остаётся прозрачной');
 });
+
+/** Профиль с оверлеем мимики и частью тела. */
+function createProfileWithOverlay() {
+  const document = createDocument();
+  document.parts[0].opacity = 1;
+  document.parts.push({
+    id: 'blink',
+    name: 'Моргание',
+    assetId: 'asset-2',
+    boneId: 'arm',
+    pivotX: 0.5,
+    pivotY: 0.5,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+    scale: 1,
+    opacity: 0,
+    zIndex: 6,
+  });
+  return document;
+}
+
+test('разрыв между сегментами оставляет оверлеи скрытыми, а части тела видимыми', () => {
+  const document = createProfileWithOverlay();
+  const segments = [
+    {
+      clipId: 'wave',
+      startMs: 500,
+      endMs: 2300,
+      speed: 1,
+      transitionMs: 0,
+      document: createClip(),
+    },
+  ];
+
+  const state = shared.evaluateCharacterState(segments, 100);
+  const rig = shared.computeRigState(document, shared.buildAnimationPose(document, state));
+  const styled = shared.applyPartAnimationOpacity(rig, state.parts);
+
+  assert.equal(styled.parts.get('blink').opacity, 0, 'оверлей мимики в разрыве скрыт');
+  assert.equal(styled.parts.get('hand').opacity, 1, 'часть тела в разрыве видима');
+});
+
+test('клип показывает оверлей с нулевой профильной прозрачностью', () => {
+  const document = createProfileWithOverlay();
+  const segments = [
+    {
+      clipId: 'talk',
+      startMs: 500,
+      endMs: 2300,
+      speed: 1,
+      transitionMs: 0,
+      document: createPartClip({
+        tracks: [
+          {
+            target: 'part',
+            partId: 'blink',
+            keyframes: [keyframe(0, { opacity: 1 })],
+          },
+        ],
+      }),
+    },
+  ];
+
+  const state = shared.evaluateCharacterState(segments, 1000);
+  const rig = shared.computeRigState(document, shared.buildAnimationPose(document, state));
+  const styled = shared.applyPartAnimationOpacity(rig, state.parts);
+
+  assert.equal(styled.parts.get('blink').opacity, 1, 'оверлей показан клипом');
+  assert.equal(styled.parts.get('hand').opacity, 1, 'часть тела осталась видимой');
+});

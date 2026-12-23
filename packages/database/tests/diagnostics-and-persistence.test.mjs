@@ -23,8 +23,8 @@ test('диагностика: снимает версию SQLite, версию �
     });
 
     assert.match(diagnostics.sqliteVersion, /^\d+\.\d+/u, 'версия SQLite определена');
-    assert.equal(diagnostics.schemaVersion, '0005_generation_models');
-    assert.equal(diagnostics.appliedMigrations, 6);
+    assert.equal(diagnostics.schemaVersion, '0007_video_generation');
+    assert.equal(diagnostics.appliedMigrations, 8);
     assert.equal(diagnostics.connectionState, 'open');
     assert.equal(diagnostics.integrityCheck, 'ok');
     assert.deepEqual(diagnostics.foreignKeyViolations, []);

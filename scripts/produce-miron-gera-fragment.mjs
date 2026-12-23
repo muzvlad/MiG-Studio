@@ -352,7 +352,12 @@ function talkClipDocument(durationMs, activity, expressionId = null, characterId
     { rotation: -0.3 },
     { rotation: 0 },
   ];
-  const visibleOverlays = new Set(['blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink']);
+
+  // Простое моргание в середине клипа, под длительность речи.
+  const blinkStart = Math.min(Math.max(0, durationMs - 180), Math.round(durationMs * 0.55));
+  const simpleBlinkTrack = opacityTrack('blink', [[0, 0], [blinkStart, 1], [blinkStart + 130, 0]]);
+
+  const visibleOverlays = new Set(['blink-stage-1', 'blink-stage-2', 'blink-stage-3', 'blink', 'mouth-open']);
   if (expressionId) visibleOverlays.add(expressionId);
   const tracks = [
     {
@@ -371,7 +376,7 @@ function talkClipDocument(durationMs, activity, expressionId = null, characterId
       keyframes: times.map((time, index) => keyframe(time, armValues[index])),
     },
     mouthOpacityTrack(activity, durationMs),
-    ...blinkStageTracks(characterId),
+    simpleBlinkTrack,
     ...hiddenOverlayTracks(visibleOverlays),
   ];
   return clipDocument(durationMs, false, tracks);
@@ -408,10 +413,10 @@ function buildProfileDocument(character, assetIds, voice) {
     rotation: 0,
     scale: part.scale,
     zIndex: part.zIndex,
-    // Наложения включаются и выключаются клипами, поэтому в профиле они
-    // полностью непрозрачны. Иначе нулевая профильная прозрачность заблокировала
-    // бы анимационное появление мимики.
-    opacity: 1,
+    // Прозрачность из манифеста: оверлеи мимики скрыты по умолчанию и
+    // появляются только когда клип это указывает. Части тела остаются
+    // непрозрачными.
+    opacity: part.opacity ?? 1,
   }));
   return {
     version: 1,

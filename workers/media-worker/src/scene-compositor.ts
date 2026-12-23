@@ -11,21 +11,18 @@
  */
 import { spawn } from 'node:child_process';
 
-import type { AnimationClipDocument, SceneRenderSnapshot } from '@mig-studio/contracts';
+import type { SceneRenderSnapshot } from '@mig-studio/contracts';
 import {
   applyCharacterTransform,
   applyPartAnimationOpacity,
-  blendAnimationStates,
   buildAnimationPose,
   computeRigState,
-  evaluateAnimationClip,
+  evaluateCharacterState,
   evaluateSceneLayerMotion,
-  findActiveSegment,
-  findPreviousSegment,
   orderPartsByLayer,
-  type AnimationSegment,
-  type AnimationState,
+  type CharacterAnimationSegment,
   type CharacterProfileDocument,
+  type CharacterProfileRigState,
 } from '@mig-studio/shared';
 
 import {
@@ -51,9 +48,6 @@ interface DecodedImage {
   /** Пиксели в формате RGBA. */
   readonly image: RgbaImage;
 }
-
-/** Сегмент клипа в снимке рендера: документ клипа несёт сам worker. */
-type CharacterSegment = AnimationSegment & { readonly document: AnimationClipDocument };
 
 /** Слой сцены, подготовленный к отрисовке. */
 interface PreparedLayer {
@@ -176,6 +170,144 @@ export function composeFrame(
   return frame;
 }
 
+/** Размер изображения части в пикселях. */
+export interface CharacterPartImageSize {
+  /** Ширина изображения, пиксели. */
+  readonly width: number;
+  /** Высота изображения, пиксели. */
+  readonly height: number;
+}
+
+/** Место части в кадре: размер, опорная точка и угол поворота. */
+export interface CharacterPartPlacement {
+  /** Идентификатор части. */
+  readonly partId: string;
+  /** Ширина части в кадре, пиксели. */
+  readonly drawWidth: number;
+  /** Высота части в кадре, пиксели. */
+  readonly drawHeight: number;
+  /** Опорная точка части в кадре, пиксели. */
+  readonly anchorX: number;
+  /** Опорная точка части в кадре, пиксели. */
+  readonly anchorY: number;
+  /** Опорная точка внутри изображения, пиксели. */
+  readonly pivotX: number;
+  /** Опорная точка внутри изображения, пиксели. */
+  readonly pivotY: number;
+  /** Угол поворота части, градусы. */
+  readonly angle: number;
+  /** Прозрачность части. */
+  readonly opacity: number;
+  /** Порядок наложения. */
+  readonly zIndex: number;
+}
+
+/** Раскладка персонажа в кадре. */
+export interface CharacterPlacement {
+  /** Ширина холста профиля в кадре, пиксели. */
+  readonly canvasWidth: number;
+  /** Высота холста профиля в кадре, пиксели. */
+  readonly canvasHeight: number;
+  /** Части в порядке наложения: от дальних к ближним. */
+  readonly parts: readonly CharacterPartPlacement[];
+}
+
+/** Параметры раскладки персонажа в кадре. */
+export interface CharacterPlacementOptions {
+  /** Ширина кадра, пиксели. */
+  readonly frameWidth: number;
+  /** Высота кадра, пиксели. */
+  readonly frameHeight: number;
+  /** Горизонтальное положение холста персонажа, доля кадра. */
+  readonly positionX: number;
+  /** Вертикальное положение холста персонажа, доля кадра. */
+  readonly positionY: number;
+  /** Масштаб слоя персонажа. */
+  readonly scale: number;
+  /** Размеры изображений частей по идентификатору части. */
+  readonly partSizes: ReadonlyMap<string, CharacterPartImageSize>;
+}
+
+/**
+ * Считает раскладку персонажа в кадре.
+ *
+ * Единственное место, где части превращаются в прямоугольники кадра: и
+ * сборщик кадра, и контрольный рендер считают раскладку этой функцией, поэтому
+ * отчёт о позе и сам кадр не могут разойтись.
+ */
+export function computeCharacterPlacement(
+  document: CharacterProfileDocument,
+  rigState: CharacterProfileRigState,
+  options: CharacterPlacementOptions,
+): CharacterPlacement {
+  // Холст профиля вписывается в кадр по высоте слоя: так масштаб слоя
+  // работает одинаково для персонажа из частей и для плоской картинки.
+  const canvasHeight = Math.max(2, Math.round(options.scale * options.frameHeight));
+  const canvasWidth = Math.max(
+    2,
+    Math.round((canvasHeight * document.canvas.width) / Math.max(1, document.canvas.height)),
+  );
+  const centerX = options.positionX * options.frameWidth;
+  const centerY = options.positionY * options.frameHeight;
+
+  const parts: CharacterPartPlacement[] = [];
+  for (const partState of orderPartsByLayer(document, rigState.parts)) {
+    const size = options.partSizes.get(partState.id);
+    if (size === undefined) {
+      continue;
+    }
+
+    const drawWidth = Math.max(
+      1,
+      Math.round(canvasWidth * PART_WIDTH_RATIO * partState.scale),
+    );
+    const drawHeight = Math.max(
+      1,
+      Math.round((drawWidth * size.height) / Math.max(1, size.width)),
+    );
+
+    parts.push({
+      partId: partState.id,
+      drawWidth,
+      drawHeight,
+      anchorX: centerX + (partState.x - 0.5) * canvasWidth,
+      anchorY: centerY + (partState.y - 0.5) * canvasHeight,
+      pivotX: partState.pivotX * drawWidth,
+      pivotY: partState.pivotY * drawHeight,
+      angle: partState.angle,
+      opacity: partState.opacity,
+      zIndex: partState.zIndex,
+    });
+  }
+
+  return { canvasWidth, canvasHeight, parts };
+}
+
+/**
+ * Считает состояние персонажа в момент времени.
+ *
+ * Состояние считается каноническим кодом: поза клипа накладывается на риг,
+ * к персонажу применяется общее преобразование, а прозрачность частей
+ * приходит из анимации. Сборщик кадра и контрольный рендер считают состояние
+ * одной функцией, поэтому отчёт о позе совпадает с картинкой.
+ */
+export function computeCharacterRigState(
+  document: CharacterProfileDocument,
+  segments: readonly CharacterAnimationSegment[],
+  timeMs: number,
+): CharacterProfileRigState {
+  const state = evaluateCharacterState(segments, timeMs);
+  const pose = buildAnimationPose(document, state);
+  return applyPartAnimationOpacity(
+    applyCharacterTransform(
+      computeRigState(document, pose),
+      state.character,
+      document.canvas,
+    ),
+    state.parts,
+  );
+}
+
 /** Рисует персонажа, собранного из частей по ригу и клипу. */
 function drawCharacter(
   frame: RgbaImage,
@@ -189,98 +321,42 @@ function drawCharacter(
   }
 
   const document = character.document as CharacterProfileDocument;
-  const state = evaluateCharacterState(character.segments, timeMs);
-  const pose = buildAnimationPose(document, state);
-  const rigState = applyPartAnimationOpacity(
-    applyCharacterTransform(
-      computeRigState(document, pose),
-      state.character,
-      document.canvas,
-    ),
-    state.parts,
-  );
+  const rigState = computeCharacterRigState(document, character.segments, timeMs);
 
-  // Холст профиля вписывается в кадр по высоте слоя: так масштаб слоя
-  // работает одинаково для персонажа из частей и для плоской картинки.
-  const canvasHeight = Math.max(2, Math.round(layer.scale * frame.height));
-  const canvasWidth = Math.max(
-    2,
-    Math.round((canvasHeight * document.canvas.width) / Math.max(1, document.canvas.height)),
-  );
-  const centerX = layer.positionX * frame.width;
-  const centerY = layer.positionY * frame.height;
+  const partSizes = new Map<string, CharacterPartImageSize>();
+  for (const [partId, decoded] of prepared.partImages) {
+    partSizes.set(partId, { width: decoded.image.width, height: decoded.image.height });
+  }
 
-  const partsById = new Map(document.parts.map((part) => [part.id, part]));
+  const placement = computeCharacterPlacement(document, rigState, {
+    frameWidth: frame.width,
+    frameHeight: frame.height,
+    positionX: layer.positionX,
+    positionY: layer.positionY,
+    scale: layer.scale,
+    partSizes,
+  });
 
-  for (const partState of orderPartsByLayer(document, rigState.parts)) {
-    const part = partsById.get(partState.id);
-    const decoded = prepared.partImages.get(partState.id);
-    if (part === undefined || decoded === undefined) {
+  for (const part of placement.parts) {
+    const decoded = prepared.partImages.get(part.partId);
+    if (decoded === undefined) {
       continue;
     }
-
-    const drawWidth = Math.max(
-      1,
-      Math.round(canvasWidth * PART_WIDTH_RATIO * partState.scale),
-    );
-    const drawHeight = Math.max(
-      1,
-      Math.round((drawWidth * decoded.image.height) / Math.max(1, decoded.image.width)),
-    );
-    const scaled = scaleImage(decoded.image, drawWidth, drawHeight);
-
-    const anchorX = centerX + (partState.x - 0.5) * canvasWidth;
-    const anchorY = centerY + (partState.y - 0.5) * canvasHeight;
+    const scaled = scaleImage(decoded.image, part.drawWidth, part.drawHeight);
 
     drawImageTransformed(
       frame,
       scaled,
-      anchorX,
-      anchorY,
-      partState.pivotX * drawWidth,
-      partState.pivotY * drawHeight,
-      partState.angle,
+      part.anchorX,
+      part.anchorY,
+      part.pivotX,
+      part.pivotY,
+      part.angle,
       1,
-      partState.opacity,
+      part.opacity,
     );
   }
 }
-
-/** Считает состояние анимации персонажа в момент времени. */
-function evaluateCharacterState(
-  segments: readonly CharacterSegment[],
-  timeMs: number,
-): AnimationState {
-  const active = findActiveSegment(segments, timeMs);
-  if (active === null) {
-    return evaluateAnimationClip(EMPTY_CLIP, 0);
-  }
-
-  const clipTime = (timeMs - active.startMs) * active.speed;
-  const current = evaluateAnimationClip(active.document, clipTime);
-
-  if (active.transitionMs > 0 && timeMs < active.startMs + active.transitionMs) {
-    const previous = findPreviousSegment(segments, active);
-    if (previous !== null) {
-      const previousState = evaluateAnimationClip(
-        previous.document,
-        (previous.endMs - previous.startMs) * previous.speed,
-      );
-      const ratio = (timeMs - active.startMs) / active.transitionMs;
-      return blendAnimationStates(previousState, current, ratio);
-    }
-  }
-
-  return current;
-}
-
-/** Пустой клип: состояние без движения. */
-const EMPTY_CLIP: AnimationClipDocument = {
-  version: 1,
-  durationMs: 1,
-  loop: false,
-  tracks: [],
-};
 
 /** Разбирает цвет фона в формате `#RRGGBB`. */
 function parseBackgroundColor(color: string): readonly [number, number, number, number] {

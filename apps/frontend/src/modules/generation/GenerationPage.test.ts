@@ -17,6 +17,11 @@ import type {
 import GenerationPage from './GenerationPage.vue';
 import { mountWithApi } from '../../test/harness';
 import type { ApiClient } from '../../shared/api/client';
+import {
+  composition,
+  engineStatus,
+  videoModel,
+} from '../video/video-test-fixtures';
 
 const PROJECT_ID = 'project-1';
 
@@ -101,6 +106,11 @@ function apiStub() {
       height: 768,
       seed: 1,
     })),
+    readVideoStatus: vi.fn(async (_signal?: AbortSignal) => engineStatus()),
+    listVideoModels: vi.fn(async (_projectId: string, _signal?: AbortSignal) => [videoModel()]),
+    listEpisodes: vi.fn(async (_projectId: string, _signal?: AbortSignal) => []),
+    listScenes: vi.fn(async (_episodeId: string, _signal?: AbortSignal) => []),
+    getSceneComposition: vi.fn(async (_sceneId: string, _signal?: AbortSignal) => composition()),
   } satisfies Partial<ApiClient>;
 }
 
@@ -250,5 +260,20 @@ describe('раздел локальной генерации', () => {
 
     expect(wrapper.text()).toContain('материал создан');
     expect(wrapper.text()).toContain('1024×768');
+  });
+
+  it('показывает блок видеодвижка и форму видеогенерации', async () => {
+    const wrapper = await mountWithApi(GenerationPage, {
+      props: { projectId: PROJECT_ID },
+      api: apiStub(),
+    });
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Видеодвижок');
+    });
+
+    expect(wrapper.text()).toContain('Новая видеогенерация');
+    expect(wrapper.text()).toContain('wan 2.2 ti2v 5b 1.0');
+    expect(wrapper.text()).toContain('1280×704');
   });
 });

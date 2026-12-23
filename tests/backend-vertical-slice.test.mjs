@@ -23,9 +23,22 @@ import {
 } from './lib/backend-harness.mjs';
 import { FAST_JOB_TIMEOUTS } from './lib/worker-fixtures.mjs';
 
+/**
+ * Таймауты Job Manager для настоящего встроенного worker'а.
+ *
+ * Worker запускается отдельным процессом: под нагрузкой полного прогона
+ * подъём Node и handshake занимают больше 800 мс, и короткое окно ожидания
+ * heartbeat превращало первую попытку в `WORKER_LOST`. Остальные тесты с
+ * реальным worker'ом используют такие же окна.
+ */
+const REAL_WORKER_JOB_TIMEOUTS = {
+  ...FAST_JOB_TIMEOUTS,
+  workerTimeoutMs: 60_000,
+};
+
 /** Создаёт harness с настоящим встроенным worker'ом и запускает Job Manager. */
 async function harnessFor(t) {
-  const harness = await createHarness({ jobTimeouts: FAST_JOB_TIMEOUTS });
+  const harness = await createHarness({ jobTimeouts: REAL_WORKER_JOB_TIMEOUTS });
   t.after(async () => {
     await harness.cleanup();
   });

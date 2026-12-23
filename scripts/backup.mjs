@@ -87,7 +87,6 @@ process.stdout.write(`каталог backup: ${outRoot}\n`);
 
 let databaseBackup;
 let schemaVersion = null;
-let integrityCheck = null;
 
 if (existsSync(databasePath)) {
   const connection = openStorageConnection({ storageRoot });
@@ -96,7 +95,6 @@ if (existsSync(databasePath)) {
       databaseLabel: 'backup-source',
     });
     schemaVersion = diagnostics.schemaVersion ?? null;
-    integrityCheck = diagnostics.integrityCheck;
 
     const dbDir = join(payloadRoot, 'database');
     mkdirSync(dbDir, { recursive: true });
@@ -119,7 +117,7 @@ if (existsSync(databasePath)) {
   manifestEntries.push({
     path: 'storage/database/mig-studio.db',
     sizeBytes: backupStat.size,
-    sha256: sha256File(databaseBackup.backupPath),
+    sha256: await sha256File(databaseBackup.backupPath),
   });
   process.stdout.write(
     `БД: ${databaseBackup.backupPath} (schema=${schemaVersion ?? 'нет'}, integrity_check=${databaseBackup.integrityCheck})\n`,
@@ -139,7 +137,7 @@ for (const dir of includedDirectories) {
     manifestEntries.push({
       path: `storage/${dir}/${rel}`,
       sizeBytes: st.size,
-      sha256: sha256File(file),
+      sha256: await sha256File(file),
     });
   }
   process.stdout.write(`Каталог ${dir}: файлов ${files.length}\n`);
@@ -152,7 +150,6 @@ const manifest = {
   createdAt: new Date().toISOString(),
   sourceStorageRoot: storageRoot,
   schemaVersion,
-  integrityCheck,
   database: databaseBackup
     ? {
         file: 'storage/database/mig-studio.db',

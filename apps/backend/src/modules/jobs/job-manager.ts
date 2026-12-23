@@ -786,12 +786,17 @@ class JobManagerImpl implements JobManager {
         startedAt: now,
         updatedAt: now,
       });
-      this.options.jobs.markRunning(tx, session.jobId, {
+      const markRunningResult = this.options.jobs.markRunning(tx, session.jobId, {
         workerId: session.descriptorKey,
         protocolVersion: WORKER_PROTOCOL_VERSION,
         startedAt: now,
         heartbeatAt: now,
       });
+      if (markRunningResult === 0) {
+        // Задача отменена или уже не в queued — отклоняем handshake.
+        this.rejectHandshake(session, 'ATTEMPT_NOT_PUBLISHABLE');
+        return;
+      }
       appendJobLog(tx, this.options.logs, {
         jobId: session.jobId,
         level: 'info',
@@ -1339,7 +1344,9 @@ class JobManagerImpl implements JobManager {
    * Отменяет задачу без активного worker'а.
    *
    * Отмена уже зафиксирована в БД вызывающим кодом; здесь задача переводится
-   * в терминальное состояние, а попытка закрывается.
+   * в терминальное состояние, а попытка закрывается. Если попытка в `publishing`,
+   * публикация откатывается: задача переходит в `cancelled`, попытка — в
+   * `cancelled`, файлы будут зачищены recovery.
    */
   private cancelWithoutWorker(jobId: string, attemptId: string | null = null): void {
     const now = this.options.clock.now();
@@ -1352,6 +1359,23 @@ class JobManagerImpl implements JobManager {
 
       const current = this.options.attempts.findCurrentByJob(tx, jobId);
       if (current !== null && current.status === 'publishing') {
+        // Отмена во время публикации: переводим задачу в cancelled,
+        // попытку — в cancelled. Файлы, если уже перемещены, будут
+        // зачищены при следующем recovery.
+        this.options.jobs.markCancelled(tx, jobId, now);
+        this.options.attempts.markFinished(tx, current.id, {
+          status: 'cancelled',
+          finishedAt: now,
+          updatedAt: now,
+        });
+        appendJobLog(tx, this.options.logs, {
+          jobId,
+          level: 'info',
+          message: 'Задача отменена во время публикации, результат не материализован',
+          data: { code: 'CANCELLED' },
+          attemptId: current.id,
+          createdAt: now,
+        });
         return;
       }
 

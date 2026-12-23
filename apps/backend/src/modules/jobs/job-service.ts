@@ -209,6 +209,14 @@ export interface JobService {
    * нельзя подменить из клиента (ADR-065).
    */
   enqueueImageGeneration(input: JobCreateRequest): JobEnqueueResult;
+  /**
+   * Ставит генерацию видео в очередь.
+   *
+   * Метод доступен только модулю `video-generation`: снимок генерации видео
+   * собирает backend, поэтому workflow, файлы модели, промпт, seed, разрешение
+   * и адрес локального сервера нельзя подменить из клиента (SPEC-012).
+   */
+  enqueueVideoGeneration(input: JobCreateRequest): JobEnqueueResult;
   /** Возвращает задачу. */
   get(jobId: string): JobResponse;
   /** Возвращает задачи по фильтру. */
@@ -374,6 +382,10 @@ export function createJobService(options: JobServiceOptions): JobService {
     },
 
     enqueueImageGeneration(input: JobCreateRequest): JobEnqueueResult {
+      return enqueueJob(input);
+    },
+
+    enqueueVideoGeneration(input: JobCreateRequest): JobEnqueueResult {
       return enqueueJob(input);
     },
 
@@ -691,10 +703,11 @@ function resolveProfileSnapshot(
 /**
  * Проверяет, что полезная нагрузка клиента не подменяет снимок рендера.
  *
- * Production render (Stage 12), сборка эпизода (Stage 17) и генерация
- * изображения (Stage 19) собираются backend'ом: пути к материалам, тайминги,
- * растр, workflow и адрес локального сервера приходят из состояния студии,
- * а не из запроса клиента. Публичная постановка таких задач отклоняется.
+ * Production render (Stage 12), сборка эпизода (Stage 17), генерация
+ * изображения (Stage 19) и генерация видео (SPEC-012) собираются backend'ом:
+ * пути к материалам, тайминги, растр, workflow и адрес локального сервера
+ * приходят из состояния студии, а не из запроса клиента. Публичная
+ * постановка таких задач отклоняется.
  */
 function assertClientPayloadIsAllowed(input: JobCreateRequest): void {
   if (input.type === 'assemble_episode') {
@@ -709,6 +722,15 @@ function assertClientPayloadIsAllowed(input: JobCreateRequest): void {
   if (input.type === 'generate_image') {
     throw new DomainError('DOMAIN_VALIDATION_FAILED', {
       message: 'Генерация изображения задаётся сервером: поставьте её через раздел генерации.',
+      details: {
+        issues: [{ path: 'type', message: 'Тип задачи недоступен клиенту.' }],
+      },
+    });
+  }
+
+  if (input.type === 'generate_video') {
+    throw new DomainError('DOMAIN_VALIDATION_FAILED', {
+      message: 'Генерация видео задаётся сервером: поставьте её через раздел видео.',
       details: {
         issues: [{ path: 'type', message: 'Тип задачи недоступен клиенту.' }],
       },

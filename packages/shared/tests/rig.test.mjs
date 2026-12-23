@@ -245,3 +245,33 @@ test('часть без анимации оставляет прозрачнос
   assert.equal(styled.parts.get('hand').opacity, 0, 'анимированная часть получила нуль');
   assert.equal(styled.parts.get('body').opacity, 0.5, 'часть без анимации оставила прозрачность профиля');
 });
+
+test('нулевая прозрачность профиля означает скрытую по умолчанию часть', () => {
+  const document = createDocument();
+  document.parts[0].opacity = 0;
+
+  const rig = shared.computeRigState(document, null);
+  const styled = shared.applyPartAnimationOpacity(rig, new Map());
+
+  assert.equal(styled.parts.get('hand').opacity, 0, 'часть без анимации осталась скрытой');
+});
+
+test('клип показывает часть с нулевой прозрачностью профиля', () => {
+  const document = createDocument();
+  document.parts[0].opacity = 0;
+
+  const rig = shared.computeRigState(document, null);
+  const styled = shared.applyPartAnimationOpacity(rig, new Map([['hand', 1]]));
+
+  assert.equal(styled.parts.get('hand').opacity, 1, 'клип включил скрытую по умолчанию часть');
+});
+
+test('клип может скрыть часть с нулевой прозрачностью профиля', () => {
+  const document = createDocument();
+  document.parts[0].opacity = 0;
+
+  const rig = shared.computeRigState(document, null);
+  const styled = shared.applyPartAnimationOpacity(rig, new Map([['hand', 0]]));
+
+  assert.equal(styled.parts.get('hand').opacity, 0, 'часть осталась скрытой');
+});

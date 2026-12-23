@@ -1,0 +1,1282 @@
+{
+  "version": 2,
+  "sourceReference": {
+    "path": "docs/references/miron-gera-reference.jpg",
+    "sha256": "b0aca99f53864ae7d8046f5ec18984dd24fa0960fba2d0f4ef7eeaa9dc144a54",
+    "sizeBytes": 290406
+  },
+  "segmentation": {
+    "engine": "rembg",
+    "model": "u2net",
+    "localOnly": true
+  },
+  "characters": [
+    {
+      "characterId": "miron",
+      "displayName": "Мирон",
+      "heightCm": 124,
+      "canvas": {
+        "width": 330,
+        "height": 750
+      },
+      "bones": [
+        {
+          "id": "body",
+          "name": "Корпус",
+          "parentId": null,
+          "offsetX": 0.5,
+          "offsetY": 0.52,
+          "rotation": 0
+        },
+        {
+          "id": "head",
+          "name": "Голова",
+          "parentId": "neck",
+          "offsetX": 0.05454499999999994,
+          "offsetY": -0.00533299999999997,
+          "rotation": 0
+        },
+        {
+          "id": "neck",
+          "name": "Шея",
+          "parentId": "body",
+          "offsetX": -0.02121199999999996,
+          "offsetY": -0.282667,
+          "rotation": 0
+        },
+        {
+          "id": "shoulder-l",
+          "name": "Левое плечо",
+          "parentId": "body",
+          "offsetX": -0.263636,
+          "offsetY": -0.246667,
+          "rotation": 0
+        },
+        {
+          "id": "upper-arm-l",
+          "name": "Левое плечо (верх)",
+          "parentId": "shoulder-l",
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "forearm-l",
+          "name": "Левое предплечье",
+          "parentId": "upper-arm-l",
+          "offsetX": 0.05454500000000003,
+          "offsetY": 0.06,
+          "rotation": 0
+        },
+        {
+          "id": "hand-l",
+          "name": "Левая кисть",
+          "parentId": "forearm-l",
+          "offsetX": 0.369697,
+          "offsetY": -0.005333000000000008,
+          "rotation": 0
+        },
+        {
+          "id": "shoulder-r",
+          "name": "Правое плечо",
+          "parentId": "body",
+          "offsetX": 0.166667,
+          "offsetY": -0.246667,
+          "rotation": 0
+        },
+        {
+          "id": "upper-arm-r",
+          "name": "Правое плечо (верх)",
+          "parentId": "shoulder-r",
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "forearm-r",
+          "name": "Правое предплечье",
+          "parentId": "upper-arm-r",
+          "offsetX": 0.06363599999999997,
+          "offsetY": 0.09333300000000001,
+          "rotation": 0
+        },
+        {
+          "id": "hand-r",
+          "name": "Правая кисть",
+          "parentId": "forearm-r",
+          "offsetX": -0.342424,
+          "offsetY": 0.014666999999999993,
+          "rotation": 0
+        },
+        {
+          "id": "thigh-l",
+          "name": "Левое бедро",
+          "parentId": "body",
+          "offsetX": -0.148485,
+          "offsetY": 0.17333299999999993,
+          "rotation": 0
+        },
+        {
+          "id": "knee-l",
+          "name": "Левое колено",
+          "parentId": "thigh-l",
+          "offsetX": -0.018182000000000014,
+          "offsetY": 0.116,
+          "rotation": 0
+        },
+        {
+          "id": "shin-l",
+          "name": "Левая голень",
+          "parentId": "knee-l",
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "foot-l",
+          "name": "Левая стопа",
+          "parentId": "shin-l",
+          "offsetX": -0.05757599999999999,
+          "offsetY": 0.1,
+          "rotation": 0
+        },
+        {
+          "id": "thigh-r",
+          "name": "Правое бедро",
+          "parentId": "body",
+          "offsetX": 0.09090899999999998,
+          "offsetY": 0.17333299999999993,
+          "rotation": 0
+        },
+        {
+          "id": "knee-r",
+          "name": "Правое колено",
+          "parentId": "thigh-r",
+          "offsetX": 0.02121199999999996,
+          "offsetY": 0.116,
+          "rotation": 0
+        },
+        {
+          "id": "shin-r",
+          "name": "Правая голень",
+          "parentId": "knee-r",
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "foot-r",
+          "name": "Правая стопа",
+          "parentId": "shin-r",
+          "offsetX": 0.018181999999999972,
+          "offsetY": 0.1,
+          "rotation": 0
+        }
+      ],
+      "boneRoles": {
+        "body": "body",
+        "head": "head",
+        "neck": "neck",
+        "arm_l": "shoulder-l",
+        "arm_l_upper": "upper-arm-l",
+        "arm_l_forearm": "forearm-l",
+        "arm_l_hand": "hand-l",
+        "arm_r": "shoulder-r",
+        "arm_r_upper": "upper-arm-r",
+        "arm_r_forearm": "forearm-r",
+        "arm_r_hand": "hand-r",
+        "leg_l": "thigh-l",
+        "leg_l_lower": "knee-l",
+        "leg_l_shin": "shin-l",
+        "leg_l_foot": "foot-l",
+        "leg_r": "thigh-r",
+        "leg_r_lower": "knee-r",
+        "leg_r_shin": "shin-r",
+        "leg_r_foot": "foot-r"
+      },
+      "faceLandmarks": {
+        "eyes": [
+          [
+            [
+              162,
+              87
+            ],
+            [
+              199,
+              88
+            ],
+            [
+              200,
+              105
+            ],
+            [
+              163,
+              103
+            ]
+          ],
+          [
+            [
+              204,
+              108
+            ],
+            [
+              242,
+              110
+            ],
+            [
+              242,
+              128
+            ],
+            [
+              207,
+              126
+            ]
+          ]
+        ],
+        "mouth": [
+          [
+            174,
+            128
+          ],
+          [
+            191,
+            131
+          ],
+          [
+            211,
+            140
+          ],
+          [
+            208,
+            146
+          ],
+          [
+            180,
+            143
+          ],
+          [
+            173,
+            134
+          ]
+        ],
+        "mouthCenter": [
+          192,
+          136
+        ]
+      },
+      "parts": [
+        {
+          "id": "head",
+          "name": "miron-head.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 40,
+          "opacity": 1
+        },
+        {
+          "id": "torso",
+          "name": "miron-torso.png",
+          "boneId": "body",
+          "pivotX": 0.520408,
+          "pivotY": 0.556931,
+          "offsetX": 0.0,
+          "offsetY": -0.010667,
+          "scale": 1.414141,
+          "zIndex": 20,
+          "opacity": 1
+        },
+        {
+          "id": "neck",
+          "name": "miron-neck.png",
+          "boneId": "neck",
+          "pivotX": 0.505747,
+          "pivotY": 0.603448,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.627706,
+          "zIndex": 35,
+          "opacity": 1
+        },
+        {
+          "id": "shoulder-l",
+          "name": "miron-shoulder-l.png",
+          "boneId": "upper-arm-l",
+          "pivotX": 0.29824570175400006,
+          "pivotY": 1.269228346155,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.41125541125541126,
+          "zIndex": 30,
+          "opacity": 1
+        },
+        {
+          "id": "upper-arm-l",
+          "name": "miron-upper-arm-l.png",
+          "boneId": "upper-arm-l",
+          "pivotX": 0.29824570175400006,
+          "pivotY": 0.11475306557426232,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.41125541125541126,
+          "zIndex": 31,
+          "opacity": 1
+        },
+        {
+          "id": "forearm-l",
+          "name": "miron-forearm-l.png",
+          "boneId": "forearm-l",
+          "pivotX": 0.15384735474036895,
+          "pivotY": 0.4545449117337031,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.18759018759018758,
+          "zIndex": 32,
+          "opacity": 1
+        },
+        {
+          "id": "hand-l",
+          "name": "miron-hand-l.png",
+          "boneId": "hand-l",
+          "pivotX": 0.6849317892003397,
+          "pivotY": 0.3636415026427939,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.0533910533910535,
+          "zIndex": 33,
+          "opacity": 1
+        },
+        {
+          "id": "shoulder-r",
+          "name": "miron-shoulder-r.png",
+          "boneId": "upper-arm-r",
+          "pivotX": 0.4666665333330002,
+          "pivotY": 1.0833324999997498,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.3246753246753247,
+          "zIndex": 30,
+          "opacity": 1
+        },
+        {
+          "id": "upper-arm-r",
+          "name": "miron-upper-arm-r.png",
+          "boneId": "upper-arm-r",
+          "pivotX": 0.4666665333330002,
+          "pivotY": 0.036363272727163574,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.3246753246753247,
+          "zIndex": 31,
+          "opacity": 1
+        },
+        {
+          "id": "forearm-r",
+          "name": "miron-forearm-r.png",
+          "boneId": "forearm-r",
+          "pivotX": 0.6249976981133992,
+          "pivotY": 0.22222197148849854,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.17316017316017318,
+          "zIndex": 32,
+          "opacity": 1
+        },
+        {
+          "id": "hand-r",
+          "name": "miron-hand-r.png",
+          "boneId": "hand-r",
+          "pivotX": 0.27407425744238206,
+          "pivotY": 0.42593030482183175,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.974025974025974,
+          "zIndex": 33,
+          "opacity": 1
+        },
+        {
+          "id": "thigh-l",
+          "name": "miron-thigh-l.png",
+          "boneId": "thigh-l",
+          "pivotX": 0.5643562100968871,
+          "pivotY": 0.3846159893375668,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.7287157287157288,
+          "zIndex": 10,
+          "opacity": 1
+        },
+        {
+          "id": "knee-l",
+          "name": "miron-knee-l.png",
+          "boneId": "thigh-l",
+          "pivotX": 0.5643562100968871,
+          "pivotY": -0.49999950866322607,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.7287157287157288,
+          "zIndex": 11,
+          "opacity": 1
+        },
+        {
+          "id": "shin-l",
+          "name": "miron-shin-l.png",
+          "boneId": "shin-l",
+          "pivotX": 0.8823535564014212,
+          "pivotY": 0.22222305679782373,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.6132756132756133,
+          "zIndex": 12,
+          "opacity": 1
+        },
+        {
+          "id": "foot-l",
+          "name": "miron-leg-l-foot.png",
+          "boneId": "foot-l",
+          "pivotX": 0.9240516971321467,
+          "pivotY": 0.2093021579037874,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.56998556998557,
+          "zIndex": 13,
+          "opacity": 1
+        },
+        {
+          "id": "thigh-r",
+          "name": "miron-thigh-r.png",
+          "boneId": "thigh-r",
+          "pivotX": 0.5060243389751132,
+          "pivotY": 0.38461610380012373,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.5988455988455988,
+          "zIndex": 10,
+          "opacity": 1
+        },
+        {
+          "id": "knee-r",
+          "name": "miron-knee-r.png",
+          "boneId": "thigh-r",
+          "pivotX": 0.5060243389751132,
+          "pivotY": -0.49999941566239947,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.5988455988455988,
+          "zIndex": 11,
+          "opacity": 1
+        },
+        {
+          "id": "shin-r",
+          "name": "miron-shin-r.png",
+          "boneId": "shin-r",
+          "pivotX": 0.14893585106399992,
+          "pivotY": 0.2222226944437501,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.33910533910533913,
+          "zIndex": 12,
+          "opacity": 1
+        },
+        {
+          "id": "foot-r",
+          "name": "miron-leg-r-foot.png",
+          "boneId": "foot-r",
+          "pivotX": 0.14864912976655953,
+          "pivotY": 0.20930218271498927,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.5339105339105339,
+          "zIndex": 13,
+          "opacity": 1
+        }
+      ],
+      "overlays": [
+        {
+          "id": "blink-stage-1",
+          "name": "miron-blink-stage-1.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "blink-stage-2",
+          "name": "miron-blink-stage-2.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "blink-stage-3",
+          "name": "miron-blink-stage-3.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "blink",
+          "name": "miron-blink.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "mouth-open",
+          "name": "miron-mouth-open.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 53,
+          "opacity": 0
+        },
+        {
+          "id": "mouth-closed",
+          "name": "miron-mouth-closed.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 52,
+          "opacity": 0
+        },
+        {
+          "id": "eyes-open",
+          "name": "miron-eyes-open.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "expression-happy",
+          "name": "miron-expression-happy.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "expression-surprise",
+          "name": "miron-expression-surprise.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "expression-sad",
+          "name": "miron-expression-sad.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "expression-displeased",
+          "name": "miron-expression-displeased.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "eyebrow-question",
+          "name": "miron-eyebrow-question.png",
+          "boneId": "head",
+          "pivotX": 0.375,
+          "pivotY": 0.972067,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.096681,
+          "zIndex": 52,
+          "opacity": 0
+        }
+      ],
+      "poseSheet": "pose-sheets/miron-poses.jpg"
+    },
+    {
+      "characterId": "gera",
+      "displayName": "Гера",
+      "heightCm": 100,
+      "canvas": {
+        "width": 270,
+        "height": 660
+      },
+      "bones": [
+        {
+          "id": "body",
+          "name": "Корпус",
+          "parentId": null,
+          "offsetX": 0.42963,
+          "offsetY": 0.575758,
+          "rotation": 0
+        },
+        {
+          "id": "head",
+          "name": "Голова",
+          "parentId": "neck",
+          "offsetX": 0.0,
+          "offsetY": -0.007576000000000034,
+          "rotation": 0
+        },
+        {
+          "id": "neck",
+          "name": "Шея",
+          "parentId": "body",
+          "offsetX": 0.0,
+          "offsetY": -0.262121,
+          "rotation": 0
+        },
+        {
+          "id": "shoulder-l",
+          "name": "Левое плечо",
+          "parentId": "body",
+          "offsetX": -0.207407,
+          "offsetY": -0.23484800000000003,
+          "rotation": 0
+        },
+        {
+          "id": "upper-arm-l",
+          "name": "Левое плечо (верх)",
+          "parentId": "shoulder-l",
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "forearm-l",
+          "name": "Левое предплечье",
+          "parentId": "upper-arm-l",
+          "offsetX": 0.059259,
+          "offsetY": 0.05302999999999999,
+          "rotation": 0
+        },
+        {
+          "id": "hand-l",
+          "name": "Левая кисть",
+          "parentId": "forearm-l",
+          "offsetX": 0.30370400000000003,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "shoulder-r",
+          "name": "Правое плечо",
+          "parentId": "body",
+          "offsetX": 0.21481500000000006,
+          "offsetY": -0.23939399999999997,
+          "rotation": 0
+        },
+        {
+          "id": "upper-arm-r",
+          "name": "Правое плечо (верх)",
+          "parentId": "shoulder-r",
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "forearm-r",
+          "name": "Правое предплечье",
+          "parentId": "upper-arm-r",
+          "offsetX": -0.022222000000000033,
+          "offsetY": 0.08030300000000003,
+          "rotation": 0
+        },
+        {
+          "id": "hand-r",
+          "name": "Правая кисть",
+          "parentId": "forearm-r",
+          "offsetX": -0.237037,
+          "offsetY": 0.03181800000000003,
+          "rotation": 0
+        },
+        {
+          "id": "thigh-l",
+          "name": "Левое бедро",
+          "parentId": "body",
+          "offsetX": -0.11111100000000002,
+          "offsetY": 0.19697,
+          "rotation": 0
+        },
+        {
+          "id": "knee-l",
+          "name": "Левое колено",
+          "parentId": "thigh-l",
+          "offsetX": 0.0,
+          "offsetY": 0.11212099999999993,
+          "rotation": 0
+        },
+        {
+          "id": "shin-l",
+          "name": "Левая голень",
+          "parentId": "knee-l",
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "foot-l",
+          "name": "Левая стопа",
+          "parentId": "shin-l",
+          "offsetX": -0.014815000000000007,
+          "offsetY": 0.08181799999999995,
+          "rotation": 0
+        },
+        {
+          "id": "thigh-r",
+          "name": "Правое бедро",
+          "parentId": "body",
+          "offsetX": 0.125926,
+          "offsetY": 0.19697,
+          "rotation": 0
+        },
+        {
+          "id": "knee-r",
+          "name": "Правое колено",
+          "parentId": "thigh-r",
+          "offsetX": 0.03703699999999999,
+          "offsetY": 0.11212099999999993,
+          "rotation": 0
+        },
+        {
+          "id": "shin-r",
+          "name": "Правая голень",
+          "parentId": "knee-r",
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "rotation": 0
+        },
+        {
+          "id": "foot-r",
+          "name": "Правая стопа",
+          "parentId": "shin-r",
+          "offsetX": 0.007406999999999976,
+          "offsetY": 0.08181799999999995,
+          "rotation": 0
+        }
+      ],
+      "boneRoles": {
+        "body": "body",
+        "head": "head",
+        "neck": "neck",
+        "arm_l": "shoulder-l",
+        "arm_l_upper": "upper-arm-l",
+        "arm_l_forearm": "forearm-l",
+        "arm_l_hand": "hand-l",
+        "arm_r": "shoulder-r",
+        "arm_r_upper": "upper-arm-r",
+        "arm_r_forearm": "forearm-r",
+        "arm_r_hand": "hand-r",
+        "leg_l": "thigh-l",
+        "leg_l_lower": "knee-l",
+        "leg_l_shin": "shin-l",
+        "leg_l_foot": "foot-l",
+        "leg_r": "thigh-r",
+        "leg_r_lower": "knee-r",
+        "leg_r_shin": "shin-r",
+        "leg_r_foot": "foot-r"
+      },
+      "faceLandmarks": {
+        "eyes": [
+          [
+            [
+              78,
+              142
+            ],
+            [
+              119,
+              143
+            ],
+            [
+              120,
+              160
+            ],
+            [
+              79,
+              158
+            ]
+          ],
+          [
+            [
+              126,
+              151
+            ],
+            [
+              157,
+              153
+            ],
+            [
+              158,
+              170
+            ],
+            [
+              128,
+              168
+            ]
+          ]
+        ],
+        "mouth": [
+          [
+            89,
+            183
+          ],
+          [
+            106,
+            188
+          ],
+          [
+            126,
+            193
+          ],
+          [
+            124,
+            205
+          ],
+          [
+            105,
+            205
+          ],
+          [
+            90,
+            198
+          ]
+        ],
+        "mouthCenter": [
+          108,
+          195
+        ]
+      },
+      "parts": [
+        {
+          "id": "head",
+          "name": "gera-head.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 40,
+          "opacity": 1
+        },
+        {
+          "id": "torso",
+          "name": "gera-torso.png",
+          "boneId": "body",
+          "pivotX": 0.464646,
+          "pivotY": 0.57265,
+          "offsetX": 0.0,
+          "offsetY": 0.021212,
+          "scale": 1.746032,
+          "zIndex": 20,
+          "opacity": 1
+        },
+        {
+          "id": "neck",
+          "name": "gera-neck.png",
+          "boneId": "neck",
+          "pivotX": 0.40625,
+          "pivotY": 0.277778,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.564374,
+          "zIndex": 35,
+          "opacity": 1
+        },
+        {
+          "id": "shoulder-l",
+          "name": "gera-shoulder-l.png",
+          "boneId": "upper-arm-l",
+          "pivotX": 0.38461517455603844,
+          "pivotY": 0.8965518551722884,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.45855379188712525,
+          "zIndex": 30,
+          "opacity": 1
+        },
+        {
+          "id": "upper-arm-l",
+          "name": "gera-upper-arm-l.png",
+          "boneId": "upper-arm-l",
+          "pivotX": 0.38461517455603844,
+          "pivotY": -0.06976735348845665,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.45855379188712525,
+          "zIndex": 31,
+          "opacity": 1
+        },
+        {
+          "id": "forearm-l",
+          "name": "gera-forearm-l.png",
+          "boneId": "forearm-l",
+          "pivotX": 0.4444439247863998,
+          "pivotY": 0.3529409402715231,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.15873015873015875,
+          "zIndex": 32,
+          "opacity": 1
+        },
+        {
+          "id": "hand-l",
+          "name": "gera-hand-l.png",
+          "boneId": "hand-l",
+          "pivotX": 0.9863023376185645,
+          "pivotY": 0.3529409402715231,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.6437389770723104,
+          "zIndex": 33,
+          "opacity": 1
+        },
+        {
+          "id": "shoulder-r",
+          "name": "gera-shoulder-r.png",
+          "boneId": "upper-arm-r",
+          "pivotX": 0.43589656410299993,
+          "pivotY": 0.8333328749996246,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.34391534391534395,
+          "zIndex": 30,
+          "opacity": 1
+        },
+        {
+          "id": "upper-arm-r",
+          "name": "gera-upper-arm-r.png",
+          "boneId": "upper-arm-r",
+          "pivotX": 0.43589656410299993,
+          "pivotY": -0.10810840540564892,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.34391534391534395,
+          "zIndex": 31,
+          "opacity": 1
+        },
+        {
+          "id": "forearm-r",
+          "name": "gera-forearm-r.png",
+          "boneId": "forearm-r",
+          "pivotX": 0.13333399146625974,
+          "pivotY": 0.07692298123078754,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.2645502645502646,
+          "zIndex": 32,
+          "opacity": 1
+        },
+        {
+          "id": "hand-r",
+          "name": "gera-hand-r.png",
+          "boneId": "hand-r",
+          "pivotX": 0.5000002478665649,
+          "pivotY": 0.48076682738463405,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.0582010582010584,
+          "zIndex": 33,
+          "opacity": 1
+        },
+        {
+          "id": "thigh-l",
+          "name": "gera-thigh-l.png",
+          "boneId": "thigh-l",
+          "pivotX": 0.4871792211043153,
+          "pivotY": 0.34090874562914375,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.6878306878306879,
+          "zIndex": 10,
+          "opacity": 1
+        },
+        {
+          "id": "knee-l",
+          "name": "gera-knee-l.png",
+          "boneId": "thigh-l",
+          "pivotX": 0.4871792211043153,
+          "pivotY": -0.5370373183762532,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.6878306878306879,
+          "zIndex": 11,
+          "opacity": 1
+        },
+        {
+          "id": "shin-l",
+          "name": "gera-shin-l.png",
+          "boneId": "shin-l",
+          "pivotX": 1.230767769231,
+          "pivotY": 0.27586136206939654,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.34391534391534395,
+          "zIndex": 12,
+          "opacity": 1
+        },
+        {
+          "id": "foot-l",
+          "name": "gera-leg-l-foot.png",
+          "boneId": "foot-l",
+          "pivotX": 1.3750002492187499,
+          "pivotY": 0.4525,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.28218694885361556,
+          "zIndex": 13,
+          "opacity": 1
+        },
+        {
+          "id": "thigh-r",
+          "name": "gera-thigh-r.png",
+          "boneId": "thigh-r",
+          "pivotX": 0.5151523699727999,
+          "pivotY": 0.340908835743442,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.5820105820105821,
+          "zIndex": 10,
+          "opacity": 1
+        },
+        {
+          "id": "knee-r",
+          "name": "gera-knee-r.png",
+          "boneId": "thigh-r",
+          "pivotX": 0.5151523699727999,
+          "pivotY": -0.537037244949788,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.5820105820105821,
+          "zIndex": 11,
+          "opacity": 1
+        },
+        {
+          "id": "shin-r",
+          "name": "gera-shin-r.png",
+          "boneId": "shin-r",
+          "pivotX": 0.36708898420123276,
+          "pivotY": 0.2758616260585074,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.6966490299823633,
+          "zIndex": 12,
+          "opacity": 1
+        },
+        {
+          "id": "foot-r",
+          "name": "gera-leg-r-foot.png",
+          "boneId": "foot-r",
+          "pivotX": 0.2876710102458166,
+          "pivotY": 0.4525,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 0.6437389770723104,
+          "zIndex": 13,
+          "opacity": 1
+        }
+      ],
+      "overlays": [
+        {
+          "id": "blink-stage-1",
+          "name": "gera-blink-stage-1.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "blink-stage-2",
+          "name": "gera-blink-stage-2.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "blink-stage-3",
+          "name": "gera-blink-stage-3.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "blink",
+          "name": "gera-blink.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 50,
+          "opacity": 0
+        },
+        {
+          "id": "mouth-open",
+          "name": "gera-mouth-open.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 53,
+          "opacity": 0
+        },
+        {
+          "id": "mouth-closed",
+          "name": "gera-mouth-closed.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 52,
+          "opacity": 0
+        },
+        {
+          "id": "eyes-open",
+          "name": "gera-eyes-open.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "expression-happy",
+          "name": "gera-expression-happy.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "expression-surprise",
+          "name": "gera-expression-surprise.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "expression-sad",
+          "name": "gera-expression-sad.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "expression-displeased",
+          "name": "gera-expression-displeased.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 51,
+          "opacity": 0
+        },
+        {
+          "id": "eyebrow-question",
+          "name": "gera-eyebrow-question.png",
+          "boneId": "head",
+          "pivotX": 0.549383,
+          "pivotY": 0.95082,
+          "offsetX": 0.0,
+          "offsetY": 0.0,
+          "scale": 1.428571,
+          "zIndex": 52,
+          "opacity": 0
+        }
+      ],
+      "poseSheet": "pose-sheets/gera-poses.jpg"
+    }
+  ],
+  "background": {
+    "path": "scene/playroom-background.png",
+    "width": 1920,
+    "height": 1080
+  }
+}

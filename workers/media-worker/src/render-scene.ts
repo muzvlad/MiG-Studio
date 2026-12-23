@@ -19,7 +19,7 @@ import { existsSync, renameSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 import type { SceneRenderSnapshot } from '@mig-studio/contracts';
-import { findFfmpeg, findFfprobe } from '@mig-studio/media-core';
+import { assertNoFollow, findFfmpeg, findFfprobe } from '@mig-studio/media-core';
 
 import { composeFrame, prepareSceneLayers } from './scene-compositor.js';
 
@@ -170,6 +170,8 @@ export async function renderScene(options: RenderSceneOptions): Promise<RenderSc
  * нельзя.
  */
 export function assertRenderedFileIsValid(path: string, snapshot: SceneRenderSnapshot): void {
+  assertNoFollow(path);
+
   const size = statSync(path).size;
   if (size === 0) {
     throw new RenderFailure('RENDER_SCENE_FAILED', 'Собранный файл пуст.');

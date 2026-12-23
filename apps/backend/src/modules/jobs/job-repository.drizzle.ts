@@ -1,7 +1,7 @@
 /**
  * Реализация порта доступа к таблице `jobs` поверх Drizzle.
  */
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { jobs, type TransactionClient } from '@mig-studio/database';
 
@@ -122,8 +122,8 @@ export function createJobRepository(): JobRepository {
         readonly startedAt: number;
         readonly heartbeatAt: number;
       },
-    ): void {
-      executor
+    ): number {
+      const result = executor
         .update(jobs)
         .set({
           status: 'running',
@@ -132,8 +132,15 @@ export function createJobRepository(): JobRepository {
           startedAt: patch.startedAt,
           heartbeatAt: patch.heartbeatAt,
         })
-        .where(eq(jobs.id, jobId))
+        .where(
+          and(
+            eq(jobs.id, jobId),
+            eq(jobs.status, 'queued'),
+            isNull(jobs.cancelRequestedAt),
+          ),
+        )
         .run();
+      return result.changes ?? 0;
     },
 
     setProgress(executor: TransactionClient, jobId: string, progress: number): void {
@@ -164,8 +171,8 @@ export function createJobRepository(): JobRepository {
       executor: TransactionClient,
       jobId: string,
       patch: { readonly outputJson: string; readonly finishedAt: number },
-    ): void {
-      executor
+    ): number {
+      const result = executor
         .update(jobs)
         .set({
           status: 'completed',
@@ -173,8 +180,9 @@ export function createJobRepository(): JobRepository {
           outputJson: patch.outputJson,
           finishedAt: patch.finishedAt,
         })
-        .where(eq(jobs.id, jobId))
+        .where(and(eq(jobs.id, jobId), isNull(jobs.cancelRequestedAt)))
         .run();
+      return result.changes ?? 0;
     },
 
     fail(

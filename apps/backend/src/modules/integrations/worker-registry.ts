@@ -105,6 +105,7 @@ export function createMediaWorkerDescriptor(): WorkerDescriptor {
       'render_scene',
       'assemble_episode',
       'generate_image',
+      'generate_video',
     ],
     launch: () => ({
       command: process.execPath,
@@ -116,6 +117,7 @@ export function createMediaWorkerDescriptor(): WorkerDescriptor {
       'render_scene',
       'assemble_episode',
       'generate_image',
+      'generate_video',
     ],
   };
 }

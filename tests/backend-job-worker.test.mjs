@@ -399,7 +399,11 @@ test('TC-06-12: ошибка worker\'а после записи результа
 });
 
 test('встроенный worker публикует результат демонстрационной задачи', async (t) => {
-  const harness = await createHarness({ jobTimeouts: FAST_JOB_TIMEOUTS });
+  // Настоящий worker поднимается отдельным процессом: окно ожидания
+  // heartbeat для него шире, чем для fixture-worker'ов.
+  const harness = await createHarness({
+    jobTimeouts: { ...FAST_JOB_TIMEOUTS, workerTimeoutMs: 60_000 },
+  });
   t.after(async () => {
     await harness.cleanup();
   });

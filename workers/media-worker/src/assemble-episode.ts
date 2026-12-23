@@ -18,7 +18,7 @@ import { existsSync, renameSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 import type { EpisodeAssemblySnapshot } from '@mig-studio/contracts';
-import { findFfmpeg, findFfprobe } from '@mig-studio/media-core';
+import { assertNoFollow, findFfmpeg, findFfprobe } from '@mig-studio/media-core';
 
 /** Ошибка сборки эпизода с машинным кодом. */
 export class AssemblyFailure extends Error {
@@ -449,6 +449,8 @@ export function assertRenderedFileIsValid(
   },
   ffprobePath: string | null,
 ): void {
+  assertNoFollow(path);
+
   const size = statSync(path).size;
   if (size === 0) {
     throw new AssemblyFailure('ASSEMBLY_FAILED', 'Собранный файл пуст.');

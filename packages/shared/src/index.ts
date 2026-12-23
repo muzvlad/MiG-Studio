@@ -67,6 +67,11 @@ export {
   TIMELINE_TRANSITION_VALUES,
   VOICE_MODEL_PROVIDER_VALUES,
   VOICE_MODEL_STATUS_VALUES,
+  VIDEO_GENERATION_MODE_VALUES,
+  VIDEO_GENERATION_PROFILE_VALUES,
+  VIDEO_MODEL_PROVIDER_VALUES,
+  VIDEO_MODEL_STATUS_VALUES,
+  VIDEO_VARIANT_DECISION_VALUES,
 } from './enums.js';
 
 export type {
@@ -89,6 +94,24 @@ export {
 } from './rig.js';
 
 export type {
+  BuildCharacterProfileOptions,
+  CharacterManifestBone,
+  CharacterManifestCharacter,
+  CharacterManifestPart,
+} from './character-manifest.js';
+
+export {
+  DEFAULT_MANIFEST_PARTS_DIRECTORY,
+  LEGACY_MANIFEST_BONE_ROLES,
+  buildCharacterProfileDocument,
+  characterManifestPartPath,
+  collectCharacterManifestBoneRoles,
+  collectCharacterManifestIssues,
+  collectCharacterManifestNotices,
+  listCharacterManifestParts,
+} from './character-manifest.js';
+
+export type {
   AnimationClipDocument,
   AnimationDialogueTiming,
   AnimationKeyframe,
@@ -96,6 +119,7 @@ export type {
   AnimationState,
   AnimationTrack,
   AnimationTransform,
+  CharacterAnimationSegment,
   DefaultAnimationSegmentsInput,
   SceneLayerMotion,
 } from './animation.js';
@@ -108,6 +132,7 @@ export {
   buildRoleByBone,
   createEmptyAnimationState,
   evaluateAnimationClip,
+  evaluateCharacterState,
   evaluateSceneLayerMotion,
   findActiveSegment,
   findBoneByRole,
@@ -159,7 +184,27 @@ export type {
   TimelineTransition,
   VoiceModelProvider,
   VoiceModelStatus,
+  VideoGenerationMode,
+  VideoGenerationProfile,
+  VideoModelProvider,
+  VideoModelStatus,
+  VideoVariantDecision,
 } from './enums.js';
+
+export type {
+  ClipType,
+  MotionThresholds,
+  BoneMotionAnalysis,
+  PartMotionAnalysis,
+  ClipMotionReport,
+} from './motion-validation.js';
+
+export {
+  analyzeClipMotion,
+  validateClipMotion,
+  validateTimelineMotion,
+  DEFAULT_MOTION_THRESHOLDS,
+} from './motion-validation.js';
 
 export type {
   ScriptLineTimingInput,

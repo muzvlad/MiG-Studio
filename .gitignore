@@ -69,6 +69,22 @@ media-cache/
 # Locally installed external tools (FFmpeg, Piper, voice models)
 tools/
 
+# Загруженные веса моделей и сгенерированные артефакты production-конвейера
+scripts/asset-pipeline/models/
+episodes/
+docs/specs/053-artifacts/
+docs/art/characters/miron-gera/parts_backup_058w/
+docs/art/characters/miron-gera/previews/
+docs/art/characters/miron-gera/stage-e/screenshots/
+docs/art/characters/miron-gera/quality/*/
+!docs/art/characters/miron-gera/quality/before/
+!docs/art/characters/miron-gera/quality/after/
+docs/art/characters/miron-gera/deliverables/*/
+!docs/art/characters/miron-gera/deliverables/voices/
+test-images/
+test-assets/
+build-shared.ps1
+
 # Internal working notes (not part of the published documentation)
 memory.md
 memory/

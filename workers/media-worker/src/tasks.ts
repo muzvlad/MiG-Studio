@@ -18,12 +18,14 @@ import {
   episodeAssemblySnapshotSchema,
   imageGenerationSnapshotSchema,
   sceneRenderSnapshotSchema,
+  videoGenerationSnapshotSchema,
 } from '@mig-studio/contracts';
 import { hashFile } from '@mig-studio/media-core';
 
 import { AssemblyFailure, assembleEpisode } from './assemble-episode.js';
 import { GenerationFailure, generateImage } from './generate-image.js';
 import { RenderFailure, renderScene } from './render-scene.js';
+import { VideoGenerationFailure, generateVideo } from './generate-video.js';
 
 /** Контекст выполнения задачи. */
 export interface TaskContext {
@@ -72,6 +74,9 @@ export async function executeTask(context: TaskContext): Promise<void> {
       return;
     case 'generate_image':
       await runGenerateImage(context);
+      return;
+    case 'generate_video':
+      await runGenerateVideo(context);
       return;
     default:
       throw new TaskFailure(
@@ -665,8 +670,128 @@ async function runGenerateImage(context: TaskContext): Promise<void> {
   });
 }
 
+/**
+ * Генерация видео на локальном сервере ComfyUI.
+ *
+ * Worker получает снимок генерации видео, загружает ключевой кадр в локальный
+ * сервер, ставит workflow Wan 2.2 TI2V-5B, дожидается результата, скачивает
+ * MP4 и проверяет его содержимое. Финальный путь результата вычисляет backend
+ * (ADR-043, ADR-047), а регистрацию материала в каталоге выполняет backend
+ * после публикации (SPEC-012).
+ */
+async function runGenerateVideo(context: TaskContext): Promise<void> {
+  const { run, send } = context;
+
+  send({
+    type: 'started',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    startedAt: new Date().toISOString(),
+  });
+
+  send({
+    type: 'progress',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    progress: 10,
+    stage: 'prepare',
+  });
+
+  if (context.isCancelled()) {
+    sendCancelled(context, 'Задача отменена до постановки промпта');
+    return;
+  }
+
+  const parsed = videoGenerationSnapshotSchema.safeParse(run.payload);
+  if (!parsed.success) {
+    throw new TaskFailure(
+      'VIDEO_FAILED',
+      'Снимок генерации видео неполон: задача должна быть поставлена через раздел видео.',
+    );
+  }
+
+  let generated: Awaited<ReturnType<typeof generateVideo>>;
+  try {
+    generated = await generateVideo({
+      snapshot: parsed.data,
+      attemptTempPath: context.attemptTempPath,
+      storageRoot: context.storageRoot,
+      send,
+      onProgress: (progress, stage) => {
+        send({
+          type: 'progress',
+          protocolVersion: run.protocolVersion,
+          jobId: run.jobId,
+          attempt: run.attempt,
+          attemptId: run.attemptId,
+          fencingToken: run.fencingToken,
+          progress,
+          stage,
+        });
+      },
+      isCancelled: context.isCancelled,
+    });
+  } catch (error: unknown) {
+    if (error instanceof VideoGenerationFailure) {
+      if (error.code === 'CANCELLED') {
+        sendCancelled(context, error.message);
+        return;
+      }
+      throw new TaskFailure(error.code, error.message);
+    }
+    throw error;
+  }
+
+  if (!generated.memoryReleased) {
+    send({
+      type: 'log',
+      protocolVersion: run.protocolVersion,
+      jobId: run.jobId,
+      attempt: run.attempt,
+      attemptId: run.attemptId,
+      fencingToken: run.fencingToken,
+      level: 'warn',
+      message: 'Не удалось освободить память локального видеодвижка',
+    });
+  }
+
+  send({
+    type: 'log',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    level: 'info',
+    message: `Видео сгенерировано: ${generated.fileName}`,
+  });
+
+  send({
+    type: 'completed',
+    protocolVersion: run.protocolVersion,
+    jobId: run.jobId,
+    attempt: run.attempt,
+    attemptId: run.attemptId,
+    fencingToken: run.fencingToken,
+    output: [
+      {
+        path: generated.fileName,
+        sha256: await hashFile(generated.absolutePath),
+        size: statSync(generated.absolutePath).size,
+      },
+    ],
+  });
+}
+
 /** Отправляет подтверждение отмены. */
-function sendCancelled(context: TaskContext, reason: string): void {  const { run, send } = context;
+function sendCancelled(context: TaskContext, reason: string): void {
+  const { run, send } = context;
   send({
     type: 'cancelled',
     protocolVersion: run.protocolVersion,

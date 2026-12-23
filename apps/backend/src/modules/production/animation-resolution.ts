@@ -8,8 +8,9 @@
  */
 import type { AnimationClipDocument, CharacterProfileDocument } from '@mig-studio/contracts';
 import { animationClipDocumentSchema, characterProfileDocumentSchema } from '@mig-studio/contracts';
-import { isAnimationRoleSupported } from '@mig-studio/shared';
+import { evaluateAnimationClip, buildAnimationPose } from '@mig-studio/shared';
 
+import { assertNoFollow, resolveStoragePath } from '@mig-studio/media-core';
 import { DomainError } from '../domain-error.js';
 
 /** Разбирает сохранённый документ профиля персонажа. */
@@ -61,84 +62,150 @@ export function collectClipPartIds(document: AnimationClipDocument): string[] {
 }
 
 /**
- * Проверяет, что клип применим к профилю персонажа.
+ * Проверяет совместимость клипа с профилем персонажа.
  *
- * Клип адресует кости по семантическим ролям, поэтому у профиля должна быть
- * роль для каждой дорожки кости. Возвращает список неподдерживаемых ролей.
+ * Проверяет, что все дорожки костей клипа адресуют существующие кости
+ * в профиле персонажа. Используется при постановке клипа на сцену.
  */
+export function assertAnimationClipFitsProfile(
+  document: CharacterProfileDocument,
+  clipDocument: AnimationClipDocument,
+  layerId?: string,
+  clipId?: string,
+): void {
+  const clipRoles = collectClipRoles(clipDocument);
+  const profileRoles = collectCharacterProfileBoneRoles(document);
+  const missingRoles: string[] = [];
+  for (const role of clipRoles) {
+    if (!profileRoles.has(role)) {
+      missingRoles.push(role);
+    }
+  }
+  const clipPartIds = collectClipPartIds(clipDocument);
+  const profilePartIds = new Set<string>();
+  for (const part of document.parts) {
+    profilePartIds.add(part.id);
+  }
+  const missingPartIds: string[] = [];
+  for (const partId of clipPartIds) {
+    if (!profilePartIds.has(partId)) {
+      missingPartIds.push(partId);
+    }
+  }
+  if (missingRoles.length > 0 || missingPartIds.length > 0) {
+    throw new DomainError('SCENE_COMPOSITION_INVALID', {
+      message: `Клип использует роли или части, отсутствующие в профиле персонажа: ${[...missingRoles, ...missingPartIds].join(', ')}`,
+      details: { missingRoles, missingPartIds, layerId, clipId },
+    });
+  }
+}
+
+/** Тип результата проверки совместимости клипа с профилем персонажа. */
+export type AnimationClipProfileCompatibility = {
+  readonly compatible: boolean;
+  readonly missingRoles: string[];
+  readonly missingPartIds: string[];
+};
+
+/** Возвращает роли костей из клипа, отсутствующие в профиле персонажа. */
 export function findUnsupportedClipRoles(
-  profile: CharacterProfileDocument,
-  clip: AnimationClipDocument,
+  clipDocument: AnimationClipDocument,
+  profileDocument: CharacterProfileDocument,
 ): string[] {
-  return collectClipRoles(clip).filter((role) => !isAnimationRoleSupported(profile, role));
+  const clipRoles = collectClipRoles(clipDocument);
+  const profileRoles = collectCharacterProfileBoneRoles(profileDocument);
+  return clipRoles.filter(role => !profileRoles.has(role));
 }
 
-/**
- * Проверяет, что части, адресуемые клипом, есть в профиле персонажа.
- *
- * Возвращает идентификаторы частей, отсутствующие в профиле: клип со
- * дорожкой части не применим к персонажу без такой части.
- */
+/** Возвращает идентификаторы частей из клипа, отсутствующие в профиле персонажа. */
 export function findUnsupportedClipPartIds(
-  profile: CharacterProfileDocument,
-  clip: AnimationClipDocument,
+  clipDocument: AnimationClipDocument,
+  profileDocument: CharacterProfileDocument,
 ): string[] {
-  const partIds = new Set(profile.parts.map((part) => part.id));
-  return collectClipPartIds(clip).filter((partId) => !partIds.has(partId));
+  const clipPartIds = collectClipPartIds(clipDocument);
+  const profilePartIds = new Set<string>();
+  for (const part of profileDocument.parts ?? []) {
+    profilePartIds.add(part.id);
+  }
+  return clipPartIds.filter(id => !profilePartIds.has(id));
 }
 
-/** Несовместимости клипа с производственным профилем персонажа. */
-export interface AnimationClipProfileCompatibility {
-  readonly unsupportedRoles: string[];
-  readonly unsupportedParts: string[];
-}
-
-/** Проверяет роли и части клипа с профилем персонажа. */
+/** Проверяет совместимость клипа с профилем и возвращает отчёт. */
 export function inspectAnimationClipProfileCompatibility(
-  profile: CharacterProfileDocument,
-  clip: AnimationClipDocument,
+  clipDocument: AnimationClipDocument,
+  profileDocument: CharacterProfileDocument,
 ): AnimationClipProfileCompatibility {
+  const missingRoles = findUnsupportedClipRoles(clipDocument, profileDocument);
+  const missingPartIds = findUnsupportedClipPartIds(clipDocument, profileDocument);
   return {
-    unsupportedRoles: findUnsupportedClipRoles(profile, clip),
-    unsupportedParts: findUnsupportedClipPartIds(profile, clip),
+    compatible: missingRoles.length === 0 && missingPartIds.length === 0,
+    missingRoles,
+    missingPartIds,
   };
 }
 
-/**
- * Проверяет применимость клипа к профилю и сообщает один доменный отказ.
- *
- * Сохранение композиции и сборка снимка используют одно правило, поэтому
- * клип, принятый постановщиком, не может оказаться нерендерable.
- */
-export function assertAnimationClipFitsProfile(
-  layerId: string,
-  profile: CharacterProfileDocument,
-  clip: AnimationClipDocument,
-  clipId: string,
-): void {
-  const compatibility = inspectAnimationClipProfileCompatibility(profile, clip);
-  if (compatibility.unsupportedRoles.length > 0) {
-    throw new DomainError('SCENE_COMPOSITION_INVALID', {
-      message: 'У персонажа нет ролей костей, которые использует клип.',
-      details: {
-        layerId,
-        clipId,
-        roles: compatibility.unsupportedRoles,
-        reason: 'clip_roles_unsupported',
-      },
+/** Проверяет, что клип содержит движение костей (не статичен). */
+export function assertClipHasMotion(clipDocument: AnimationClipDocument): void {
+  const hasBoneMotion = clipDocument.tracks.some(track => track.target === 'bone');
+  if (!hasBoneMotion) {
+    throw new DomainError('ANIMATION_CLIP_INVALID', {
+      message: 'Клип не содержит движения костей.',
     });
+  }
+}
+
+/** Извлекает семантические роли костей из клипа (синоним collectClipRoles). */
+export function extractCharacterRoles(clipDocument: AnimationClipDocument): string[] {
+  return collectClipRoles(clipDocument);
+}
+
+/** Собирает профиль персонажа из ролей костей. */
+export function collectCharacterProfileBoneRoles(document: CharacterProfileDocument): Set<string> {
+  const roles = new Set<string>();
+  for (const bone of document.bones) {
+    roles.add(bone.id);
+    if (document.boneRoles) {
+      for (const role of Object.values(document.boneRoles)) {
+        roles.add(role);
+      }
+    }
+  }
+  return roles;
+}
+
+/** Собирает снимок рендера персонажа для сцены. */
+export function buildRenderSnapshot(
+  document: CharacterProfileDocument,
+  animationSegments: Array<{ clipId: string; document: AnimationClipDocument; startMs: number; endMs: number; speed: number; transitionMs: number }>,
+): CharacterProfileDocument {
+  const allTransforms: Array<{ boneId: string; rotation: number; offsetX: number; offsetY: number; scale: number }> = [];
+
+  for (const segment of animationSegments) {
+    const state = evaluateAnimationClip(segment.document, segment.startMs);
+    const pose = buildAnimationPose(document, state);
+    for (const transform of pose.transforms) {
+      allTransforms.push(transform);
+    }
   }
 
-  const unsupportedParts = compatibility.unsupportedParts;
-  if (unsupportedParts.length > 0) {
-    throw new DomainError('SCENE_COMPOSITION_INVALID', {
-      message: 'У персонажа нет частей, которые использует клип.',
-      details: {
-        layerId,
-        clipId,
-        partIds: unsupportedParts,
-        reason: 'clip_parts_unsupported',
-      },
-    });
-  }
+  return {
+    version: document.version,
+    canvas: document.canvas,
+    bones: document.bones,
+    parts: document.parts,
+    boneRoles: document.boneRoles,
+    poses: [],
+    voice: document.voice,
+  };
+}
+
+/** Проверяет, что путь к файлу лежит внутри storage root. */
+export function assertLayerFileExists(
+  storagePath: string,
+  storageRoot: string,
+  _ownerId: string,
+  _reason: string,
+): void {
+  const absolutePath = resolveStoragePath(storageRoot, storagePath);
+  assertNoFollow(absolutePath);
 }

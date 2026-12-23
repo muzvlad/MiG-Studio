@@ -97,4 +97,12 @@ export { createWorkerSession, type WorkerSession, type WorkerSessionOptions } fr
 
 export { checkAdaptation, type AdaptationCheckResult, type SafeArea } from './adaptation-check.js';
 
+export {
+  createCompositeMaterializer,
+  type JobMaterializationFile,
+  type JobMaterializationOutcome,
+  type JobMaterializationRequest,
+  type JobMaterializer,
+} from './job-materializer.js';
+
 export { registerJobRoutes, type JobRoutesOptions } from './job-routes.js';
